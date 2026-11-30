@@ -59,7 +59,7 @@ public class AppPolicy implements PolicyBounds {
 	public static final String GROUP_DISCOUNT_WITHIN_DAYS = "group.discount_within_days";
 	/**
 	 * 승객 유형 할인율 (어른 운임에서 뺄 비율). 할인 운임은 100원 미만을 버린다 (PassengerFares).
-	 * [가정] 코레일 KTX 기준 어린이 50%·경로 30%. ERD app_policy에 들어가기 전에는 이 기본값
+	 * 코레일 KTX 기준 어린이 50%·경로 30% (팀 확정 2026-11-30). ERD app_policy에 들어가기 전에는 이 기본값
 	 */
 	public static final String FARE_CHILD_DISCOUNT_RATE = "fare.child_discount_rate";
 	public static final String FARE_SENIOR_DISCOUNT_RATE = "fare.senior_discount_rate";
