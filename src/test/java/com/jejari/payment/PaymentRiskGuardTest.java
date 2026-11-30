@@ -148,6 +148,46 @@ class PaymentRiskGuardTest {
 		}
 	}
 
+	/** 선점 단계 차단 (§2.1-0a): 결제와 같은 판정, 지표만 따로 */
+	@Nested
+	@DisplayName("선점 단계")
+	class Hold {
+
+		double holdCount(String result) {
+			var c = meters.find(PaymentRiskGuard.HOLD_METER).tag("result", result).counter();
+			return c == null ? 0 : c.count();
+		}
+
+		@Test
+		void 제한_계정은_선점에서_막힌다() {
+			when(members.find(8)).thenReturn(Optional.of(RESTRICTED));
+			when(risk.knownScore(RESTRICTED)).thenReturn(OptionalDouble.of(100));
+			assertThat(guard(true).checkHold(8).blocked()).isTrue();
+			assertThat(holdCount("blocked")).isEqualTo(1);
+			assertThat(count("blocked")).isZero(); // 결제 지표는 건드리지 않음
+		}
+
+		@Test
+		void 기준_아래는_선점_통과() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(79));
+			assertThat(guard(true).checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("passed")).isEqualTo(1);
+		}
+
+		@Test
+		void 점수를_모르면_선점도_통과() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.empty());
+			assertThat(guard(true).checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("unknown")).isEqualTo(1);
+		}
+
+		@Test
+		void 결제_차단을_끄면_선점_차단도_꺼진다() {
+			assertThat(guard(false).checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("off")).isEqualTo(1);
+		}
+	}
+
 	@Nested
 	@DisplayName("기준 캐시")
 	class ThresholdCache {

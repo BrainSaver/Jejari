@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,6 +25,7 @@ import com.jejari.auth.AuthErrorCode;
 import com.jejari.common.config.AppPolicy;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
+import com.jejari.payment.PaymentRiskGuard;
 import com.jejari.queue.QueueErrorCode;
 import com.jejari.seat.HoldPlan.SeatLine;
 import com.jejari.seat.PurchaseLimits.Limits;
@@ -112,6 +114,7 @@ public class SeatHoldService {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
 		String ciHash = memberCiHash(memberId);
+		forbidRisky(memberId);
 		List<SeatLine> seats = priceSeats(run, cmd);
 
 		// 0. 1회 한도: 카운터 없이 값만 비교 (§2.1-0)
@@ -282,6 +285,29 @@ public class SeatHoldService {
 	}
 
 	// ---------------------------------------------------------------- 검증 도우미
+
+	private PaymentRiskGuard riskGuard;   // 없으면(단위 시험) 선점에서 보지 않음
+
+	@Autowired(required = false)
+	void setRiskGuard(PaymentRiskGuard riskGuard) {
+		this.riskGuard = riskGuard;
+	}
+
+	/**
+	 * §2.1-0a 선점 단계 차단: 결제에서 막힐 사람(RESTRICTED, 위험 점수 ≥ 케이스 기준)은 좌석을 잡기 전에 막는다.
+	 * 결제에서만 막으면 결제를 누르지 않는 봇이 결제 기한 동안 좌석을 묶어 둘 수 있다. Redis·DB에 아무것도 쓰기 전이라 되돌릴 것이 없다.
+	 * 점수를 모르면 통과 (결제 단계와 같은 규칙, §7.5-3)
+	 */
+	private void forbidRisky(long memberId) {
+		if (riskGuard == null) {
+			return;
+		}
+		PaymentRiskGuard.Verdict v = riskGuard.checkHold(memberId);
+		if (v.blocked()) {
+			log.info("선점 단계 차단 member={} 점수 {} ≥ 기준 {}", memberId, v.score(), v.threshold());
+			throw new BusinessException(SeatErrorCode.SEAT_RISK_BLOCKED);
+		}
+	}
 
 	private String memberCiHash(long memberId) {
 		record M(String ciHash, String status) {

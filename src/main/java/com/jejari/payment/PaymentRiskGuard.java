@@ -30,7 +30,8 @@ import io.micrometer.core.instrument.MeterRegistry;
  *     30초 캐시 (결제마다 app_policy를 읽지 않게).</li>
  * <li><b>끄기</b>: {@code jejari.payment.risk-block=false}.</li>
  * </ul>
- * 지표: {@code jejari_payment_risk_check_total{result=passed|blocked|unknown|off}}
+ * 지표: {@code jejari_payment_risk_check_total{result=passed|blocked|unknown|off}}, 선점 때는 {@code jejari_seat_risk_check_total}
+ * (같은 기준으로 선점도 막는다: {@link #checkHold}, concurrency.md §2.1-0a)
  */
 @Component
 public class PaymentRiskGuard {
@@ -63,19 +64,37 @@ public class PaymentRiskGuard {
 		this.enabled = enabled;
 	}
 
+	/** 결제 시작 때 (§7.5). 지표 {@code jejari.payment.risk.check} */
 	public Verdict check(long memberId) {
+		return verdict(memberId, PAYMENT_METER);
+	}
+
+	/**
+	 * 좌석 선점 때 (§2.1-0a). 결제 단계와 같은 점수·기준·스위치를 쓴다. 지표 {@code jejari.seat.risk.check}.
+	 *
+	 * <p>왜 선점에서도 보나: 결제에서만 막으면 결제 버튼을 누르지 않는 봇이 결제 기한(기본 10분) 동안 좌석을 쥐고 있어
+	 * 다른 사람이 그 좌석을 사지 못한다. 막힐 사람은 좌석을 잡기 전에 막는다.
+	 */
+	public Verdict checkHold(long memberId) {
+		return verdict(memberId, HOLD_METER);
+	}
+
+	static final String PAYMENT_METER = "jejari.payment.risk.check";
+	static final String HOLD_METER = "jejari.seat.risk.check";
+
+	private Verdict verdict(long memberId, String meter) {
 		if (!enabled) {
-			count("off");
+			count(meter, "off");
 			return new Verdict(false, Double.NaN, -1);
 		}
 		OptionalDouble score = score(memberId);
 		int threshold = threshold();
 		if (score.isEmpty()) {
-			count("unknown");
+			count(meter, "unknown");
 			return new Verdict(false, Double.NaN, threshold);
 		}
 		boolean blocked = score.getAsDouble() >= threshold;
-		count(blocked ? "blocked" : "passed");
+		count(meter, blocked ? "blocked" : "passed");
 		return new Verdict(blocked, score.getAsDouble(), threshold);
 	}
 
@@ -104,7 +123,7 @@ public class PaymentRiskGuard {
 		return cachedThreshold;
 	}
 
-	private void count(String result) {
-		meters.counter("jejari.payment.risk.check", "result", result).increment();
+	private void count(String meter, String result) {
+		meters.counter(meter, "result", result).increment();
 	}
 }

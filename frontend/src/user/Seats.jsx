@@ -27,6 +27,7 @@ const MESSAGES = {
   LIMIT_PER_RUN: '이 열차에서 살 수 있는 매수를 넘었어요 (본인인증 기준).',
   LIMIT_PER_DAY: '오늘 살 수 있는 매수를 넘었어요.',
   LIMIT_PER_HOLIDAY: '이번 명절에 살 수 있는 매수를 넘었어요.',
+  SEAT_RISK_BLOCKED: '이상 이용이 감지되어 좌석 예매가 제한되었어요. 문의는 고객센터로 해 주세요.',
 };
 
 export default function Seats() {

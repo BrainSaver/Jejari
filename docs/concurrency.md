@@ -112,6 +112,7 @@ PG 호출, Kafka 발행 같은 네트워크 호출은 **DB 트랜잭션 밖**에
 ### 2.1 Redis 단계
 
 0. 1회 매수 한도: 요청 매수 n이 `PER_RESERVATION` 한도(§10.6) 이하인지 확인합니다. 카운터 없이 값 비교만 합니다.
+   - 0a. **선점 단계 차단 (11-30):** 결제 단계 차단(§7.5)과 같은 점수·기준·스위치로, 막힐 회원(`RESTRICTED`, 위험 점수 ≥ `risk.rule.case_threshold`)은 여기서 403 `SEAT_RISK_BLOCKED`로 거절합니다. 결제에서만 막으면 결제를 누르지 않는 봇이 결제 기한 동안 좌석을 묶어 다른 사람이 사지 못합니다. Redis·DB에 쓰기 전이라 되돌릴 것이 없습니다. 점수를 모르면 통과합니다(§7.5-3). 지표는 `jejari_seat_risk_check_total{result=…}`입니다.
 1. §1로 `reservation_id` R을 받습니다 (시퀀스 또는 Snowflake).
 2. 매수 한도 1차: `limit_incr.lua`(§14.2)로 `limit:{runId}:{ciHash}`, `limit:day:{yyyymmdd}:{ciHash}`, `limit:event:{saleEventId}:{ciHash}`를 n만큼 올립니다. `{yyyymmdd}`는 **앱 시계의 오늘 날짜**입니다 (§0.7). 키 순서는 이 순서로 고정하고, 스크립트가 돌려준 걸린 키 번호로 `LIMIT_PER_RUN`·`LIMIT_PER_DAY`·`LIMIT_PER_HOLIDAY`를 가립니다. 한도를 넘으면 스크립트가 되돌리고 0을 반환하며, §10.7 자가 복구를 한 번 거친 뒤에도 넘으면 거절합니다. 키가 없으면 스크립트가 `purchase_counter` 값으로 먼저 채웁니다 (§10.4).
 3. 마감 `:d = 앱 시계 지금 + policy(reservation.pay_deadline_min)`을 계산합니다 (§0.7).
@@ -443,6 +444,7 @@ Redis가 죽어 있는 동안 결제 시작(§4)은 멱등 키(§1)에서 503이
    - 403 `PAYMENT_RISK_BLOCKED`를 돌려줍니다.
    - actor가 `SYSTEM`이라 위험 점수의 사용자 취소 수에는 세지 않습니다.
 5. **끄기:** `jejari.payment.risk-block=false`. 지표는 `jejari_payment_risk_check_total{result=passed|blocked|unknown|off}`입니다.
+6. **선점에서 먼저 봅니다 (11-30):** 같은 판정을 §2.1-0a에서도 하므로, 점수가 이미 기준 이상인 회원은 좌석을 잡지 못합니다. 이 절은 선점한 뒤 점수가 올라간 회원(배치가 그사이 다시 계산함)을 막는 마지막 관문으로 남습니다. 스위치 하나(`jejari.payment.risk-block`)가 두 곳을 함께 끕니다.
 
 ---
 
