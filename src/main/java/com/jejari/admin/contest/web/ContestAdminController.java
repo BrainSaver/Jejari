@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.admin.contest.ContestResultService;
 import com.jejari.admin.contest.ContestResultService.ContestResult;
@@ -24,6 +25,7 @@ import com.jejari.admin.contest.ContestResultService.ContestSummary;
  * GET /api/v1/admin/contests/{tag}?runId=   종류별 결과: 결제한 좌석·막힌 층·사람 오탐·걸린 규칙
  * </pre>
  */
+@Tag(name = "관리자 · 봇 대회", description = "A-11 봇 대회 결과 (읽기 전용)")
 @RestController
 @RequestMapping("/api/v1/admin/contests")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

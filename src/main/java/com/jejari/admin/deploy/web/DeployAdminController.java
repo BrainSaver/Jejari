@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.admin.deploy.DeployAdminService;
 import com.jejari.admin.deploy.DeployAdminService.Status;
@@ -22,6 +23,7 @@ import com.jejari.auth.AuthPrincipal;
  * 공용 서버 수동 배포 (화면 A-08). 보기는 VIEWER, 누르기는 SUPERVISOR 중 서버 .env에 적힌 관리자만.
  * BLOCKED 확인·DB 패치 적용·승인도 같은 규칙 (DeployApprovalService).
  */
+@Tag(name = "관리자 · 배포", description = "A-08 공용 서버 수동 배포·DB 패치 승인")
 @RestController
 @RequestMapping("/api/v1/admin/deploy")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

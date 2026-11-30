@@ -1,0 +1,8 @@
+{
+  "name": "botrotate",
+  "owner": "김성원",
+  "blind": false,
+  "run": ["node", "bot.mjs"],
+  "needs": [],
+  "env": {}
+}

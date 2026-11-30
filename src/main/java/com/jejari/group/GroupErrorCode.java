@@ -10,6 +10,7 @@ public enum GroupErrorCode implements ErrorCode {
 	GROUP_CONSENT_REQUIRED(HttpStatus.BAD_REQUEST, "탑승자 개인정보 제공 동의가 필요합니다."),
 	GROUP_REP_INVALID(HttpStatus.BAD_REQUEST, "대표자는 한 명이고, 휴대폰이 있어야 합니다."),
 	GROUP_REP_PHONE_MISMATCH(HttpStatus.FORBIDDEN, "대표자 번호가 본인인증한 번호와 다릅니다."),
+	GROUP_REP_RESTRICTED(HttpStatus.FORBIDDEN, "이용이 제한된 계정은 단체 신청을 할 수 없습니다."),
 	GROUP_DUPLICATE_PHONE(HttpStatus.BAD_REQUEST, "같은 휴대폰 번호가 명단에 두 번 있습니다. 휴대폰이 없는 분은 '휴대폰 없음'으로 체크해 주세요."),
 	GROUP_NOT_OPEN(HttpStatus.CONFLICT, "아직 단체 신청을 받지 않는 열차이거나 신청 기간이 지났습니다."),
 	GROUP_ALREADY_REQUESTED(HttpStatus.CONFLICT, "이 열차에 처리 중인 단체 신청이 이미 있습니다."),

@@ -14,6 +14,11 @@ public enum PaymentErrorCode implements ErrorCode {
 	/** 결제 단계 차단 (PaymentRiskGuard): 위험 점수가 케이스 기준 이상. 선점한 좌석은 바로 풀린다 */
 	PAYMENT_RISK_BLOCKED(HttpStatus.FORBIDDEN, "이상 이용이 감지되어 결제가 제한되었습니다. 선점한 좌석은 풀렸습니다. 문의는 고객센터로 해 주세요."),
 	/**
+	 * 결제 전 본인 재확인 필요 (11-30, 걸린 사람 처리 흐름): 케이스가 열렸거나 점수가 기준 이상이지만 오늘 첫 번째라 좌석은 그대로다.
+	 * {@code POST /api/v1/me/risk-check}로 본인 재확인을 통과하면 같은 예약을 다시 결제할 수 있다. 하루 한 번
+	 */
+	PAYMENT_CHECK_REQUIRED(HttpStatus.FORBIDDEN, "이용 확인이 필요해요. 본인 확인을 하시면 잡아 둔 좌석을 그대로 결제할 수 있어요."),
+	/**
 	 * 카드 한 장에 붙는 서로 다른 명의 수 상한(도용 카드, concurrency.md §4.3). 매수 제한과 같은 422.
 	 * 예약은 HOLD 그대로라 다른 카드로 다시 결제할 수 있다. 몇 명이 쓰는지는 알려 주지 않는다
 	 */

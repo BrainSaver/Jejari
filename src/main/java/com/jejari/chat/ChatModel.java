@@ -1,5 +1,6 @@
 package com.jejari.chat;
 
+import java.time.Duration;
 import java.util.List;
 
 import tools.jackson.databind.JsonNode;
@@ -17,7 +18,11 @@ public interface ChatModel {
 	record ToolCall(String id, String name, String argumentsJson) {
 	}
 
-	Reply complete(List<JsonNode> messages, List<JsonNode> tools);
+	/**
+	 * 한 번 부른다. timeout 안에 답이 없으면 실패(BusinessException)로 끝낸다. 질문 하나의 전체 마감은
+	 * {@link ChatService}가 나눠 준다 (한 번 최대 {@link ChatService#MAX_CALL}, 남은 시간이 그보다 적으면 남은 시간만큼)
+	 */
+	Reply complete(List<JsonNode> messages, List<JsonNode> tools, Duration timeout);
 
 	/** 키가 없으면 false: 챗봇을 끈 상태 */
 	boolean enabled();

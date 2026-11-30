@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.risk.model.ModelOpinionService;
 import com.jejari.common.error.BusinessException;
@@ -32,6 +33,7 @@ import com.jejari.risk.admin.CaseAdminService.Timeline;
  * GET /api/v1/admin/cases/{id}/timeline?from=…&amp;to=…               연결 계정 전부의 행동 로그 (기본: 의심 구간, 최대 24시간)
  * </pre>
  */
+@Tag(name = "관리자 · 의심 케이스", description = "ADM-05·06 의심 케이스 조회·판정·조치, ADM-11 녹화 재생")
 @RestController
 @RequestMapping("/api/v1/admin/cases")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

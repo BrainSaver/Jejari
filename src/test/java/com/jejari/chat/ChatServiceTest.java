@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -36,6 +37,7 @@ class ChatServiceTest {
 	static class FakeModel implements ChatModel {
 		final List<Reply> script;
 		final List<List<JsonNode>> seen = new ArrayList<>();
+		final List<Duration> timeouts = new ArrayList<>();
 		int i;
 
 		FakeModel(Reply... script) {
@@ -43,8 +45,9 @@ class ChatServiceTest {
 		}
 
 		@Override
-		public Reply complete(List<JsonNode> messages, List<JsonNode> tools) {
+		public Reply complete(List<JsonNode> messages, List<JsonNode> tools, Duration timeout) {
 			seen.add(List.copyOf(messages));
+			timeouts.add(timeout);
 			return script.get(Math.min(i++, script.size() - 1));
 		}
 
@@ -229,5 +232,48 @@ class ChatServiceTest {
 		String p = service(new FakeModel(text("x"))).systemPrompt();
 
 		assertThat(p).contains("2026-11-24").contains("대신하는 것").contains("제자리 예매 도우미").contains("취소표");
+	}
+
+	@Test
+	void 한_번_기다리는_시간은_최대_20초이고_마감이_가까우면_남은_시간만큼만_기다린다() {
+		FakeModel m = new FakeModel(text("안녕하세요"));
+		service(m).reply(List.of(new Turn("user", "안녕")), System.nanoTime() + Duration.ofSeconds(60).toNanos());
+		assertThat(m.timeouts.get(0)).isEqualTo(ChatService.MAX_CALL);
+
+		FakeModel near = new FakeModel(text("안녕하세요"));
+		service(near).reply(List.of(new Turn("user", "안녕")), System.nanoTime() + Duration.ofSeconds(8).toNanos());
+		assertThat(near.timeouts.get(0)).isLessThanOrEqualTo(Duration.ofSeconds(8)).isGreaterThan(ChatService.MIN_CALL);
+	}
+
+	@Test
+	void 마감이_지나면_모델을_더_부르지_않고_다시_물어_달라고_답한다() {
+		FakeModel m = new FakeModel(text("안녕하세요"));
+
+		String reply = service(m).reply(List.of(new Turn("user", "안녕")), System.nanoTime() - 1).text();
+
+		assertThat(m.seen).isEmpty();
+		assertThat(reply).isEqualTo(ChatService.TOO_SLOW);
+	}
+
+	@Test
+	void 도구를_부르는_사이에_마감이_다가오면_다음_바퀴를_부르지_않는다() {
+		when(trains.stations()).thenReturn(List.of(new Station("S1", "서울")));
+		FakeModel slow = new FakeModel(call("list_stations", "{}")) {
+			@Override
+			public Reply complete(List<JsonNode> messages, List<JsonNode> tools, Duration timeout) {
+				try {
+					Thread.sleep(600); // Groq가 느린 셈
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				return super.complete(messages, tools, timeout);
+			}
+		};
+		long deadline = System.nanoTime() + ChatService.MIN_CALL.plusMillis(500).toNanos();
+
+		String reply = service(slow).reply(List.of(new Turn("user", "역 알려줘")), deadline).text();
+
+		assertThat(slow.seen).hasSize(1); // 첫 호출 뒤 남은 시간이 MIN_CALL보다 적어 더 부르지 않음
+		assertThat(reply).isEqualTo(ChatService.TOO_SLOW);
 	}
 }

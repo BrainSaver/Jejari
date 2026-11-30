@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.web.TokenResponses.TokenResponse;
 import com.jejari.auth.web.TokenResponses;
@@ -31,6 +32,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * POST /api/v1/auth/guest/lookup    {"reservationId": 1, "phone": "010-…"}  로그인 없이 예약 한 건 조회
  * </pre>
  */
+@Tag(name = "비회원", description = "비회원 예매 입장·예약 조회 (본인인증 뒤)")
 @RestController
 @RequestMapping("/api/v1/auth/guest")
 @MemberAuthEnabled

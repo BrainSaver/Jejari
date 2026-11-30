@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -89,6 +90,15 @@ public class ModelAuditService {
 
 	@Transactional
 	public AuditResult sample(long adminId, int count) {
+		return sample(adminId, count, null);
+	}
+
+	/**
+	 * {@code only}가 있으면 그 회원 중에서만 뽑는다 (통합 테스트용). 테스트가 DB 전체에서 뽑으면 같은 DB의 대회 봇 계정에
+	 * 진짜 케이스가 열려 대회 결과가 더러워졌다 (2026-11-23, 집계 PC)
+	 */
+	@Transactional
+	AuditResult sample(long adminId, int count, Collection<Long> only) {
 		if (count < 1 || count > MAX_COUNT) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
@@ -98,7 +108,7 @@ public class ModelAuditService {
 		List<Long> picked = new ArrayList<>();
 		for (Document d : mongo.getCollection("behavior_log").aggregate(List.of(
 				new Document("$match", new Document("ts", new Document("$gte", java.util.Date.from(from)))
-						.append("member_id", new Document("$ne", null))),
+						.append("member_id", only == null ? new Document("$ne", null) : new Document("$in", List.copyOf(only)))),
 				new Document("$group", new Document("_id", "$member_id")),
 				new Document("$sample", new Document("size", Math.min(MAX_CANDIDATES, count * CANDIDATE_FACTOR)))))) {
 			if (d.get("_id") instanceof Number n) {

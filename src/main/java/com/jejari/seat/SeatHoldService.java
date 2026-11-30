@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,11 +25,13 @@ import com.jejari.auth.AuthErrorCode;
 import com.jejari.common.config.AppPolicy;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
+import com.jejari.payment.PaymentRiskGuard;
 import com.jejari.queue.QueueErrorCode;
 import com.jejari.seat.HoldPlan.SeatLine;
 import com.jejari.seat.PurchaseLimits.Limits;
 import com.jejari.seat.SeatHoldTx.Preempted;
 import com.jejari.train.FareReader;
+import com.jejari.train.PassengerFares;
 import com.jejari.train.RunInfo;
 import com.jejari.train.TrainRunReader;
 
@@ -67,6 +70,7 @@ public class SeatHoldService {
 	private final TrainRunReader runs;
 	private final SeatMapService seatMap;
 	private final FareReader fares;
+	private final PassengerFares passengerFares;
 	private final PurchaseLimits limits;
 	private final PurchaseCounters counters;
 	private final SeatHoldTx holdTx;
@@ -77,12 +81,13 @@ public class SeatHoldService {
 	private final TransactionTemplate tx;
 	private final Clock clock;
 
-	public SeatHoldService(TrainRunReader runs, SeatMapService seatMap, FareReader fares, PurchaseLimits limits, PurchaseCounters counters, SeatHoldTx holdTx,
-			AppPolicy policy, SeatScripts scripts, StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx,
+	public SeatHoldService(TrainRunReader runs, SeatMapService seatMap, FareReader fares, PassengerFares passengerFares,
+			PurchaseLimits limits, PurchaseCounters counters, SeatHoldTx holdTx, AppPolicy policy, SeatScripts scripts, StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx,
 			Clock clock) {
 		this.runs = runs;
 		this.seatMap = seatMap;
 		this.fares = fares;
+		this.passengerFares = passengerFares;
 		this.limits = limits;
 		this.counters = counters;
 		this.holdTx = holdTx;
@@ -112,6 +117,7 @@ public class SeatHoldService {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
 		String ciHash = memberCiHash(memberId);
+		forbidRisky(memberId);
 		List<SeatLine> seats = priceSeats(run, cmd);
 
 		// 0. 1회 한도: 카운터 없이 값만 비교 (§2.1-0)
@@ -283,6 +289,35 @@ public class SeatHoldService {
 
 	// ---------------------------------------------------------------- 검증 도우미
 
+	private PaymentRiskGuard riskGuard;   // 없으면(단위 시험) 선점에서 보지 않음
+
+	@Autowired(required = false)
+	void setRiskGuard(PaymentRiskGuard riskGuard) {
+		this.riskGuard = riskGuard;
+	}
+
+	/**
+	 * §2.1-0a 선점 단계 차단: 결제에서도 본인 재확인으로 풀 수 없는 사람(RESTRICTED, 오늘 재확인을 이미 쓴 회원)은
+	 * 좌석을 잡기 전에 막는다. 결제에서만 막으면 결제를 누르지 않는 봇이 결제 기한 동안 좌석을 묶어 둘 수 있다.
+	 * 오늘 처음 걸린 ACTIVE 회원은 통과시켜 결제 화면에서 본인 재확인을 받게 한다 (§7.5-6, 판정은 {@link PaymentRiskGuard#checkHold}).
+	 * Redis·DB에 아무것도 쓰기 전이라 되돌릴 것이 없다. 점수를 모르면 통과 (결제 단계와 같은 규칙, §7.5-3)
+	 */
+	private void forbidRisky(long memberId) {
+		if (riskGuard == null) {
+			return;
+		}
+		PaymentRiskGuard.Verdict v = riskGuard.checkHold(memberId);
+		if (v.blocked()) {
+			log.info("선점 단계 차단 member={} 점수 {} 기준 {} 자동 멈춤 {} (재확인 기회 없음)", memberId, v.score(), v.threshold(),
+					v.paused());
+			throw new BusinessException(SeatErrorCode.SEAT_RISK_BLOCKED);
+		}
+		if (v.selfCheck()) {
+			log.info("선점 허용, 결제에서 본인 재확인 member={} 점수 {} 기준 {} 자동 멈춤 {}", memberId, v.score(), v.threshold(),
+					v.paused());
+		}
+	}
+
 	private String memberCiHash(long memberId) {
 		record M(String ciHash, String status) {
 		}
@@ -324,8 +359,8 @@ public class SeatHoldService {
 				throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 			}
 			String grade = grades.get(s.seatId());
-			long amount = fareByGrade.computeIfAbsent(grade, g -> fare(run, g, cmd.fromStationId(), cmd.toStationId()));
-			lines.add(new SeatLine(s.seatId(), type, amount)); // [가정] 승객 유형별 할인은 아직 없음 (어른 운임)
+			long adult = fareByGrade.computeIfAbsent(grade, g -> fare(run, g, cmd.fromStationId(), cmd.toStationId()));
+			lines.add(new SeatLine(s.seatId(), type, passengerFares.amount(adult, type))); // 어린이·경로 할인 (운행 상세와 같은 계산)
 		}
 		return lines;
 	}

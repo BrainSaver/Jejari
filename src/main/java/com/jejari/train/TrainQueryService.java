@@ -39,7 +39,8 @@ public class TrainQueryService {
 
 	public record RunDetail(long runId, String trainNo, String trainKind, LocalDate runDate, String saleStatus,
 			boolean bookable, LocalDateTime saleOpenAt, LocalDateTime saleCloseAt, List<Stop> stops,
-			String fromStationId, String toStationId, Map<String, Long> fares, Map<String, Integer> remaining) {
+			String fromStationId, String toStationId, Map<String, Long> fares, Map<String, Integer> remaining,
+			Map<String, Map<String, Long>> passengerFares, Map<String, java.math.BigDecimal> discountRates) {
 	}
 
 	private static final String SEARCH = """
@@ -79,10 +80,12 @@ public class TrainQueryService {
 	private final FareReader fares;
 	private final TrainLayoutReader layouts;
 	private final SeatMapService seatMap;
+	private final PassengerFares passengerFares;
 	private final Clock clock;
 
 	public TrainQueryService(JdbcTemplate jdbc, TrainRunReader runs, FareReader fares, TrainLayoutReader layouts,
-			SeatMapService seatMap, Clock clock) {
+			SeatMapService seatMap, PassengerFares passengerFares, Clock clock) {
+		this.passengerFares = passengerFares;
 		this.jdbc = jdbc;
 		this.runs = runs;
 		this.fares = fares;
@@ -128,7 +131,7 @@ public class TrainQueryService {
 		return out;
 	}
 
-	/** TRN-03 운행 상세·운임. 구간을 안 주면 첫 정차역 → 마지막 정차역 */
+	/** TRN-03 운행 상세·운임(등급별 어른 운임 + 승객 유형별 운임). 구간을 안 주면 첫 정차역 → 마지막 정차역 */
 	public RunDetail detail(long runId, String from, String to) {
 		RunInfo run = runs.find(runId).orElseThrow(() -> new BusinessException(CommonErrorCode.NOT_FOUND, "운행을 찾을 수 없습니다."));
 		List<Stop> stops = jdbc.query(STOPS, (rs, i) -> new Stop(rs.getString(1), rs.getString(2), rs.getInt(3),
@@ -141,9 +144,11 @@ public class TrainQueryService {
 		boolean bookable = run.onSale(LocalDateTime.now(clock));
 		LocalDateTime openAt = jdbc.queryForObject("SELECT sale_open_at FROM train_run WHERE run_id = ?", LocalDateTime.class, runId);
 		String trainNo = jdbc.queryForObject("SELECT train_no FROM train WHERE train_id = ?", String.class, run.trainId());
+		Map<String, Long> adult = faresByGrade(run.trainId(), run.trainKind(), f, t, run.runDate());
+		// 유형별 운임은 좌석 선점이 금액을 정할 때와 같은 계산 (PassengerFares). 화면 합계가 결제 금액과 같게
 		return new RunDetail(runId, trainNo, run.trainKind(), run.runDate(), run.status(), bookable, openAt,
-				run.saleCloseAt(), stops, f, t, faresByGrade(run.trainId(), run.trainKind(), f, t, run.runDate()),
-				bookable ? seatMap.remainingByGrade(runId, run.trainId()) : null);
+				run.saleCloseAt(), stops, f, t, adult, bookable ? seatMap.remainingByGrade(runId, run.trainId()) : null,
+				passengerFares.byGrade(adult), passengerFares.rates());
 	}
 
 	/** 그 열차에 있는 등급만, 운임이 등록된 것만 */

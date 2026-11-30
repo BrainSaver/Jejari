@@ -15,9 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
-import org.springframework.kafka.listener.DefaultErrorHandler;
 import com.jejari.risk.batch.RiskDirtyQueue;
-import org.springframework.util.backoff.FixedBackOff;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -27,7 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>묶음으로 받기 (최대 {@code behavior.batch_size}건, 기동 시 읽음)</li>
  *   <li>자동 커밋 끔 → 리스너가 성공한 뒤에만 커밋 (AckMode.BATCH)</li>
- *   <li>실패하면(MongoDB 장애) 5초마다 무한 재시도. 형식 오류 메시지는 리스너가 걸러 내므로 여기서 막히지 않는다</li>
+ *   <li>연결 장애(MongoDB·Oracle·Redis)는 5초마다 무제한 재시도, 그 밖의 실패는 그 메시지만 3번 뒤 격리 보관
+ *       ({@link com.jejari.event.dlq.ConsumerRetry}). 형식 오류 메시지는 리스너가 걸러 바로 보관한다</li>
  *   <li>스레드 3개 (토픽 파티션 12개). 늘려도 빨라지지 않고 DB 커넥션만 더 쥔다 (2026-11-20 실측: 3개 초당 약 2.8만, 6개 2.5만, 12개 2.8만·커넥션 12개)</li>
  *   <li>적재 속도 상한 초당 2,000 ({@link SinkPacer}): 밀린 로그를 최대 속도로 따라잡으면 CPU를 다 써서 예매가 약 3배 느려진다</li>
  * </ul>
@@ -53,7 +52,8 @@ public class BehaviorSinkConfig {
 	@Bean(CONTAINER_FACTORY)
 	ConcurrentKafkaListenerContainerFactory<String, String> behaviorSinkContainerFactory(
 			@Value("${spring.kafka.bootstrap-servers}") String bootstrap, BehaviorPolicy policy,
-			@Value("${jejari.behavior.sink-concurrency:3}") int concurrency) {
+			@Value("${jejari.behavior.sink-concurrency:3}") int concurrency,
+			org.springframework.beans.factory.ObjectProvider<com.jejari.event.dlq.DeadLetters> deadLetters) {
 		Map<String, Object> props = new HashMap<>();
 		props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
 		props.put(ConsumerConfig.GROUP_ID_CONFIG, GROUP_ID);
@@ -68,7 +68,7 @@ public class BehaviorSinkConfig {
 		f.setBatchListener(true);
 		f.setConcurrency(concurrency);
 		f.getContainerProperties().setAckMode(AckMode.BATCH);
-		f.setCommonErrorHandler(new DefaultErrorHandler(new FixedBackOff(5000L, FixedBackOff.UNLIMITED_ATTEMPTS)));
+		f.setCommonErrorHandler(com.jejari.event.dlq.ConsumerRetry.errorHandler(GROUP_ID, deadLetters));
 		return f;
 	}
 }

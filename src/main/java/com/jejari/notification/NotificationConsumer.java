@@ -14,12 +14,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
-import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.stereotype.Component;
-import org.springframework.util.backoff.FixedBackOff;
 
 import com.jejari.event.EventEnvelope;
 import com.jejari.event.EventTopics;
+import com.jejari.event.dlq.ConsumerRetry;
 import com.jejari.event.dlq.DeadLetters;
 import com.jejari.event.inbox.InboxProcessor;
 
@@ -29,8 +28,9 @@ import tools.jackson.databind.json.JsonMapper;
  * 소비 그룹 {@code notification} (EVT-06, concurrency.md §12). 예약 토픽을 읽어 알림 행을 남깁니다.
  *
  * <p>Inbox({@code processed_event})와 알림 INSERT가 한 트랜잭션이라, 같은 이벤트가 두 번 와도 알림은 1건입니다.
- * 처리 중 예외가 나면 1초 간격으로 3번 다시 시도하고, 그래도 안 되면 다음 메시지로 넘어갑니다.
- * 알림 하나 때문에 뒤의 알림이 모두 멈추면 안 되기 때문입니다. 넘긴 메시지와 형식이 깨진 메시지는 버리지 않고
+ * 재시도는 {@link ConsumerRetry} 규칙을 따릅니다. Oracle·Redis 연결 장애는 5초마다 그 메시지부터 계속 다시 하고
+ * (예전에는 1초 간격 3번이라 Oracle이 3초만 멈춰도 취소표 제안 알림이 보관함으로 갔다), 그 밖의 실패는 1·2·4초 간격 3번 뒤
+ * 다음 메시지로 넘어갑니다. 알림 하나 때문에 뒤의 알림이 모두 멈추면 안 되기 때문입니다. 넘긴 메시지와 형식이 깨진 메시지는 버리지 않고
  * 격리 보관함({@link DeadLetters}, {@code jejari.reservation.DLT})에 옮긴다 → 원인을 고친 뒤 tools/dlq.sh로 다시 처리.
  */
 @Component
@@ -118,15 +118,8 @@ public class NotificationConsumer {
 
 		ConcurrentKafkaListenerContainerFactory<String, String> f = new ConcurrentKafkaListenerContainerFactory<>();
 		f.setConsumerFactory(new DefaultKafkaConsumerFactory<>(props));
-		// 3번 다시 해도 실패하면 격리 보관함으로 (예전에는 로그만 남기고 버렸다)
-		f.setCommonErrorHandler(new DefaultErrorHandler((rec, ex) -> {
-			DeadLetters d = deadLetters.getIfAvailable();
-			if (d != null) {
-				d.park(EventTopics.GROUP_NOTIFICATION, rec, DeadLetters.RETRIES_EXHAUSTED, ex);
-			} else {
-				log.error("notification: 3번 실패해 건너뜀 (격리 보관함 없음) {}-{}@{}", rec.topic(), rec.partition(), rec.offset(), ex);
-			}
-		}, new FixedBackOff(1000L, 3)));
+		// 연결 장애는 5초마다 무제한, 그 밖은 3번 뒤 격리 보관함으로 (ConsumerRetry)
+		f.setCommonErrorHandler(ConsumerRetry.errorHandler(EventTopics.GROUP_NOTIFICATION, deadLetters));
 		return f;
 	}
 }

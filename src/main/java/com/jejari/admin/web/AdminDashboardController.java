@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.admin.DashboardService;
 import com.jejari.admin.RateHistory;
@@ -25,6 +26,7 @@ import com.jejari.train.TrainRunReader;
  * <p>행동 로그(BehaviorLog)는 남기지 않는다. 그 로그는 이용자 행동을 모으는 것이고(D 강다인),
  * 10초 폴링을 섞으면 분석 대상이 관리자 조회로 덮인다.
  */
+@Tag(name = "관리자 · 대시보드", description = "ADM-03 실시간 예매 현황")
 @RestController
 @RequestMapping("/api/v1/admin/dashboard")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

@@ -118,9 +118,18 @@ public class PaymentService {
 			return replay(memberId, reservationId, idempotencyKey);
 		}
 
-		// 1-1. 결제 단계 차단 (§7.5, PaymentRiskGuard): 위험 점수가 케이스 기준 이상이면 PG 전에 막고 선점 좌석을 바로 돌려준다.
+		// 1-1. 결제 단계 차단 (§7.5, PaymentRiskGuard): 위험 점수가 케이스 기준 이상이거나 케이스가 열려 자동 멈춘 회원이면 PG 전에 막는다.
+		//      오늘 본인 재확인 기회가 남은 ACTIVE 회원은 좌석을 그대로 두고 재확인을 요구, 아니면(제한 회원·두 번째) 좌석을 바로 돌려준다.
 		//      처음 요청에서만 본다 (위 재요청 = 이미 결제 중이면 상태만 돌려줌). 점수를 모르면 통과
 		PaymentRiskGuard.Verdict risk = riskGuard.check(memberId);
+		if (risk.blocked() && risk.selfCheck()) {
+			// 걸린 사람 처리 흐름 (11-30): 오늘 첫 번째면 좌석을 풀지 않고 본인 재확인을 요구한다.
+			// 재확인(POST /api/v1/me/risk-check)을 통과하면 같은 예약을 새 멱등 키로 다시 결제하면 된다
+			deleteIdem(idem, mine);
+			log.info("결제 전 본인 재확인 요구 member={} reservation={} 점수 {} 자동 멈춤 {} → 좌석 유지", memberId,
+					reservationId, risk.score(), risk.paused());
+			throw new BusinessException(PaymentErrorCode.PAYMENT_CHECK_REQUIRED);
+		}
 		if (risk.blocked()) {
 			deleteIdem(idem, mine);
 			boolean released = seatRelease.releaseForRiskBlock(memberId, reservationId);

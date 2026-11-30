@@ -8,6 +8,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 
 import com.jejari.auth.AuthErrorCode;
@@ -59,6 +60,9 @@ public class SecurityConfig {
 				.logout(logout -> logout.disable())
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
+						// 비동기 응답(알림 SSE)을 마무리할 때 같은 요청이 다시 지나간다. 처음 요청에서 이미 검사했고,
+						// 30분 뒤엔 액세스 토큰이 만료돼 있어 다시 검사하면 이미 보낸 응답 위에 401을 쓰려다 오류 로그만 남는다
+						.dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
 						.requestMatchers("/api/v1/auth/**").permitAll()
 						// 메트릭은 내부망 Prometheus만 접근하도록 배포 때 포트·네트워크로 막습니다

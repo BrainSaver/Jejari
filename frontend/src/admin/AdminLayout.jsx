@@ -8,7 +8,7 @@ import { ROLE, ko } from './labels.js';
 
 const MENU = [
   ['운영', [['dashboard', 'pulse', '실시간 현황'], ['traffic', 'flow', '트래픽 관제'], ['risk', 'shield', '위험 사용자'], ['cases', 'folder', '케이스'], ['groups', 'person', '단체 신청'], ['models', 'swap', '모델 관리'], ['contests', 'flag', '봇 대회 결과']]],
-  ['기준·설정', [['master', 'train', '기준 데이터'], ['runs', 'calendar', '운행·행사'], ['settings', 'gear', '운영 설정'], ['deploy', 'refresh', '배포']]],
+  ['기준·설정', [['master', 'train', '기준 데이터'], ['runs', 'calendar', '운행·행사'], ['settings', 'gear', '운영 설정'], ['deploy', 'refresh', '배포'], ['api-docs', 'info', 'API 문서']]],
 ];
 
 // Ant Design으로 다시 만든 화면. 나머지는 예전 CSS(.admin …)를 그대로 쓰므로 .admin 안에 넣는다

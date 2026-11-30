@@ -146,15 +146,27 @@ class PolicyAdminServiceTest {
 	@Test
 	void 지금_정수인_키에는_소수를_넣을_수_없다() {
 		Policy admit = new Policy("queue.admit_per_sec", "queue", "200", null, 1, "NUMBER", "", null, null);
-		assertThatThrownBy(() -> PolicyAdminService.checkKeepsInteger(admit, "200.5"))
+		assertThatThrownBy(() -> PolicyAdminService.checkKeepsInteger(admit, "200.5", false))
 				.isInstanceOf(BusinessException.class).hasMessageContaining("정수");
-		PolicyAdminService.checkKeepsInteger(admit, "300");
+		PolicyAdminService.checkKeepsInteger(admit, "300", false);
 	}
 
 	@Test
 	void 지금_소수인_키는_소수를_받는다() {
 		Policy ratio = new Policy("replay.full_record_ratio", "replay", "0.10", null, 1, "NUMBER", "", null, null);
-		PolicyAdminService.checkKeepsInteger(ratio, "0.25");
-		PolicyAdminService.checkKeepsInteger(ratio, "1");
+		PolicyAdminService.checkKeepsInteger(ratio, "0.25", true);
+		PolicyAdminService.checkKeepsInteger(ratio, "1", true);
+	}
+
+	@Test
+	void 소수_키를_정수로_바꾼_뒤에도_다시_소수를_받는다() {
+		// 녹화 비율을 1(전부 녹화)로 올렸다가 0.10으로 되돌리기. 지금 값만 보면 정수 키로 오인해 거절했다 (2026-11-30)
+		Policy ratio = new Policy("replay.full_record_ratio", "replay", "1", null, 2, "NUMBER", "", null, null);
+		PolicyAdminService.checkKeepsInteger(ratio, "0.10", true);
+		Policy noDiscount = new Policy("fare.child_discount_rate", "fare", "0", null, 2, "NUMBER", "", null, null);
+		PolicyAdminService.checkKeepsInteger(noDiscount, "0.5", true);
+		// 소수로 알려 주지 않은 키는 지금처럼 막는다
+		assertThatThrownBy(() -> PolicyAdminService.checkKeepsInteger(ratio, "0.10", false))
+				.isInstanceOf(BusinessException.class).hasMessageContaining("정수");
 	}
 }

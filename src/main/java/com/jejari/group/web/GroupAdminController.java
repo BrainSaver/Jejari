@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.common.error.BusinessException;
@@ -33,6 +34,7 @@ import com.jejari.group.GroupQueryService.Summary;
  * POST /api/v1/admin/groups/{id}/reject        {"reason":"같은 명단으로 반복 신청"}
  * </pre>
  */
+@Tag(name = "관리자 · 단체", description = "단체 신청 조회·승인·반려")
 @RestController
 @RequestMapping("/api/v1/admin/groups")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')") // 다른 관리자 컨트롤러와 같게 클래스에도 최소 권한 (보안 점검 2026-11-25 §3-6)

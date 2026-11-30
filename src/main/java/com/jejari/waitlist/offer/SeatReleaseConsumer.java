@@ -120,24 +120,7 @@ public class SeatReleaseConsumer {
 	 * Redis 명령 자체의 오류(Lua 스크립트 오류 등 {@code RedisCommandExecutionException})는 다시 해도 같으므로 아니다 — 무한 재시도로 파티션을 막지 않게.
 	 */
 	static boolean transientInfra(Throwable e) {
-		for (Throwable t = e; t != null; t = t.getCause() == t ? null : t.getCause()) {
-			if (t instanceof io.lettuce.core.RedisCommandExecutionException) {
-				return false;
-			}
-			if (t instanceof org.springframework.data.redis.RedisConnectionFailureException
-					|| t instanceof io.lettuce.core.RedisConnectionException
-					|| t instanceof io.lettuce.core.RedisCommandTimeoutException
-					|| t instanceof org.springframework.dao.TransientDataAccessException
-					|| t instanceof org.springframework.dao.DataAccessResourceFailureException
-					|| t instanceof java.net.ConnectException) {
-				return true;
-			}
-			// "Connection disconnected"·"Connection closed"처럼 연결이 끊겨 명령이 취소된 경우 (11-27 실제 원인)
-			if (t.getClass() == io.lettuce.core.RedisException.class) {
-				return true;
-			}
-		}
-		return false;
+		return com.jejari.event.dlq.ConsumerRetry.isTransient(e);   // 다른 소비자와 같은 분류 (ConsumerRetry)
 	}
 
 	private com.jejari.event.dlq.DeadLetters deadLetters;   // 없으면(단위 시험) 예전처럼 로그만

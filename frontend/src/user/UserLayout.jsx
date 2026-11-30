@@ -7,10 +7,12 @@ import ChatWidget from './ChatWidget.jsx';
 import { EaseBar, EaseRoot } from './ease.jsx';
 import { useMember } from './useMember.js';
 import { useMyProfile } from './myName.js';
+import { UrgentBanner, useLiveNotifications } from './liveNotifications.jsx';
 
 /**
  * 사용자 화면 공통 틀 (시안 docs/ui/U-*.html): 도우미 줄 + PC 위쪽 메뉴 / 모바일 아래 탭.
- * 알림 배지는 읽지 않은 알림 수 (로그인했을 때만, 화면을 옮길 때마다 다시 읽음)
+ * 알림 배지는 읽지 않은 알림 수 (로그인했을 때만. 화면을 옮길 때와 서버가 새 알림을 밀어 줄 때(SSE) 다시 읽음).
+ * 취소표 제안이 오면 어느 화면에 있든 위에 [결제하러 가기] 띠가 뜬다
  */
 const MENU = [
   ['/', 'search', '검색'],
@@ -24,7 +26,8 @@ export default function UserLayout() {
   const { pathname, state: navState } = useLocation();
   const { member } = useMember();
   const navigate = useNavigate();
-  const unread = useUnread(member, pathname);
+  const [unread, reloadUnread] = useUnread(member, pathname);
+  const { urgent, dismiss } = useLiveNotifications(member, reloadUnread);
   const inLine = /^\/(queue\/[^/]+|runs\/[^/]+\/seats)$/.test(pathname);
   const { name: myName, guest } = useMyProfile(member);
   // 로그아웃하면 "로그아웃됐어요" 안내를 몇 초 보여 준다 (오른쪽 위 글자만 바뀌면 눈치채기 어렵다)
@@ -77,6 +80,9 @@ export default function UserLayout() {
           </div>
         )}
 
+        {/* 결제 화면에서는 띄우지 않는다 (이미 결제하러 와 있음) */}
+        {!pathname.startsWith('/pay/') && <UrgentBanner urgent={urgent} onClose={dismiss} />}
+
         {/* 경로가 바뀌면 key가 바뀌어 새로 그려지며 살짝 올라오며 나타난다 */}
         <div key={pathname} className="page-enter" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
           <Outlet />
@@ -100,13 +106,14 @@ export default function UserLayout() {
 
 function useUnread(member, pathname) {
   const [n, setN] = useState(0);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (!member) return setN(0);
     get('/api/v1/notifications?size=1')
       .then((r) => setN(r?.unreadCount || 0))
       .catch(() => {});
-  }, [member, pathname]);
-  return n;
+  }, [member, pathname, tick]);
+  return [n, () => setTick((t) => t + 1)];
 }
 
 /**

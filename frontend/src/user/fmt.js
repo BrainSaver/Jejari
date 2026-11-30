@@ -54,6 +54,17 @@ export function people(seats) {
   seats.forEach((s) => (c[s.passengerType] = (c[s.passengerType] || 0) + 1));
   return Object.entries(c).map(([t, n]) => `${PASSENGER[t] || t} ${n}명`).join(', ');
 }
+/** 운임 요약 "어른 59,800원 × 2 + 어린이 29,900원" (유형·금액이 같은 좌석끼리 묶음) */
+export function fareText(seats) {
+  const groups = [];
+  seats.forEach((s) => {
+    const g = groups.find((x) => x.type === s.passengerType && x.amount === s.amount);
+    if (g) g.n += 1;
+    else groups.push({ type: s.passengerType, amount: s.amount, n: 1 });
+  });
+  const named = new Set(groups.map((g) => g.type)).size > 1 || groups.some((g) => g.type && g.type !== 'ADULT');
+  return groups.map((g) => `${named ? `${PASSENGER[g.type] || g.type} ` : ''}${won(g.amount)}${g.n > 1 ? ` × ${g.n}` : ''}`).join(' + ');
+}
 /** 좌석 요약 "2호차 1A, 1B" */
 export function seatText(seats) {
   const by = {};

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.behavior.BehaviorLog;
@@ -38,6 +39,7 @@ import com.jejari.waitlist.WaitlistService.Item;
  * <p><b>행동 로그를 성공·실패 모두 남긴다</b> (강동균 추가, ERD v22). 취소표는 대기열 입장 토큰
  * 없이 들어오는 경로라, 여기서 로그가 빠지면 행동 기록에 구멍이 생긴다.
  */
+@Tag(name = "취소표 대기", description = "U-10 취소표 대기 신청·취소 (입장 토큰 필요 없음)")
 @RestController
 @RequestMapping("/api/v1/waitlists")
 public class WaitlistController {

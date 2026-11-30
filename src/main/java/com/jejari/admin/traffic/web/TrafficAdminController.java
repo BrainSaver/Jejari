@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.admin.traffic.TrafficFlow;
 import com.jejari.admin.traffic.TrafficService;
@@ -16,6 +17,7 @@ import com.jejari.common.error.CommonErrorCode;
  * A-10 트래픽 관제 API. 읽기 전용이고 개인정보가 없어(요청 수·응답 시간·자원) VIEWER부터 본다.
  * 화면은 기간만 고른다 (30m · 1h · 6h · 24h). 쿼리는 서버에 고정 ({@link TrafficService}).
  */
+@Tag(name = "관리자 · 트래픽", description = "A-10 트래픽 관제 (요청 수·응답 시간·자원, 읽기 전용)")
 @RestController
 @RequestMapping("/api/v1/admin/traffic")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

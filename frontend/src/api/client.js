@@ -52,6 +52,16 @@ export function tokenClaims() {
   }
 }
 
+/**
+ * 지금 액세스 토큰 (만료 30초 전이면 먼저 재발급). 이 파일의 요청 함수를 거치지 않는 화면에서만 쓴다
+ * (관리자 API 문서 화면의 Swagger UI가 관리자 API를 부를 때). 없으면 null
+ */
+export async function currentAccessToken() {
+  const exp = tokenClaims()?.exp;
+  if (!accessToken || (exp && exp * 1000 - Date.now() < 30_000)) await refresh();
+  return accessToken;
+}
+
 export function subscribeAuth(fn) {
   authListeners.add(fn);
   return () => authListeners.delete(fn);
@@ -225,3 +235,62 @@ export const get = (path, headers) => api('GET', path, undefined, headers);
 export const post = (path, body, headers) => api('POST', path, body ?? {}, headers);
 export const put = (path, body) => api('PUT', path, body);
 export const del = (path) => api('DELETE', path);
+
+/**
+ * 서버가 밀어 주는 이벤트(SSE)를 받는다. EventSource는 Authorization 헤더를 못 붙여서 fetch로 직접 읽는다
+ * (토큰을 주소에 넣으면 프록시·서버 로그에 남는다). 401이면 한 번 재발급 후 다시 연다.
+ * 연결이 끝나면(서버가 30분마다 끊음, 네트워크) resolve되고, 다시 붙는 건 부르는 쪽이 한다.
+ * @param onEvent ({event, data}) => void. data는 JSON이면 객체
+ * @param signal  AbortSignal. 끊으면 조용히 끝난다
+ */
+export async function stream(path, onEvent, signal) {
+  if (!accessToken) {
+    booted ??= refresh();
+    await booted;
+  }
+  const open = () => fetch(path, {
+    headers: { Accept: 'text/event-stream', 'X-Device-Id': device(), ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}) },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  });
+  let res = await open();
+  if (res.status === 401 && (await refresh())) res = await open();
+  if (!res.ok || !res.body) throw new ApiError(res.status, null, res.headers.get('X-Trace-Id'));
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    buf += value;
+    const { events, rest } = parseSse(buf);
+    buf = rest;
+    events.forEach(onEvent);
+  }
+}
+
+/**
+ * SSE 글 덩어리 → 이벤트들. 빈 줄 하나가 이벤트 하나의 끝이고, 끝나지 않은 뒷부분은 rest로 돌려준다 (다음 조각과 이어 붙임).
+ * ": ping" 같은 주석 줄과 data가 없는 블록은 버린다. data가 JSON이면 객체로
+ */
+export function parseSse(text) {
+  const buf = text.replace(/\r\n?/g, '\n');
+  const events = [];
+  let start = 0;
+  let cut;
+  while ((cut = buf.indexOf('\n\n', start)) >= 0) {
+    const block = buf.slice(start, cut);
+    start = cut + 2;
+    let event = 'message';
+    const data = [];
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''));
+    }
+    if (!data.length) continue;
+    const joined = data.join('\n');
+    events.push({ event, data: safeJson(joined) ?? joined });
+  }
+  return { events, rest: buf.slice(start) };
+}

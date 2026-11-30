@@ -22,6 +22,7 @@ import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.jejari.auth.AuthErrorCode;
 import com.jejari.common.config.AppPolicy;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.hmac.Pseudonymizer;
@@ -137,6 +138,16 @@ class GroupBookingInfraTest {
 
 		assertThatThrownBy(() -> apply.apply(rep.memberId(), cmd)).isInstanceOf(BusinessException.class)
 				.extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(GroupErrorCode.GROUP_REP_PHONE_MISMATCH);
+		assertThat(count("SELECT COUNT(*) FROM group_booking WHERE rep_member_id = ?", rep.memberId())).isZero();
+	}
+
+	@Test
+	void 정지된_대표자는_번호가_맞아도_AUTH_BANNED로_거절() {
+		Rep rep = newRep();
+		jdbc.update("UPDATE member SET status = 'BANNED' WHERE member_id = ?", rep.memberId());
+
+		assertThatThrownBy(() -> apply.apply(rep.memberId(), command(rep, 11, 0))).isInstanceOf(BusinessException.class)
+				.extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(AuthErrorCode.AUTH_BANNED);
 		assertThat(count("SELECT COUNT(*) FROM group_booking WHERE rep_member_id = ?", rep.memberId())).isZero();
 	}
 

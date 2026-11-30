@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
@@ -31,6 +32,7 @@ import com.jejari.risk.admin.RiskAdminService.Page;
  *
  * 응답은 캐시하지 않는다 (마스킹이어도 개인정보 조각). 모르는 필터 값은 400.
  */
+@Tag(name = "관리자 · 위험 점수", description = "ADM-04 위험 사용자 목록 (마스킹)")
 @RestController
 @RequestMapping("/api/v1/admin/risks")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

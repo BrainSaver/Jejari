@@ -1,6 +1,7 @@
 package com.jejari.chat;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -37,6 +38,13 @@ public class ChatService {
 	static final int MAX_MESSAGES = 12;
 	static final int MAX_CHARS = 500;
 	static final int MAX_TOOL_ROUNDS = 3;
+	/** Groq 한 번에 기다리는 최대 시간 */
+	static final Duration MAX_CALL = Duration.ofSeconds(20);
+	/** 마감까지 이보다 적게 남으면 새로 부르지 않는다 (불러도 답이 오기 전에 끊길 시간) */
+	static final Duration MIN_CALL = Duration.ofSeconds(3);
+	/** 마감을 따로 주지 않을 때(테스트 등) 질문 하나의 전체 시간. 실제 요청은 {@link ChatGate}가 마감을 준다 */
+	static final Duration DEFAULT_DEADLINE = Duration.ofSeconds(25);
+	static final String TOO_SLOW = "죄송해요, 찾는 데 시간이 오래 걸렸어요. 번거로우시겠지만 한 번만 다시 물어봐 주시겠어요?";
 	static final int MAX_RUNS_IN_RESULT = 8;
 
 	static final int MAX_ACTIONS = 4;
@@ -69,6 +77,14 @@ public class ChatService {
 	}
 
 	public Answer reply(List<Turn> history) {
+		return reply(history, System.nanoTime() + DEFAULT_DEADLINE.toNanos());
+	}
+
+	/**
+	 * deadlineNanos({@link System#nanoTime()} 기준)까지 답한다. Groq를 여러 번 불러도 합쳐서 마감을 넘지 않게, 부를 때마다
+	 * 남은 시간만큼만 기다리고 남은 시간이 {@link #MIN_CALL}보다 적으면 더 부르지 않고 다시 물어 달라고 답한다.
+	 */
+	public Answer reply(List<Turn> history, long deadlineNanos) {
 		List<Turn> turns = validate(history);
 		// 코드·자동화 요청, 지시 무시, 개인정보는 모델에 보내지도 않는다 (ChatGuard)
 		String refuse = ChatGuard.checkQuestion(turns.get(turns.size() - 1).content());
@@ -85,7 +101,12 @@ public class ChatService {
 		List<JsonNode> tools = tools();
 		for (int round = 0; round <= MAX_TOOL_ROUNDS; round++) {
 			// 마지막 바퀴는 도구 없이 불러 반드시 글로 답하게 한다
-			ChatModel.Reply r = model.complete(messages, round == MAX_TOOL_ROUNDS ? List.of() : tools);
+			Duration left = Duration.ofNanos(deadlineNanos - System.nanoTime());
+			if (left.compareTo(MIN_CALL) < 0) {
+				return new Answer(TOO_SLOW, List.of());
+			}
+			ChatModel.Reply r = model.complete(messages, round == MAX_TOOL_ROUNDS ? List.of() : tools,
+					left.compareTo(MAX_CALL) < 0 ? left : MAX_CALL);
 			if (!r.wantsTools()) {
 				String text = r.content() == null ? "" : plain(r.content());
 				if (text.isEmpty()) {
@@ -107,7 +128,7 @@ public class ChatService {
 				messages.add(toolMsg);
 			}
 		}
-		return new Answer("죄송해요, 찾는 데 시간이 오래 걸렸어요. 번거로우시겠지만 한 번만 다시 물어봐 주시겠어요?", List.of());
+		return new Answer(TOO_SLOW, List.of());
 	}
 
 	/** 답에 실제로 쓴 열차만 버튼으로 (열차 번호, 또는 "09:28 →"처럼 출발 시각으로 찾는다). 모델이 지어낸 열차에는 붙지 않는다 */

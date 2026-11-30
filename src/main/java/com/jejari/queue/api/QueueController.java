@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.behavior.BehaviorLog;
@@ -20,6 +21,7 @@ import com.jejari.queue.domain.QueueService;
 import com.jejari.queue.domain.QueueStatus;
 
 /** 기능설계서 7장 대기열 API. 로그인한 회원(JWT)만 쓸 수 있습니다. */
+@Tag(name = "대기열", description = "대기열 진입·순번·이탈, 입장 토큰")
 @RestController
 @RequestMapping("/api/v1/runs/{runId}/queue")
 public class QueueController {

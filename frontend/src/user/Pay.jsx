@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { get, post } from '../api/client.js';
 import Icon from '../admin/Icon.jsx';
 import { ConfirmButton } from '../admin/ui.jsx';
-import { GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
+import { fareText, GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
 import { BUSY_RETRY_MAX, busyWaitSec } from './payBusy.js';
 import RouteLine from './RouteLine.jsx';
 import { useMember } from './useMember.js';
@@ -22,6 +22,8 @@ import { useMember } from './useMember.js';
  * - 멱등 키는 결제하기 한 번에 하나. 응답을 못 받아 다시 누르면 같은 키 → 결제는 한 번만
  * - 결제 요청이 몰리면(503 PAYMENT_BUSY + Retry-After) 그만큼 기다렸다 같은 키로 자동으로 다시 보낸다 (payBusy.js).
  *   서버가 결제 행을 만들기 전에 거절하고 멱등 키를 지우므로 두 번 결제되지 않고 좌석도 그대로다
+ * - 걸린 사람 처리 흐름 (11-30): 403 PAYMENT_CHECK_REQUIRED면 좌석은 그대로고, 이름·휴대폰으로 본인 확인
+ *   (POST /api/v1/me/risk-check)을 통과하면 자동으로 다시 결제한다. 하루 한 번, 두 번째부터는 관리자가 확인
  */
 /**
  * 시험 카드는 회원마다 번호가 다르다 (4111 + 회원 ID 11자리 + 끝자리). 모두 같은 번호를 쓰면 카드 한 장에 붙는
@@ -44,6 +46,10 @@ const MESSAGES = {
   PAYMENT_RISK_BLOCKED: '이상 이용이 감지되어 결제가 제한되었어요. 잡아 둔 좌석은 풀렸고 결제는 되지 않았어요. 문의는 고객센터로 해 주세요.',
   // 도용 카드 상한 (concurrency.md §4.3). 좌석은 그대로라 다른 카드로 바로 다시 결제할 수 있다
   PAYMENT_BUSY: '결제 요청이 몰려 아직 처리하지 못했어요. 좌석은 그대로 잡혀 있으니 잠시 후 [결제하기]를 다시 눌러 주세요.',
+  PAYMENT_CHECK_REQUIRED: '이용 확인이 필요해요. 잡아 둔 좌석은 그대로예요. 아래에서 본인 확인을 하시면 바로 결제를 이어 가요.',
+  RISK_CHECK_LIMIT: '오늘은 이미 본인 확인을 하셨어요. 관리자가 확인한 뒤 결제할 수 있어요. 잡아 둔 좌석은 결제 기한까지 그대로예요.',
+  RISK_CHECK_MISMATCH: '가입할 때 인증한 본인 정보와 달라요. 가입한 분의 이름과 휴대폰 번호로 확인해 주세요.',
+  RISK_CHECK_UNAVAILABLE: '이용 제한 중이라 본인 확인으로 풀 수 없어요. 고객센터로 문의해 주세요.',
   PAYMENT_CARD_LINK_LIMIT: '이 카드는 여러 사람이 이미 쓰고 있어 결제할 수 없어요. 잡아 둔 좌석은 그대로니 다른 카드로 결제해 주세요.',
 };
 
@@ -60,6 +66,7 @@ export default function Pay() {
   const key = useRef(null);
   const [wait, setWait] = useState(null); // 자동 재시도 대기 {until: ms, attempt}
   const alive = useRef(true);
+  const [check, setCheck] = useState(null); // 본인 확인 입력 {name, phone, sending}
   // 화면을 떠나면 재시도를 멈춘다. 붙을 때 다시 true로 둬야 한다: 개발 모드(StrictMode)는 붙였다 뗐다 다시 붙여서,
   // 떼는 쪽만 두면 alive가 false로 남아 503 뒤 재시도도, 결과 화면 이동도 안 된다 (2026-11-27 실제 앱으로 시험하다 발견)
   useEffect(() => {
@@ -117,10 +124,29 @@ export default function Pay() {
       if (e.code === 'PAYMENT_DUPLICATED') navigate(`/pay/${id}/result`);
       else if (e.code === 'RESERVATION_NOT_HOLD') load();
       else if (e.code === 'PAYMENT_RISK_BLOCKED') { setError(e); load(); } // 좌석이 풀려 예약이 취소 상태로 바뀜
+      else if (e.code === 'PAYMENT_CHECK_REQUIRED') { setError(e); setCheck((c) => c || { name: '', phone: '', sending: false }); }
       else setError(e);
     } finally {
       setWait(null);
       if (alive.current) setBusy(false);
+    }
+  };
+
+  // 본인 확인 → 통과하면 같은 예약을 바로 다시 결제 (서버가 막을 때 멱등 키를 지웠으므로 같은 키로 보내도 처음처럼 처리된다)
+  const selfCheck = async () => {
+    if (!check || check.sending) return;
+    setCheck({ ...check, sending: true });
+    try {
+      await post('/api/v1/me/risk-check', { name: check.name, phone: check.phone });
+      if (!alive.current) return;
+      setCheck(null);
+      setError(null);
+      await pay();
+    } catch (e) {
+      if (!alive.current) return;
+      setError(e);
+      if (e.code === 'RISK_CHECK_LIMIT' || e.code === 'RISK_CHECK_UNAVAILABLE') setCheck(null);
+      else setCheck((c) => c && { ...c, sending: false });
     }
   };
 
@@ -133,8 +159,6 @@ export default function Pay() {
     }
   };
 
-  const fare = d?.seats?.[0]?.amount;
-  const sameFare = d?.seats?.every((x) => x.amount === fare);
 
   return (
     <>
@@ -146,6 +170,17 @@ export default function Pay() {
           <li className="now" aria-current="step"><b>3</b>결제</li><li><b>4</b>확정</li>
         </ol>
         {!d && !error && <p className="mut">예약을 불러오는 중…</p>}
+        {/* 예약을 못 불러오면(없는 번호·남의 예약·서버 오류) 아래 결제 칸이 통째로 안 그려져 빈 화면만 남았다 (2026-11-30 E2E에서 발견) */}
+        {!d && error && (
+          <div className="alert stop" role="alert" style={{ flexWrap: 'wrap' }}>
+            <Icon name="info" />
+            <span className="grow">
+              {MESSAGES[error.code] || error.message}
+              {error.traceId && <span className="faint" style={{ display: 'block', fontSize: 12.5 }}>계속 안 되면 문의할 때 이 번호를 알려 주세요: {error.traceId.slice(0, 12)}</span>}
+            </span>
+            <Link className="btn sm" to="/reservations" style={{ marginLeft: 28 }}>예매 내역 보기</Link>
+          </div>
+        )}
         {d && (
           <div className="lay">
             <div className="c1">
@@ -168,6 +203,25 @@ export default function Pay() {
                   )}
                 </div>
               )}
+              {check && !expired && (
+                <section className="card" style={{ order: 2 }} aria-labelledby="ck-h">
+                  <div className="row" style={{ marginBottom: 8 }}><b className="grow" id="ck-h">본인 확인</b></div>
+                  <p className="mut" style={{ margin: '0 0 10px', fontSize: 14 }}>
+                    평소와 다른 이용이 보여 한 번 확인할게요. 가입할 때 인증한 이름과 휴대폰 번호를 넣어 주세요. 하루 한 번만 할 수 있어요.
+                  </p>
+                  <div className="field">
+                    <label htmlFor="ck-name">이름</label>
+                    <input id="ck-name" autoComplete="name" value={check.name} onChange={(e) => setCheck({ ...check, name: e.target.value })} />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="ck-phone">휴대폰 번호</label>
+                    <input id="ck-phone" inputMode="tel" autoComplete="tel" placeholder="010-0000-0000" value={check.phone} onChange={(e) => setCheck({ ...check, phone: e.target.value })} />
+                  </div>
+                  <button className="btn" type="button" disabled={check.sending || !check.name.trim() || check.phone.replace(/\D/g, '').length < 10} onClick={selfCheck}>
+                    {check.sending ? <><span className="spinner" />확인하는 중…</> : '본인 확인하고 결제 이어 가기'}
+                  </button>
+                </section>
+              )}
               <article className="ticket" style={{ order: 3 }}>
                 <div className="row">
                   <span className="tno grow"><b>{s.trainNo}</b> 열차<span className="dd">{shortDate(s.runDate)}</span></span>
@@ -177,7 +231,7 @@ export default function Pay() {
                 <div className="perf" />
                 <div className="kv"><span>좌석</span><span>{seatText(d.seats)} · {GRADE[d.seats[0]?.grade]}</span></div>
                 <div className="kv"><span>인원</span><span>{people(d.seats)}</span></div>
-                <div className="kv"><span>운임</span><span>{sameFare ? `${won(fare)} × ${d.seats.length}` : d.seats.map((x) => won(x.amount)).join(' + ')}</span></div>
+                <div className="kv"><span>운임</span><span>{fareText(d.seats)}</span></div>
                 <div className="kv total"><span>결제 금액</span><span className="num" style={{ fontSize: 20 }}>{won(s.totalAmount)}</span></div>
               </article>
               <section className="card" style={{ order: 4 }}>
