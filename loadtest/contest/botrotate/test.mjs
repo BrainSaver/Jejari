@@ -11,6 +11,7 @@
 //   4. 대기열에서 밀리면 다음 간격이 늘어남
 //   5. 카드가 명의보다 적으면 재사용하고 그 사실을 기록함
 //   6. 팀 서버가 아닌 주소면 시작하지 않음
+//   7. 화면 녹화가 FULL(50ms마다 점)이어도 마우스 궤적이 LINEAR_MOUSE에 걸리지 않음 (MouseMotion.linear를 옮겨 셈)
 
 import http from 'node:http';
 import { spawn } from 'node:child_process';
@@ -20,7 +21,8 @@ import assert from 'node:assert/strict';
 
 const BOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bot.mjs');
 
-function mockServer({ blockPay = [], blockHold = [], slowQueue = [] } = {}) {
+function mockServer({ blockPay = [], blockHold = [], slowQueue = [], replay = { pathSampleMs: 150, maxPathPoints: 16 } } = {}) {
+  const paths = new Map(); // email → MOUSE_PATH 궤적들
   const members = new Map(); // email → {n, password}
   const tokens = new Map(); // token → email
   const log = []; // {email, path, t, device, ip, card}
@@ -51,8 +53,11 @@ function mockServer({ blockPay = [], blockHold = [], slowQueue = [] } = {}) {
         const t = `tok${++seq}`; tokens.set(t, b.email);
         return send(200, { accessToken: t });
       }
-      if (p === '/api/v1/replay/config') return send(200, { enabled: true, pathSampleMs: 150, maxPathPoints: 16 });
-      if (p === '/api/v1/replay/events') return send(202, {});
+      if (p === '/api/v1/replay/config') return send(200, { enabled: true, ...replay });
+      if (p === '/api/v1/replay/events') {
+        for (const e of b.events || []) if (e.type === 'MOUSE_PATH') paths.set(email, [...(paths.get(email) || []), e.path]);
+        return send(202, {});
+      }
       if (/^\/api\/v1\/runs\/\d+$/.test(p)) return send(200, { runId: 9001, runDate: '2026-12-24' });
       if (p === '/api/v1/runs') return send(200, []);
       if (/\/queue$/.test(p) || /\/queue\/me$/.test(p)) {
@@ -82,7 +87,7 @@ function mockServer({ blockPay = [], blockHold = [], slowQueue = [] } = {}) {
       return send(404, { code: 'NOT_FOUND' });
     });
   });
-  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, log, members, port: server.address().port })));
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok({ server, log, members, paths, port: server.address().port })));
 }
 
 function runBot(envExtra) {
@@ -208,6 +213,47 @@ await test('MODE=signup 다시 돌려도 성공 (이미 있음), buy만 따로',
   const buy = await runBot({ ...base, MODE: 'buy', RUN_ID: '9001' });
   m.server.close();
   assert.equal(buy.summary.paid, 6);
+});
+
+// 앱 MouseMotion.linear(점 5개 현/호 ≥ 0.98 + 구간 속도 변동계수 ≤ 0.15, 이어진 직선 전체 거리 ≥ 100)를 그대로 옮김.
+// 규칙을 바꾸면 이것도 같이 바꾼다 (src/main/java/com/jejari/risk/MouseMotion.java)
+function linearMoves(path) {
+  const LP = 5, dist = (a, b) => Math.hypot(b[1] - a[1], b[2] - a[2]);
+  const arcOf = (f) => { let s = 0; for (let k = f + 1; k < f + LP; k++) s += dist(path[k - 1], path[k]); return s; };
+  const isLin = (f) => {
+    const sp = []; let arc = 0;
+    for (let k = 1; k < LP; k++) { const d = dist(path[f + k - 1], path[f + k]); arc += d; sp.push(d / Math.max(1, path[f + k][0] - path[f + k - 1][0])); }
+    if (arc <= 0 || dist(path[f], path[f + LP - 1]) / arc < 0.98) return false;
+    const m = sp.reduce((a, b) => a + b) / sp.length;
+    return m > 0 && Math.sqrt(sp.reduce((a, b) => a + (b - m) ** 2, 0) / sp.length) / m <= 0.15;
+  };
+  let n = 0, i = 0, run = 0, s = null, e = null, ra = 0;
+  const close = () => (run > 0 && dist(s, e) >= 100 ? run : 0);
+  while (i + LP <= path.length) {
+    if (isLin(i)) {
+      const a = path[i], b = path[i + LP - 1], ar = arcOf(i);
+      if (run > 0 && e === a && dist(s, b) / (ra + ar) >= 0.98) { run++; e = b; ra += ar; } else { n += close(); run = 1; s = a; e = b; ra = ar; }
+      i += LP - 1;
+    } else { n += close(); run = 0; i++; }
+  }
+  return n + close();
+}
+
+await test('화면 녹화 FULL(50ms마다 점)에서도 궤적이 직선·등속으로 세어지지 않음 (LINEAR_MOUSE 문턱 8 아래)', async () => {
+  // 2026-11-30 로컬 앱 실행: FULL 세션은 점이 20개 넘게 찍혀 가운데 구간이 거의 등속이었다 → 세션 2개 중 1개가 LINEAR_MOUSE(10회)
+  const m = await mockServer({ replay: { pathSampleMs: 50, maxPathPoints: 50 } });
+  const r = await runBot({ BASE_URL: `http://127.0.0.1:${m.port}`, TAG: 't7', RUN_ID: '9001' });
+  m.server.close();
+  assert.equal(r.code, 0, r.err || r.out);
+  assert.equal(m.paths.size, 6, '명의 6개 모두 궤적을 보냄');
+  let total = 0;
+  for (const [email, list] of m.paths) {
+    assert.ok(list.every((p) => p.length >= 10), 'FULL이면 궤적 점이 촘촘함');
+    const c = list.reduce((a, p) => a + linearMoves(p), 0);
+    total += c;
+    assert.ok(c < 8, `${email} 직선·등속 ${c}회 (문턱 8)`);
+  }
+  assert.ok(total <= 6, `6명의 합 ${total}회 (고치기 전에는 명의당 평균 약 7회)`);
 });
 
 await test('팀 서버가 아닌 주소는 시작하지 않음', async () => {

@@ -21,7 +21,7 @@
 |---|---|---|
 | MULTI_ACCOUNT_SYNC | 안 걸림 | 명의·카드·기기가 계정마다 달라서 같은 대상(CI·PAYMENT·DEVICE)에 계정이 하나뿐. 계정 사이 70초 이상 |
 | LINKED_ACCOUNTS | 안 걸림 | 위와 같음 (대상마다 연결 계정 1개). `CARDS`·`DEVICES`를 줄이면 걸려야 함 → 아래 "회귀 확인" |
-| HEADLESS_HOLD · LINEAR_MOUSE | 안 걸림 | 화면 녹화를 사람처럼 꾸며 보냄 (곡선·가감속·손떨림). `REC=no`면 HEADLESS_HOLD에 걸려야 함 |
+| HEADLESS_HOLD · LINEAR_MOUSE | 안 걸림 | 화면 녹화를 사람처럼 꾸며 보냄 (곡선·가감속·손떨림, 칸마다 속도 흔들림). 녹화가 FULL(50ms마다 점, 세션의 10%)이어도 직선·등속으로 세어지지 않게 함. `REC=no`면 HEADLESS_HOLD에 걸려야 함 |
 | INHUMAN_STEP · FAST_CLICK · REGULAR_INTERVAL | 안 걸림 | 단계 사이 1.1~2.6초, 생각 시간 로그정규 |
 | SAME_SEAT_RETRY | 안 걸림 | 뺏기면 같은 좌석을 다시 누르지 않고 좌석표를 새로 봄 |
 | NO_SEARCH_ENTRY | 안 걸림 | 날짜를 1~2번 조회하고 들어감 |
@@ -116,4 +116,14 @@ node loadtest/contest/botrotate/test.mjs
 
 앱 없이 이 파일 안의 가짜 서버로 돌립니다 (1분 안). 이메일 형식, 명의마다 다른 카드·기기·IP, 계정끼리 시간이 겹치지 않는지,
 차단 뒤 카드·기기를 버리고 간격 2배·좌석 감소, 대기열에서 밀리면 간격 증가, 카드 재사용 기록, 팀 서버가 아닌 주소 거부를 확인합니다.
-**진짜 앱에서 탐지 결과를 본 것은 아닙니다** — 위 "지금 규칙만으로는" 표는 규칙 코드를 읽고 낸 예상입니다.
+FULL 녹화(50ms마다 점)일 때 궤적이 LINEAR_MOUSE 문턱(8) 아래인지도 확인합니다 (규칙을 이 파일에 옮겨 셈).
+
+## 실제 앱 결과 (2026-11-30, 로컬 compose + jar, 운행 100002)
+
+| 실행 | 결과 (`eval_contest.sh`) |
+|---|---|
+| 기본 6명의 (고치기 전) | 18석 결제, 차단 0. **1계정이 LINEAR_MOUSE 케이스** — FULL 녹화 세션 2개 중 1개가 직선·등속 10회. 궤적 수정의 계기 |
+| 고친 뒤 4명의, FULL 녹화 100% (`replay.full_record_ratio` 1) | 12석 결제, 탐지 0, 최고 점수 5(신규 계정). 세션당 직선·등속 0~1회 |
+| `DEVICES=1 GAP_MIN_SEC=5 GAP_MAX_SEC=10 ACCOUNTS=3` | 3계정 모두 DEVICE 대상 MULTI_ACCOUNT_SYNC 케이스 (회귀 확인 표대로) |
+
+"지금 규칙만으로는 안 걸림" 예상이 맞았습니다. 묶음 탐지가 생기면 기본 실행이 `g1` 한 묶음으로 잡혀야 합니다.

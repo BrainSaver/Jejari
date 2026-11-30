@@ -167,11 +167,23 @@ function recPath(r, x0, y0, x1, y1) {
   const bend = rand(0.15, 0.4) * (Math.random() < 0.5 ? -1 : 1);
   const cx = (x0 + x1) / 2 - ((y1 - y0) / L) * L * bend, cy = (y0 + y1) / 2 + ((x1 - x0) / L) * L * bend;
   const pts = Math.min(maxPts, Math.max(5, Math.round((350 + 180 * Math.log2(L / 30 + 1) + rand(0, 250)) / stepMs)));
+  // 진행도: 가감속 곡선(최소 저크)의 칸마다 증분에 로그정규 흔들림을 곱해 다시 맞춘다. 손은 한 번에 고르게 가지 않고
+  // 조금씩 나눠 간다(부분 이동). 흔들림이 없으면 FULL 녹화(50ms마다 점)에서 가운데 구간이 거의 등속·직선이라
+  // LINEAR_MOUSE(점 5개 직선 + 속도 변동계수 ≤ 0.15)에 걸린다 — 2026-11-30 로컬 실행에서 FULL 세션 2개 중 1개가 걸림
+  const ease = (u) => u * u * u * (10 - 15 * u + 6 * u * u);
+  const inc = [];
+  for (let k = 1; k <= pts; k++) inc.push((ease(k / pts) - ease((k - 1) / pts)) * Math.exp(0.45 * gauss()));
+  const sum = inc.reduce((a, b) => a + b, 0);
+  // 옆으로 흔들림(손떨림·궤도 수정): 이동 방향에 수직, 진폭은 거리에 비례 (끝으로 갈수록 줄어 클릭 자리에 닿음)
+  const nx = -(y1 - y0) / L, ny = (x1 - x0) / L;
+  const wob = Math.min(12, 2 + L * 0.02), freq = rand(1.5, 3.5), phase = rand(0, 2 * Math.PI);
   const path = [];
-  let t = 0;
+  let t = 0, e = 0;
   for (let k = 1; k <= pts; k++) {
-    const u = k / pts, e = u * u * u * (10 - 15 * u + 6 * u * u);
-    const bx = (1 - e) ** 2 * x0 + 2 * (1 - e) * e * cx + e * e * x1, by = (1 - e) ** 2 * y0 + 2 * (1 - e) * e * cy + e * e * y1;
+    e += inc[k - 1] / sum;
+    const side = wob * Math.sin(phase + 2 * Math.PI * freq * e) * (1 - e);
+    const bx = (1 - e) ** 2 * x0 + 2 * (1 - e) * e * cx + e * e * x1 + nx * side;
+    const by = (1 - e) ** 2 * y0 + 2 * (1 - e) * e * cy + e * e * y1 + ny * side;
     path.push([Math.round(t), Math.round(bx + rand(-3, 3)), Math.round(by + rand(-3, 3))]);
     t += stepMs * rand(0.85, 1.15);
   }
