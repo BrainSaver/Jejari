@@ -40,6 +40,7 @@ class ModelAdminInfraTest {
 	static final String A = "ens-test-a";
 	static final String B = "ens-test-b";
 	static final String EMPTY = "ens-test-e";
+	static final String AUDIT_COUNT = "SELECT COUNT(*) FROM suspicious_case WHERE trigger_type = 'ADMIN' AND trigger_detail LIKE '무작위 점검%'";
 
 	@Autowired
 	MockMvc mvc;
@@ -49,6 +50,8 @@ class ModelAdminInfraTest {
 	MongoTemplate mongo;
 	@Autowired
 	AccessTokenIssuer tokens;
+	@Autowired
+	ModelAuditService audit;
 
 	final List<Long> cases = new ArrayList<>();
 	List<String> wasActive;
@@ -134,6 +137,10 @@ class ModelAdminInfraTest {
 		org.junit.jupiter.api.Assertions.assertEquals(1, on);
 	}
 
+	/**
+	 * 케이스를 여는 부분은 엔드포인트 대신 서비스를 이 테스트 회원으로 좁혀 부른다. 엔드포인트는 DB 전체의 최근 활동 계정에서 뽑아서,
+	 * 대회 데이터가 있는 PC에서 돌리면 대회 봇 계정에 진짜 케이스가 열렸다 (2026-11-23). 엔드포인트는 권한·범위 검사만 본다 (둘 다 아무것도 안 엶)
+	 */
 	@Test
 	void 무작위_점검_표본은_최근_활동_계정을_ADMIN_케이스로_열고_보기_권한은_못_연다() throws Exception {
 		List<Long> members = new ArrayList<>();
@@ -143,25 +150,30 @@ class ModelAdminInfraTest {
 			mongo.getCollection("behavior_log").insertOne(new Document("member_id", m).append("event_type", "VIEW_TRAIN")
 					.append("ts", new Date()).append("session_id", UUID.randomUUID().toString()).append("ci_hash", String.format("%064x", m)));
 		}
+		long before = jdbc.queryForObject(AUDIT_COUNT, Long.class);
 		try {
 			mvc.perform(post("/api/v1/admin/models/audit-sample").header("Authorization", token(AdminRole.VIEWER))
 					.contentType("application/json").content("{\"count\":2}")).andExpect(status().isForbidden());
 			mvc.perform(post("/api/v1/admin/models/audit-sample").header("Authorization", token(AdminRole.REVIEWER))
 					.contentType("application/json").content("{\"count\":99}")).andExpect(status().isBadRequest());
-			String body = mvc.perform(post("/api/v1/admin/models/audit-sample").header("Authorization", token(AdminRole.REVIEWER))
-					.contentType("application/json").content("{\"count\":2}"))
-					.andExpect(status().isOk())
-					.andExpect(jsonPath("$.opened.length()").value(2))
-					.andReturn().getResponse().getContentAsString();
-			for (String id : body.replaceAll(".*\"opened\":\\[([0-9,]*)\\].*", "$1").split(",")) {
-				cases.add(Long.parseLong(id));
-			}
+			org.junit.jupiter.api.Assertions.assertEquals(before,
+					jdbc.queryForObject(AUDIT_COUNT, Long.class));
+
+			ModelAuditService.AuditResult r = audit.sample(ADMIN, 2, members);
+			cases.addAll(r.opened());
+			org.junit.jupiter.api.Assertions.assertEquals(2, r.opened().size());
+			List<String> ours = members.stream().map(m -> String.format("%064x", m)).toList();
 			for (long c : cases) {
 				org.junit.jupiter.api.Assertions.assertEquals("ADMIN",
 						jdbc.queryForObject("SELECT trigger_type FROM suspicious_case WHERE case_id = ?", String.class, c));
 				org.junit.jupiter.api.Assertions.assertTrue(jdbc.queryForObject(
 						"SELECT trigger_detail FROM suspicious_case WHERE case_id = ?", String.class, c).startsWith("무작위 점검"));
+				org.junit.jupiter.api.Assertions.assertTrue(ours.contains(jdbc.queryForObject(
+						"SELECT subject_hash FROM suspicious_case WHERE case_id = ?", String.class, c)), "이 테스트 회원만 연다");
 			}
+			// 새로 생긴 무작위 점검 케이스는 이 테스트가 연 것뿐
+			org.junit.jupiter.api.Assertions.assertEquals(before + 2,
+					jdbc.queryForObject(AUDIT_COUNT, Long.class));
 			mvc.perform(get("/api/v1/admin/models/audit").header("Authorization", token(AdminRole.VIEWER)))
 					.andExpect(status().isOk()).andExpect(jsonPath("$.open").isNumber());
 		} finally {
