@@ -19,6 +19,7 @@ import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -145,6 +146,15 @@ public class GlobalExceptionHandler {
 	}
 
 	/** 예상하지 못한 오류. 내부 메시지는 응답에 넣지 않고 로그에만 남깁니다 (traceId로 찾음). */
+	/**
+	 * 받는 쪽이 이미 끊긴 비동기 응답 (알림 SSE 탭을 닫음·새로고침). 정상적인 일이고 응답을 쓸 곳도 없으므로 아무것도 쓰지 않는다.
+	 * 아래 handleUnexpected로 가면 ERROR 로그가 남고, event-stream 응답에 JSON 오류를 쓰려다 한 번 더 실패한다 (2026-11-30 실제 앱 확인)
+	 */
+	@ExceptionHandler(AsyncRequestNotUsableException.class)
+	public void handleClientGone(AsyncRequestNotUsableException e) {
+		log.debug("클라이언트가 끊긴 비동기 응답: {}", e.getMessage());
+	}
+
 	@ExceptionHandler(Exception.class)
 	public ResponseEntity<ErrorResponse> handleUnexpected(Exception e) {
 		log.error("unexpected error", e);
