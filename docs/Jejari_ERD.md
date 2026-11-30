@@ -2,7 +2,7 @@
 
 명절 열차 공정 예매 시스템의 전체 데이터 구조입니다. 짧은 시간에 몰리는 예매 트래픽을 대기열로 제어하고, 좌석을 중복 없이 공정한 순서로 판매하며, 되팔이·반복 취소가 의심되는 이용자를 행동 데이터로 찾아 대기 순번을 뒤로 미루고 CCTV처럼 되돌아볼 수 있게 하는 데 필요한 테이블을 모았습니다.
 
-> 스키마 v41 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-11-27
+> 스키마 v43 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-11-30
 > 이 문서는 편집기에서 자동 생성됩니다. 내용을 바꾸려면 편집기 HTML을 고친 뒤 `node tools/erd-md.js`로 다시 만드세요.
 > 예매·결제·취소·이벤트 발행의 트랜잭션 순서와 SQL은 [동시성 절차](concurrency.md)에 있습니다. 비고의 `§` 번호가 그 문서의 절입니다.
 
@@ -39,7 +39,7 @@
 | 테이블 | 65개 (운영 61 + 확장 예정 4) |
 | 저장소 | Oracle 48 · MongoDB 12 · Redis 1 · 확장 예정 4 |
 | 빅데이터 (대량 적재) | 11개 |
-| 컬럼 | 573개 |
+| 컬럼 | 576개 |
 | 관계 (FK) | 95개 (Oracle 제약 68 · 논리 참조 22) |
 
 | 영역 | 저장소 | 테이블 |
@@ -93,6 +93,7 @@
 | 시간대 | Asia/Seoul (Oracle 컨테이너 OS·JVM·DB 세션), 마감 시각은 앱 시계로 계산 | 인프라 | SYSTIMESTAMP가 DB 서버 OS 시간대를 따라 UTC면 9시간 어긋남 (concurrency.md §0.7) | 검토 중 |
 | 구현 범위 | MVP(1~2주차): 기준 데이터·회원·인증·대기열·예약·결제·취소·취소표·outbox/inbox·매수 제한·행동 로그·규칙 위험 점수·의심 구간 타임라인 / 2주차 말 판단: 구간 재고·녹화 재생·외부 데이터 분석 / 발표 후: 증거 해시·legal_hold·열람 감사·Isolation Forest·확장 예정 4개 | 기획서 | 5명 3주에 Oracle 44·MongoDB 11개는 많음. 핵심 수치(중복 0, 복구율, 탐지율)에 필요한 것부터 | 검토 중 |
 | 단체 예매 | 같은 구간 11~200명 · 2개월 전 07시부터 신청 · 1개월 이내 신청분 어른 10% 할인 · 할당석 5%(명절 0%), 1개월 전 미사용분 일반 판매 · 승인 후 3일 내 결제 · 명단 변경 1회(예약 후 7일) | group_booking, group_passenger, app_policy group.*, sale_event.group_quota_rate | 코레일 현행 단체승차권 기준 + 표팔이 방지 보강 (2026-11-24 길동현) | 확정 |
+| 승객 유형 할인 | 어린이 50% · 경로 30% (어른 운임에서 빼고 100원 미만 버림) | app_policy fare.child_discount_rate · fare.senior_discount_rate | 코레일 KTX 기준 (2026-11-30 김성원, 팀 확정) | 확정 |
 
 ## 공통 규칙
 
@@ -630,6 +631,8 @@ Oracle
 | risk.rule.account_switch_sec | 15 | 1 | NUMBER | 기기(DEVICE) 대상 MULTI_ACCOUNT_SYNC: 그 기기에서 다른 계정으로 이 초 안에 바뀐 계정만 동시 선점으로 셈 (가족이 한 컴퓨터로 차례로 사는 것과 가르기) |
 | risk.rule.declined_cards_min | 3 | 1 | NUMBER | DECLINED_CARDS(카드 대입): 명의(CI)가 최근 1시간에 서로 다른 카드로 거절당한 수가 이 이상이면 점수. PG_로 시작하는 실패 사유(PG 장애)는 세지 않음 |
 | risk.rule.declined_cards_points | 30 | 1 | NUMBER | DECLINED_CARDS 점수. 점수만 (케이스 아님). 30 = 경고 등급, 단독으로는 결제 단계 차단(80)에 닿지 않음 |
+| fare.child_discount_rate | 0.5 | 1 | NUMBER | 어린이 할인율 (어른 운임에서 뺄 비율, 0~0.7). 할인 운임은 100원 미만 버림. 코레일 KTX 기준 50% |
+| fare.senior_discount_rate | 0.3 | 1 | NUMBER | 경로 할인율 (어른 운임에서 뺄 비율, 0~0.7). 할인 운임은 100원 미만 버림. 코레일 KTX 기준 30% |
 
 <a id="common-code"></a>
 #### `common_code` 공통 코드 (확장)
@@ -2222,6 +2225,9 @@ Redis
 | `limit:dec:{reservationId}` | STRING+TTL |  | 시스템 | 값: 1 (이 예약의 한도 감소 완료 표시) | limit_decr.lua가 SET NX에 성공할 때만 감소 → 커밋 직후 앱과 outbox 소비자가 둘 다 실행해도 한 번만 감소 |
 | `risk:{subjectType}:{hash}` | STRING |  | 시스템 | final_score 캐시 (0~100 숫자 문자열). TTL 없음 | 대기열 진입 시 DB 미조회. TTL을 두면 시간이 지나 패널티가 저절로 풀려 "쉬었다 오면 통과"가 된다. 0점이 되는 순간 지운다 |
 | `risk:meta:synced_at` | STRING |  | 시스템 | Oracle → Redis 재동기화 완료 시각 | 이 키가 있을 때만 risk:* 캐시를 믿는다. 없으면 대기열이 캐시 대신 Oracle risk_score를 직접 조회하고, 조회가 실패하면 100점(안전한 쪽). 재동기화는 risk:*를 모두 쓴 다음에 이 키를 SET |
+| `risk:pause:{memberId}` | SET |  | 시스템 | 이 회원을 멈춘 케이스 ID들. TTL 없음 — 관리자가 판정하면 그 케이스 ID만 뺀다 | 한 회원이 CI·카드·기기 케이스 여러 개에 묶일 수 있어, 하나를 닫아도 다른 케이스가 열려 있으면 계속 멈춤 |
+| `risk:pass:{memberId}` | STRING+TTL |  | 시스템 | 본인 재확인 통과 표시. TTL = jejari.risk.self-check.pass-sec (기본 900초) | 지금 잡은 좌석 결제만 이어 가게 짧게 |
+| `risk:selfcheck:{memberId}:{yyyyMMdd}` | STRING+TTL |  | 시스템 | 오늘(Asia/Seoul) 본인 재확인을 쓴 횟수 (INCR). TTL 2일. 한도 jejari.risk.self-check.per-day (기본 1) | 동시에 두 번 눌러도 INCR이라 한 번만 통과. 두 번째부터는 관리자 판정 |
 | `risk:dirty` | SET |  | 시스템 | 다시 계산할 대상 ({subjectType}:{hash}) | 새 신호가 생긴 대상만 배치가 계산한다. 행동 로그 적재·예약 확정·취소 이벤트·감쇠 갱신이 SADD |
 | `risk:dirty:work` | SET |  | 시스템 | 이번 회차가 넘겨받은 대상 | work가 비었을 때만 RENAMENX risk:dirty → risk:dirty:work로 통째로 넘겨받는다. 계산 중 들어온 새 표시는 새 risk:dirty에 쌓여 SREM에 지워지지 않는다 |
 | `risk:batch:lock` | STRING+TTL |  | 시스템 | 배치 단독 실행 리스 (값은 실행 토큰) | 앱이 여러 대여도 한 대만 돈다. SET NX PX로 잡고 자기 토큰일 때만 Lua로 푼다 |
@@ -2612,6 +2618,8 @@ Oracle
 | v39 | 인증 시도 제한 임시 해제 (강동균): app_policy auth.rate_relax_until(OFF)·rate_relax_ip_hashes(NONE)·rate_relax_reason·rate_relax_signup_per_hour(2000)·rate_relax_login_per_min(3000). 지정 IP만 종료 시각까지, 읽을 때 비교로 자동 복구. 관리자 로그인·비회원 조회는 해제 안 함 |
 | v40 | 2차 대회 진짜 사람으로 잰 규칙 기준값: app_policy risk.rule.inhuman_step_ms 500 → 1000(사람 최소 2.74초), account_switch_sec 3 → 15초(가족 계정 전환 최소 31.7초, 행 추가), no_search_entry_points 10 → 30(botc 6/6·사람 0/27, 점수만) |
 | v41 | 결제 거절 반복 신호(카드 대입, 강다인 요청): app_policy risk.rule.declined_cards_min(3)·declined_cards_points(30). 명의가 1시간에 서로 다른 카드로 거절 3장 이상 → 30점, 점수만(케이스 아님). PG_로 시작하는 실패 사유는 PG 장애라 세지 않음. 기존 DB는 db/patch/v41.sql |
+| v42 | 승객 유형 할인율 (김성원 요청, 팀 확정): app_policy fare.child_discount_rate 0.5·fare.senior_discount_rate 0.3 (어른 운임에서 뺄 비율, 100원 미만 버림, 허용 0~0.7). 코드 기본값과 같아 넣기 전후 동작 같음. DB는 db/patch/v42.sql |
+| v43 | 걸린 사람 처리 흐름 Redis 키 3개 (길동현 요청): risk:pause:{memberId}(멈춘 케이스 ID SET, TTL 없음)·risk:pass:{memberId}(본인 재확인 통과, 15분)·risk:selfcheck:{memberId}:{yyyyMMdd}(오늘 재확인 횟수, 2일). Oracle 변경 없음 — 서버 DB 패치 필요 없음 |
 
 ## 참고 자료
 
