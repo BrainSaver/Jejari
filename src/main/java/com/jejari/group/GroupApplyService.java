@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -16,6 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import com.jejari.auth.AuthErrorCode;
 import com.jejari.common.config.AppPolicy;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
@@ -210,12 +212,28 @@ public class GroupApplyService {
 		return out;
 	}
 
-	/** 대표자 전화 인증: 가입 때 본인인증한 번호(member.phone_hash)와 같아야 한다 */
+	/**
+	 * 대표자 자격 + 전화 인증. 상태를 먼저 보고 번호를 비교한다.
+	 * 예전에는 {@code status = 'ACTIVE'} 조건으로 조회해 정지·제한 회원은 행이 안 나와 "번호 불일치"가 떴다.
+	 * <ul>
+	 * <li>BANNED → 403 AUTH_BANNED (MemberStatusGuard와 같은 코드. 정지 직후 남은 토큰 15분 동안 들어온 요청)</li>
+	 * <li>RESTRICTED → 403 GROUP_REP_RESTRICTED. 단체는 대기열을 거치지 않아, 열면 대기열 패널티를 우회한다 (취소표 대기와 같은 이유, §9.3-0)</li>
+	 * <li>그 외: 가입 때 본인인증한 번호(member.phone_hash)와 같아야 한다</li>
+	 * </ul>
+	 */
 	private void checkRep(long memberId, List<Clean> pax) {
-		List<String> hash = jdbc.queryForList("SELECT phone_hash FROM member WHERE member_id = ? AND status = 'ACTIVE'",
-				String.class, memberId);
+		List<Map<String, Object>> rows = jdbc.queryForList("SELECT status, phone_hash FROM member WHERE member_id = ?",
+				memberId);
+		String status = rows.isEmpty() ? null : (String) rows.get(0).get("STATUS");
+		if ("BANNED".equals(status)) {
+			throw new BusinessException(AuthErrorCode.AUTH_BANNED);
+		}
+		if ("RESTRICTED".equals(status)) {
+			throw new BusinessException(GroupErrorCode.GROUP_REP_RESTRICTED);
+		}
+		String hash = rows.isEmpty() ? null : (String) rows.get(0).get("PHONE_HASH");
 		Clean rep = pax.get(0);
-		if (hash.isEmpty() || hash.get(0) == null || !hash.get(0).equals(rep.phoneHash())) {
+		if (!"ACTIVE".equals(status) || hash == null || !hash.equals(rep.phoneHash())) {
 			throw new BusinessException(GroupErrorCode.GROUP_REP_PHONE_MISMATCH);
 		}
 	}
