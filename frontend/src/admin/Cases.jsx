@@ -247,7 +247,7 @@ export default function CaseDetail() {
       </div>
       <ErrorBox error={error} onClose={() => setError(null)} />
       {s && (
-        <div className="kpis" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
+        <div className="kpis k4">
           <div className={'kpi' + (Number(s.currentScore ?? s.scoreAtOpen) >= 80 ? ' alarm' : '')}>
             <div className="l">위험 점수</div>
             <div className="n">{Math.round(s.currentScore ?? s.scoreAtOpen)}</div>

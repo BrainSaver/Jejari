@@ -58,6 +58,9 @@ test('케이스·단체 상세가 열린다 (목록에 있으면)', async ({ adm
     await page.waitForURL(new RegExp(`${list}/[^/]+$`));
     await settle(page);
     await noHorizontalScroll(page);
+    // 케이스 상세 요약 4칸: 폭 390px에 4칸을 억지로 두면 칸이 85px라 글자가 세로로 늘어진다. 좁으면 2칸씩 (admin.css .kpis.k4)
+    const cells = await page.locator('.kpis .kpi').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)));
+    for (const w of cells) expect(w, `요약 칸이 너무 좁음 (${cells.join(', ')}px)`).toBeGreaterThanOrEqual(140);
   }
 });
 
