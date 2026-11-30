@@ -147,7 +147,7 @@ public class PolicyAdminService {
 		checkRange(key, value, bounds.get(key));
 		checkDecimal(key, value, decimals.get(key));
 		checkAllowed(key, value, allowed.get(key));
-		checkKeepsInteger(cur, value);
+		checkKeepsInteger(cur, value, decimals.containsKey(key));
 		checkRules(key, value);
 		tx.executeWithoutResult(s -> {
 			int n = jdbc.update("""
@@ -221,8 +221,16 @@ public class PolicyAdminService {
 	 * 지금 값이 정수인 숫자 키에는 정수만 받는다. 대부분의 모듈은 {@code Long.parseLong}으로 읽어서, 소수가 들어가면
 	 * 기본값으로 돌아가거나(결제·이벤트) 예외가 나 기능이 멈춘다(대기열 입장 속도 200.5 → 입장 처리가 매초 실패).
 	 * 소수로 읽는 키(예: replay.full_record_ratio 0.10)는 지금 값이 소수라 그대로 소수를 받는다.
+	 * <p>모듈이 소수 범위({@link PolicyBounds#decimalBounds()})로 알려 준 키는 지금 값과 상관없이 소수를 받는다.
+	 * 지금 값만 보면 비율을 0이나 1로 한 번 바꾼 순간(녹화 끄기·전부 녹화, 할인 없음) 정수 키로 오인해
+	 * 다시는 0.10 같은 값으로 돌아갈 수 없었다 (2026-11-30 로컬 실행에서 replay.full_record_ratio 1 → 0.10이 거절됨).
+	 *
+	 * @param declaredDecimal 모듈이 이 키를 소수로 읽는다고 알려 줬는가
 	 */
-	static void checkKeepsInteger(Policy cur, String value) {
+	static void checkKeepsInteger(Policy cur, String value, boolean declaredDecimal) {
+		if (declaredDecimal) {
+			return;
+		}
 		if ("NUMBER".equals(cur.valueType()) && cur.value() != null && cur.value().trim().matches("-?\\d+")
 				&& !value.matches("-?\\d+")) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST,
