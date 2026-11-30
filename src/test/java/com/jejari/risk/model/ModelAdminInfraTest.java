@@ -19,12 +19,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.jejari.auth.ActorType;
 import com.jejari.auth.AdminRole;
 import com.jejari.auth.jwt.AccessTokenIssuer;
+import com.jejari.risk.check.RiskCheckStore;
 import com.jejari.support.FullStackInfraTest;
 
 /**
@@ -52,6 +54,8 @@ class ModelAdminInfraTest {
 	AccessTokenIssuer tokens;
 	@Autowired
 	ModelAuditService audit;
+	@Autowired
+	StringRedisTemplate redis;
 
 	final List<Long> cases = new ArrayList<>();
 	List<String> wasActive;
@@ -174,6 +178,10 @@ class ModelAdminInfraTest {
 			// 새로 생긴 무작위 점검 케이스는 이 테스트가 연 것뿐
 			org.junit.jupiter.api.Assertions.assertEquals(before + 2,
 					jdbc.queryForObject(AUDIT_COUNT, Long.class));
+			// 점검 표본은 의심 근거가 아니라 결제 자동 멈춤(risk:pause, 길동현 11-30)을 걸지 않는다
+			for (long m : members) {
+				org.junit.jupiter.api.Assertions.assertFalse(Boolean.TRUE.equals(redis.hasKey(RiskCheckStore.pauseKey(m))), "멈춤 없음");
+			}
 			mvc.perform(get("/api/v1/admin/models/audit").header("Authorization", token(AdminRole.VIEWER)))
 					.andExpect(status().isOk()).andExpect(jsonPath("$.open").isNumber());
 		} finally {
