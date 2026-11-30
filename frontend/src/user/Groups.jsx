@@ -82,24 +82,31 @@ export default function Groups() {
       <main className="body">
         <p className="guide"><Icon name="info" /><span>같은 구간을 함께 타는 {MIN}명 이상이면 단체로 신청해요. 대표자 한 분이 명단을 적고 한 번에 결제해요.</span></p>
         {error && <div className="alert stop" role="alert"><Icon name="info" /><span>{msgOf(error)}</span></div>}
-        <div className="lay">
-          <div className="c1">
-            <div className="sec d-only">새로 신청</div>
-            {runId ? (
+        {runId ? (
+          <div className="lay">
+            <div className="c1">
+              <div className="sec d-only">새로 신청</div>
               <ApplyCard runId={runId} from={from} to={to} onApplied={load} />
-            ) : (
+            </div>
+            <div className="c2">
+              <MyGroups items={items} onChanged={load} />
+            </div>
+          </div>
+        ) : (
+          // 신청 중이 아니면 내 신청이 주인공: 넓은 칸에 명단·취소가 펼쳐지게 (PC에서 좁은 380px 칸에 몰리지 않게)
+          <div className="lay">
+            <div className="c1">
+              <MyGroups items={items} onChanged={load} />
+            </div>
+            <div className="c2">
+              <div className="sec d-only">새로 신청</div>
               <div className="card mut" style={{ fontSize: 14.5 }}>
                 열차 검색 결과에서 [단체 신청]을 누르면 여기서 신청할 수 있어요.
                 <p style={{ margin: '10px 0 0' }}><Link className="link" to="/">열차 찾기</Link></p>
               </div>
-            )}
+            </div>
           </div>
-          <div className="c2">
-            <div className="sec">내 단체 신청</div>
-            {items && !items.length && <p className="mut">신청한 단체가 없어요.</p>}
-            {(items || []).map((g) => <GroupCard key={g.groupId} g={g} onChanged={load} />)}
-          </div>
-        </div>
+        )}
       </main>
     </>
   );
@@ -248,6 +255,16 @@ function ApplyCard({ runId, from, to, onApplied }) {
 
 // ------------------------------------------------------------ 내 신청
 
+function MyGroups({ items, onChanged }) {
+  return (
+    <>
+      <div className="sec">내 단체 신청</div>
+      {items && !items.length && <p className="mut">신청한 단체가 없어요.</p>}
+      {(items || []).map((g) => <GroupCard key={g.groupId} g={g} onChanged={onChanged} />)}
+    </>
+  );
+}
+
 function GroupCard({ g, onChanged }) {
   const [cls, label] = STATUS[g.status] || ['', g.status];
   const [open, setOpen] = useState(false);
@@ -382,7 +399,7 @@ function Roster({ g, detail, onChanged }) {
               ) : (
                 <span className="grow" style={p.status === 'REFUNDED' ? { opacity: 0.55, textDecoration: 'line-through' } : undefined}>
                   {canceling && !p.rep && p.status !== 'REFUNDED' && (
-                    <input type="checkbox" style={{ width: 20, height: 20, margin: '0 8px 0 0', verticalAlign: 'middle', cursor: 'pointer' }}
+                    <input type="checkbox" style={{ width: 20, height: 20, minHeight: 0, padding: 0, margin: '0 8px 0 0', verticalAlign: 'middle', cursor: 'pointer' }}
                       checked={picked.includes(p.passengerNo)} onChange={() => togglePick(p.passengerNo)} aria-label={`${p.passengerNo}번 취소`} />
                   )}
                   {p.name}{p.rep && <span className="st sky" style={{ marginLeft: 6 }}>대표자</span>}
