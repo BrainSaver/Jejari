@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.admin.policy.AuthRelaxService;
 import com.jejari.admin.policy.AuthRelaxService.StartCommand;
@@ -27,6 +28,7 @@ import jakarta.servlet.http.HttpServletRequest;
  *   DELETE /api/v1/admin/auth-relax   지금 끝내기
  * </pre>
  */
+@Tag(name = "관리자 · 운영 설정", description = "app_policy 조회·변경, 인증 제한 임시 해제")
 @RestController
 @RequestMapping("/api/v1/admin/auth-relax")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

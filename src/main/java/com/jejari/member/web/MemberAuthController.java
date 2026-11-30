@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.web.TokenResponses;
 import com.jejari.auth.web.TokenResponses.TokenResponse;
@@ -27,6 +28,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * AUTH-01·02·03 본인인증·회원가입·로그인. 경로는 {@code /api/v1/auth/**} (로그인 없이 호출, SecurityConfig).
  * 모든 응답에 {@code Cache-Control: no-store} — 토큰·마스킹 정보가 브라우저·프록시 캐시에 남지 않게.
  */
+@Tag(name = "회원 인증", description = "AUTH-01~04 본인인증·회원가입·로그인·토큰 재발급·로그아웃")
 @RestController
 @RequestMapping("/api/v1/auth")
 @MemberAuthEnabled

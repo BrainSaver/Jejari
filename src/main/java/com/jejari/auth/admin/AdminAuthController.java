@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.web.TokenResponses;
 import com.jejari.auth.web.TokenResponses.TokenResponse;
@@ -25,6 +26,7 @@ import com.jejari.member.web.ClientIpResolver;
  * 응답 형식은 회원 로그인과 같습니다: 본문에 액세스 토큰, 리프레시 토큰은 HttpOnly 쿠키.
  * 재발급·로그아웃은 회원과 같은 {@code /api/v1/auth/refresh}, {@code /api/v1/auth/logout}을 씁니다.
  */
+@Tag(name = "관리자 · 인증", description = "AUTH-05 관리자 로그인·재발급")
 @RestController
 @RequestMapping("/api/v1/admin/auth")
 @MemberAuthEnabled

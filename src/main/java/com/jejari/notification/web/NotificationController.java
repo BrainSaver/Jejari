@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.notification.NotificationService;
@@ -16,6 +17,7 @@ import com.jejari.notification.NotificationService.Page;
 import com.jejari.notification.push.NotificationStreams;
 
 /** U-11 알림함 API (기능설계서 7장: GET /notifications, 회원). */
+@Tag(name = "알림", description = "U-11 알림함 목록·읽음 처리, 실시간 알림 구독(SSE)")
 @RestController
 public class NotificationController {
 

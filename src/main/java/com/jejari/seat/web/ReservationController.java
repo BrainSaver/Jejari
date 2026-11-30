@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.behavior.BehaviorLog;
@@ -36,6 +37,7 @@ import com.jejari.reservation.ReservationCancelService.CancelResponse;
  * {@link QueuePassService#verify}를 직접 부릅니다 (김성원 팀 확인 요청 3번). 이 호출이 빠지면
  * "토큰 없이 좌석 API 호출 차단율 100%"가 깨집니다.
  */
+@Tag(name = "예약", description = "RSV-02 좌석 선점·취소, RSV-04 예매 내역")
 @RestController
 @RequestMapping("/api/v1/reservations")
 public class ReservationController {

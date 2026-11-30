@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.common.error.BusinessException;
@@ -34,6 +35,7 @@ import com.jejari.reservation.ReservationQueryService.Status;
  *
  * 응답에 승차권 번호·결제 상태가 있어 브라우저·프록시에 캐시하지 않는다 ({@code Cache-Control: no-store}).
  */
+@Tag(name = "예약", description = "RSV-02 좌석 선점·취소, RSV-04 예매 내역")
 @RestController
 @RequestMapping("/api/v1/reservations")
 public class ReservationQueryController {

@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.member.MemberAuthEnabled;
@@ -30,6 +31,7 @@ import com.jejari.member.me.MyAccountService.UpdateResult;
  * DELETE /api/v1/me   {"password":"…"}            탈퇴 (비밀번호 재확인) → 204
  * </pre>
  */
+@Tag(name = "내 계정", description = "AUTH-06 내 정보·탈퇴")
 @RestController
 @RequestMapping("/api/v1/me")
 @MemberAuthEnabled

@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.replay.ReplayAdminService;
 import com.jejari.replay.ReplayAdminService.Replay;
@@ -23,6 +24,7 @@ import com.jejari.replay.ReplayAdminService.Session;
  * GET /api/v1/admin/cases/{caseId}/replays/{sessionId}    → {session, events, server}
  * </pre>
  */
+@Tag(name = "관리자 · 의심 케이스", description = "ADM-05·06 의심 케이스 조회·판정·조치, ADM-11 녹화 재생")
 @RestController
 @RequestMapping("/api/v1/admin/cases/{caseId}/replays")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.common.hmac.Pseudonymizer;
@@ -31,6 +32,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * </pre>
  * 세션은 로그인 세션(액세스 토큰의 sid)과 1:1 이라 클라이언트가 고를 수 없다. 기기·IP는 해시만.
  */
+@Tag(name = "화면 녹화 수신", description = "ADM-11 회원 화면 녹화기가 보내는 이벤트")
 @RestController
 @RequestMapping("/api/v1/replay")
 public class ReplayController {

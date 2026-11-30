@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.chat.ChatService.Turn;
 import com.jejari.common.error.BusinessException;
@@ -24,6 +25,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * 1분에 {@value #PER_MINUTE}번, 하루에 {@value #PER_DAY}번. 하루 한도는 챗봇을 잔여석 감시용 통로로 쓰지 못하게 하려는 것이다
  * (챗봇 조회는 행동 로그·좌석 조회 속도 제한을 거치지 않으므로). 앱 1대 기준 메모리 계수라 재시작하면 초기화된다.
  */
+@Tag(name = "예매 안내 챗봇", description = "비회원도 가능, IP별 호출 제한")
 @RestController
 @RequestMapping("/api/v1/chat")
 public class ChatController {

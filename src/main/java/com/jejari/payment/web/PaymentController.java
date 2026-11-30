@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.behavior.BehaviorLog;
@@ -23,6 +24,7 @@ import com.jejari.payment.PaymentService.PaymentResult;
  * PAY-01 결제 시작 API (기능설계서 7장: POST /reservations/{id}/payments, 회원 + 멱등).
  * 응답은 Mock PG 결과까지 반영한 상태입니다: 승인이면 CONFIRMED, 거절이면 EXPIRED, 응답 없음이면 PAYMENT_PENDING.
  */
+@Tag(name = "결제", description = "PAY-01 결제 시작 (멱등 키, Mock PG)")
 @RestController
 public class PaymentController {
 

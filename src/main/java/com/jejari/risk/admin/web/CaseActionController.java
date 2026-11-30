@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.risk.admin.CaseActionService;
@@ -24,6 +25,7 @@ import com.jejari.risk.admin.CaseActionService.Unmasked;
  * POST /api/v1/admin/cases/{id}/unmask   {"memo":"경찰 수사 협조 요청 2026-11-17"}
  * </pre>
  */
+@Tag(name = "관리자 · 의심 케이스", description = "ADM-05·06 의심 케이스 조회·판정·조치, ADM-11 녹화 재생")
 @RestController
 @RequestMapping("/api/v1/admin/cases")
 public class CaseActionController {

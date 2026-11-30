@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.ActorType;
 import com.jejari.auth.AuthErrorCode;
@@ -16,6 +17,7 @@ import com.jejari.auth.web.TokenResponses.TokenResponse;
 import com.jejari.common.error.BusinessException;
 
 /** AUTH-04 토큰 재발급·로그아웃. 로그인(AUTH-03)은 회원 기능 쪽 컨트롤러가 AuthTokenService.issue를 호출합니다. */
+@Tag(name = "회원 인증", description = "AUTH-01~04 본인인증·회원가입·로그인·토큰 재발급·로그아웃")
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthTokenController {

@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.behavior.BehaviorLog;
 import com.jejari.behavior.BehaviorType;
@@ -32,6 +33,7 @@ import com.jejari.train.TrainRunReader;
  * 이 경로({@code /api/v1/runs/*}{@code /seats})에서 컨트롤러 앞에 합니다.
  * 상태는 짧은 캐시라 조금 늦을 수 있고, 최종 판정은 선점(POST /reservations) 때 합니다.
  */
+@Tag(name = "좌석", description = "RSV-01 좌석 배치도 (로그인 + 입장 토큰 X-Queue-Token), 구매 한도 미리 보기")
 @RestController
 @RequestMapping("/api/v1/runs/{runId}/seats")
 public class SeatMapController {

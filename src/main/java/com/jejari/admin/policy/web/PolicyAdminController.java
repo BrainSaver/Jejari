@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.admin.policy.PolicyAdminService;
 import com.jejari.admin.policy.PolicyAdminService.History;
@@ -18,6 +19,7 @@ import com.jejari.admin.policy.PolicyAdminService.UpdateCommand;
 import com.jejari.auth.AuthPrincipal;
 
 /** ADM-08 운영 설정 API (화면 A-07, 기능설계서 7장 /admin/policies). 보기는 VIEWER, 바꾸기는 SUPERVISOR */
+@Tag(name = "관리자 · 운영 설정", description = "app_policy 조회·변경, 인증 제한 임시 해제")
 @RestController
 @RequestMapping("/api/v1/admin/policies")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

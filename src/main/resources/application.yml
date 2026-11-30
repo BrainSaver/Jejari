@@ -81,6 +81,18 @@ spring:
   jackson:
     time-zone: Asia/Seoul
 
+# ── API 문서 (springdoc, common/web/OpenApiConfig) ──
+# 기본은 꺼짐. 개발 모드이거나 JEJARI_API_DOCS=true일 때만 /swagger-ui.html·/v3/api-docs가 열린다.
+# 문서 경로는 로그인 없이 열리므로(SecurityConfig.isPageRequest) 공용 서버에서는 필요할 때만 잠깐 켠다
+springdoc:
+  api-docs:
+    enabled: ${JEJARI_API_DOCS:${jejari.dev-mode:false}}
+  swagger-ui:
+    enabled: ${JEJARI_API_DOCS:${jejari.dev-mode:false}}
+    tags-sorter: alpha
+    operations-sorter: alpha
+    persist-authorization: true
+
 jejari:
   # 개발 모드: 로그인 없이 X-Member-Id 헤더로 회원을 구분하고, 회원·운행 연동이 없어도 대기열을 켜는 대용품과
   # 부하 테스트용 관리 API(/api/v1/dev/**)를 엽니다. 운영에서는 반드시 false.

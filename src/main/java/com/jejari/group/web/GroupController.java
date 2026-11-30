@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.group.GroupApplyService;
@@ -36,6 +37,7 @@ import com.jejari.member.MemberAuthEnabled;
  *                                     명단 변경 (승인 뒤 7일 이내 1회, 대표자·인원·좌석은 그대로)
  * </pre>
  */
+@Tag(name = "단체 예매", description = "여행사 단체 신청 (대표자)")
 @RestController
 @RequestMapping("/api/v1/groups")
 @MemberAuthEnabled
