@@ -46,7 +46,7 @@ import com.jejari.support.NoRunningApp;
 		"jejari.seat.expiry-scanner-enabled=false",
 		"jejari.payment.recheck-scanner-enabled=false",
 		"jejari.event.relay.enabled=false"})
-class RiskSelfCheckInfraTest { // T48 (concurrency.md §16)
+class RiskSelfCheckInfraTest { // T48, T49 (concurrency.md §16)
 
 	static final long RUN = 9001;
 	static final String FROM = "3900023";
@@ -156,13 +156,50 @@ class RiskSelfCheckInfraTest { // T48 (concurrency.md §16)
 	@Test
 	void 하루_한_번만_두_번째는_관리자만이고_좌석도_풀린다() {
 		autoPause.onCaseOpened(caseId, SubjectType.CI, ci);
+		long r = holdSeat(); // 재확인 기회가 남아 있을 때 잡은 좌석
 		selfCheck.check(member, NAME, PHONE);
 		redis.delete(RiskCheckStore.passKey(member)); // 15분이 지남
 
 		assertThat(code(() -> selfCheck.check(member, NAME, PHONE))).isEqualTo("RISK_CHECK_LIMIT");
-		long r = holdSeat();
 		assertThat(code(() -> payments.start(member, r, key(), CARD))).isEqualTo("PAYMENT_RISK_BLOCKED");
 		assertThat(status(r)).isEqualTo("CANCELED");
+	}
+
+	// ------------------------------------------------------------ 선점 단계 (§2.1-0a): 재확인으로도 못 푸는 사람만 막음
+
+	@Test
+	void 처음_걸린_ACTIVE_회원은_선점하고_재확인_뒤_결제까지_간다() {
+		redis.opsForValue().set(RiskScoreCache.key(SubjectType.CI, ci), "85.00");
+		redis.opsForValue().set(QueueKeys.RISK_SYNCED_AT, Instant.now().toString());
+		autoPause.onCaseOpened(caseId, SubjectType.CI, ci);
+
+		long r = holdSeat(); // SEAT_RISK_BLOCKED가 아님
+		assertThat(status(r)).isEqualTo("HOLD");
+		assertThat(code(() -> payments.start(member, r, key(), CARD))).isEqualTo("PAYMENT_CHECK_REQUIRED");
+		assertThat(selfCheck.check(member, NAME, PHONE).passed()).isTrue();
+		assertThat(payments.start(member, r, key(), CARD)).isNotNull();
+		assertThat(status(r)).isIn("PAYMENT_PENDING", "CONFIRMED");
+	}
+
+	@Test
+	void 오늘_재확인을_쓴_회원은_통과_시간이_지나면_선점에서_막히고_아무것도_남지_않는다() {
+		autoPause.onCaseOpened(caseId, SubjectType.CI, ci);
+		selfCheck.check(member, NAME, PHONE);
+		long during = holdSeat(); // 통과 15분 안에는 잡을 수 있음 (risk:pass)
+		assertThat(status(during)).isEqualTo("HOLD");
+		redis.delete(RiskCheckStore.passKey(member)); // 15분이 지남
+
+		int before = reservations();
+		assertThat(code(this::holdSeat)).isEqualTo("SEAT_RISK_BLOCKED");
+		assertThat(reservations()).isEqualTo(before);
+	}
+
+	@Test
+	void 제한_회원은_오늘_기회가_남아도_선점에서_막힌다() {
+		jdbc.update("UPDATE member SET status = 'RESTRICTED' WHERE member_id = ?", member);
+		assertThat(store.canSelfCheck(member)).isTrue();
+		assertThat(code(this::holdSeat)).isEqualTo("SEAT_RISK_BLOCKED");
+		assertThat(reservations()).isZero();
 	}
 
 	@Test
@@ -227,6 +264,10 @@ class RiskSelfCheckInfraTest { // T48 (concurrency.md §16)
 		long seatId = seatIds.get(seatCursor++);
 		return hold.hold(member, new HoldCommand(RUN, FROM, TO, List.of(new SeatRequest(seatId, "ADULT")), "WEB", key()))
 				.reservationId();
+	}
+
+	private int reservations() {
+		return jdbc.queryForObject("SELECT COUNT(*) FROM reservation WHERE member_id = ?", Integer.class, member);
 	}
 
 	private static String key() {

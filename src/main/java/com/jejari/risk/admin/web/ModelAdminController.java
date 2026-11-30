@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.auth.AuthPrincipal;
 import com.jejari.common.error.BusinessException;
@@ -35,6 +36,7 @@ import com.jejari.risk.model.ModelAuditService.AuditStats;
  * POST /api/v1/admin/models/audit-sample         {count} 무작위 점검 표본을 케이스로 열기 (REVIEWER)
  * </pre>
  */
+@Tag(name = "관리자 · 탐지 모델", description = "A-09 봇 탐지 모델 감사·비교·사용 버전 변경")
 @RestController
 @RequestMapping("/api/v1/admin/models")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

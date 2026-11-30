@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { get, post } from '../api/client.js';
 import Icon from '../admin/Icon.jsx';
 import { ConfirmButton } from '../admin/ui.jsx';
-import { GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
+import { fareText, GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
 import { BUSY_RETRY_MAX, busyWaitSec } from './payBusy.js';
 import RouteLine from './RouteLine.jsx';
 import { useMember } from './useMember.js';
@@ -159,8 +159,6 @@ export default function Pay() {
     }
   };
 
-  const fare = d?.seats?.[0]?.amount;
-  const sameFare = d?.seats?.every((x) => x.amount === fare);
 
   return (
     <>
@@ -172,6 +170,17 @@ export default function Pay() {
           <li className="now" aria-current="step"><b>3</b>결제</li><li><b>4</b>확정</li>
         </ol>
         {!d && !error && <p className="mut">예약을 불러오는 중…</p>}
+        {/* 예약을 못 불러오면(없는 번호·남의 예약·서버 오류) 아래 결제 칸이 통째로 안 그려져 빈 화면만 남았다 (2026-11-30 E2E에서 발견) */}
+        {!d && error && (
+          <div className="alert stop" role="alert" style={{ flexWrap: 'wrap' }}>
+            <Icon name="info" />
+            <span className="grow">
+              {MESSAGES[error.code] || error.message}
+              {error.traceId && <span className="faint" style={{ display: 'block', fontSize: 12.5 }}>계속 안 되면 문의할 때 이 번호를 알려 주세요: {error.traceId.slice(0, 12)}</span>}
+            </span>
+            <Link className="btn sm" to="/reservations" style={{ marginLeft: 28 }}>예매 내역 보기</Link>
+          </div>
+        )}
         {d && (
           <div className="lay">
             <div className="c1">
@@ -222,7 +231,7 @@ export default function Pay() {
                 <div className="perf" />
                 <div className="kv"><span>좌석</span><span>{seatText(d.seats)} · {GRADE[d.seats[0]?.grade]}</span></div>
                 <div className="kv"><span>인원</span><span>{people(d.seats)}</span></div>
-                <div className="kv"><span>운임</span><span>{sameFare ? `${won(fare)} × ${d.seats.length}` : d.seats.map((x) => won(x.amount)).join(' + ')}</span></div>
+                <div className="kv"><span>운임</span><span>{fareText(d.seats)}</span></div>
                 <div className="kv total"><span>결제 금액</span><span className="num" style={{ fontSize: 20 }}>{won(s.totalAmount)}</span></div>
               </article>
               <section className="card" style={{ order: 4 }}>

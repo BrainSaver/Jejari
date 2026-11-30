@@ -81,6 +81,17 @@ spring:
   jackson:
     time-zone: Asia/Seoul
 
+# ── API 문서 (springdoc, common/web/OpenApiConfig) ──
+# 문서 원본은 관리자 경로 아래(/api/v1/admin/api-docs/{member|admin})라 관리자 토큰이 있어야 받는다 (SecurityConfig).
+# 보는 화면은 관리자 화면의 "API 문서" 메뉴(/admin/api-docs). springdoc 기본 화면(/swagger-ui.html)은 토큰 없이 원본을
+# 부르므로 끈다. 문서를 통째로 끄려면 JEJARI_API_DOCS=false
+springdoc:
+  api-docs:
+    enabled: ${JEJARI_API_DOCS:true}
+    path: /api/v1/admin/api-docs
+  swagger-ui:
+    enabled: false
+
 jejari:
   # 개발 모드: 로그인 없이 X-Member-Id 헤더로 회원을 구분하고, 회원·운행 연동이 없어도 대기열을 켜는 대용품과
   # 부하 테스트용 관리 API(/api/v1/dev/**)를 엽니다. 운영에서는 반드시 false.
@@ -92,6 +103,11 @@ jejari:
   chat:
     groq-api-key: ${GROQ_API_KEY:}
     model: ${GROQ_CHAT_MODEL:openai/gpt-oss-120b}
+    # 챗봇 대기실(ChatGate): 질문은 전용 일꾼이 답하고 Tomcat 요청 스레드는 바로 풀려난다 (예매 스레드를 붙잡지 않게)
+    max-concurrent: ${CHAT_MAX_CONCURRENT:16}   # 동시에 답하는 질문 수
+    queue-capacity: ${CHAT_QUEUE_CAPACITY:32}   # 넘으면 바로 503 + Retry-After
+    queue-wait-ms: 5000                         # 줄에서 이보다 오래 기다리면 Groq를 부르지 않고 돌려보냄
+    deadline-ms: 25000                          # 질문 하나의 전체 마감 (Groq 여러 번 포함). Spring 비동기 기본 30초보다 짧게
   # 개인정보 암호화(AES-256-GCM) 키 목록과 현재 키 (common/pii). 비어 있으면 앱이 뜨지 않습니다
   pii:
     keys: ${JEJARI_ENC_KEYS:}

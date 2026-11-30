@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.train.admin.RunAdminService;
 import com.jejari.train.admin.RunAdminService.BulkCommand;
@@ -30,6 +31,7 @@ import com.jejari.train.admin.RunAdminService.SaleEvent;
  * ADM-02 운행·명절 행사 관리 API (화면 A-03, 기능설계서 7장 {@code /admin/runs|sale-events}).
  * 보기는 VIEWER, 저장은 SUPERVISOR. 화면은 10초마다 목록을 다시 읽어 스케줄러의 상태 전이를 보여 준다.
  */
+@Tag(name = "관리자 · 운행", description = "ADM-02 운행·명절 행사 관리")
 @RestController
 @RequestMapping("/api/v1/admin")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

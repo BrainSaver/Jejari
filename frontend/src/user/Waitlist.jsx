@@ -6,6 +6,7 @@ import { ConfirmButton } from '../admin/ui.jsx';
 import { GRADE, hm, shortDate } from './fmt.js';
 import RouteLine from './RouteLine.jsx';
 import { useMember } from './useMember.js';
+import { LIVE_EVENT, canAskBrowserNotification } from './liveNotifications.jsx';
 
 /**
  * U-10 취소표 대기 신청·목록 (WL-01·02·03).
@@ -45,6 +46,15 @@ export default function Waitlist() {
   useEffect(() => {
     if (member) load();
   }, [member]);
+  // 제안이 오면(SSE) 내 대기 카드를 바로 "좌석 제안"으로 바꾼다
+  useEffect(() => {
+    const on = (e) => {
+      if (e.detail?.type?.startsWith('WAITLIST_')) load();
+    };
+    window.addEventListener(LIVE_EVENT, on);
+    return () => window.removeEventListener(LIVE_EVENT, on);
+  }, []);
+  const [ask, setAsk] = useState(canAskBrowserNotification());
 
   if (checking) return null;
   if (!member) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
@@ -55,7 +65,14 @@ export default function Waitlist() {
     <>
       <header className="top"><h1>취소표</h1></header>
       <main className="body">
-        <p className="guide"><Icon name="info" /><span>매진된 열차는 여기서 대기를 신청해요. 표가 나오면 알림으로 알려 드려요.</span></p>
+        <p className="guide"><Icon name="info" /><span>매진된 열차는 여기서 대기를 신청해요. 표가 나오면 이 화면을 켜 둔 채 바로 알려 드려요.</span></p>
+        {ask && (
+          <div className="alert sky" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Icon name="bell" />
+            <span className="grow">다른 탭을 보고 있어도 취소표가 나오면 바로 알 수 있게 브라우저 알림을 켤까요? 제안은 정해진 시간 안에 결제해야 해요.</span>
+            <button type="button" className="btn sm" onClick={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}>브라우저 알림 켜기</button>
+          </div>
+        )}
         {error && <div className="alert stop" role="alert"><Icon name="info" /><span>{MESSAGES[error.code] || error.message}</span></div>}
         <div className="lay">
           <div className="c1">

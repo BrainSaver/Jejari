@@ -46,8 +46,10 @@ import tools.jackson.databind.json.JsonMapper;
  * </pre>
  * <ul>
  *   <li><b>중복</b>: 재전달된 이벤트는 event_id 유니크 인덱스에 걸린다. 중복 키 오류(11000)만 있으면 성공으로 본다.</li>
- *   <li><b>MongoDB 장애</b>: 예외 → 커밋하지 않고 5초 뒤 같은 묶음을 다시 시도 (무한, {@link BehaviorSinkConfig}).
- *       Kafka가 7일 보관하므로 그동안 잃지 않는다. 깨진 메시지 때문에 멈추는 일은 없다 (검사에서 걸러짐).</li>
+ *   <li><b>MongoDB·Oracle·Redis 연결 장애</b>: 커밋하지 않고 5초마다 같은 묶음을 다시 시도 (무제한,
+ *       {@link com.jejari.event.dlq.ConsumerRetry}). Kafka가 7일 보관하므로 그동안 잃지 않는다.</li>
+ *   <li><b>그 밖의 실패</b>: 한 건씩 저장해 실패하는 메시지를 찾고, 그 메시지만 3번 다시 한 뒤 격리 보관한다
+ *       (한 건이 파티션 전체를 막지 않게). 깨진 메시지는 검사에서 걸러 바로 보관한다.</li>
  *   <li><b>ci_hash</b>: 요청 경로에서 DB를 읽지 않으려고 여기서 member_id로 찾는다. 회원의 CI는 바뀌지 않으므로 캐시한다.</li>
  * </ul>
  */
@@ -89,27 +91,84 @@ public class BehaviorSink {
 			autoStartup = "${jejari.behavior.sink-enabled:true}")
 	public void consume(List<ConsumerRecord<String, String>> records) {
 		List<Parsed> parsed = new ArrayList<>(records.size());
-		int skipped = 0;
-		for (ConsumerRecord<String, String> r : records) {
-			Parsed p = BehaviorDocuments.parse(r.value(), json);
+		List<Integer> parsedAt = new ArrayList<>(records.size());   // parsed[k]가 묶음의 몇 번째인지
+		List<Integer> malformedAt = new ArrayList<>();
+		for (int i = 0; i < records.size(); i++) {
+			Parsed p = BehaviorDocuments.parse(records.get(i).value(), json);
 			if (p == null) {
-				skipped++;
-				// 형식 오류는 다시 해도 안 되므로 건너뛰되, 버리지 않고 격리 보관함(jejari.behavior.DLT)에 — 형식을 고친 뒤 다시 넣을 수 있게
-				if (deadLetters != null) {
-					deadLetters.park(BehaviorSinkConfig.GROUP_ID, r, com.jejari.event.dlq.DeadLetters.MALFORMED, null);
-				}
+				malformedAt.add(i);
 				continue;
 			}
 			parsed.add(p);
+			parsedAt.add(i);
+		}
+		if (!parsed.isEmpty()) {
+			try {
+				store(parsed);
+			} catch (RuntimeException e) {
+				isolateFailure(records, parsed, parsedAt, malformedAt, e);
+			}
+		}
+		parkMalformed(records, malformedAt, records.size());
+	}
+
+	/**
+	 * 묶음 저장이 실패했을 때 어디서부터 다시 할지 정해 {@code BatchListenerFailedException}으로 알린다. 그 앞까지 커밋되고 그 메시지부터
+	 * 다시 받는다 ({@link com.jejari.event.dlq.ConsumerRetry}: 연결 장애는 5초마다 무제한, 그 밖은 3번 뒤 그 한 건만 보관).
+	 * 예전에는 묶음 전체를 5초마다 무한 재시도해서, 계속 실패하는 메시지 하나가 파티션을 멈췄다.
+	 *
+	 * <ul>
+	 *   <li>연결 장애: 첫 메시지부터 (전부 다시)</li>
+	 *   <li>그 밖: 한 건씩 저장해 실패하는 메시지를 찾는다. 그 앞은 저장된다. 한 건씩은 다 되면 그냥 돌아간다 (이미 다 저장됨)</li>
+	 * </ul>
+	 */
+	private void isolateFailure(List<ConsumerRecord<String, String>> records, List<Parsed> parsed, List<Integer> parsedAt,
+			List<Integer> malformedAt, RuntimeException batchFailure) {
+		if (parsed.size() == 1 || com.jejari.event.dlq.ConsumerRetry.isTransient(batchFailure)) {
+			log.warn("행동 로그 {}건 적재 실패 → 이 묶음을 다시", parsed.size());
+			retryFrom(records, malformedAt, parsedAt.get(0), batchFailure);
+		}
+		for (int k = 0; k < parsed.size(); k++) {
+			try {
+				store(List.of(parsed.get(k)));
+			} catch (RuntimeException one) {
+				log.warn("행동 로그 적재 실패: 묶음의 {}번째 메시지 → 이 메시지부터 다시", parsedAt.get(k));
+				retryFrom(records, malformedAt, parsedAt.get(k), one);
+			}
+		}
+		log.warn("행동 로그 묶음 적재는 실패했지만 한 건씩은 모두 저장됨", batchFailure);
+	}
+
+	private void retryFrom(List<ConsumerRecord<String, String>> records, List<Integer> malformedAt, int at,
+			RuntimeException cause) {
+		parkMalformed(records, malformedAt, at);
+		throw new org.springframework.kafka.listener.BatchListenerFailedException("행동 로그 적재 실패", cause, at);
+	}
+
+	/**
+	 * 형식이 깨진 메시지 중 위치가 {@code before}보다 앞인 것을 격리 보관함(jejari.behavior.DLT)에 옮긴다 — 형식을 고친 뒤 다시 넣을 수 있게.
+	 * 실패 위치 뒤의 것은 다시 받으므로 그때 옮긴다 (같은 메시지를 두 번 보관하지 않게).
+	 */
+	private void parkMalformed(List<ConsumerRecord<String, String>> records, List<Integer> malformedAt, int before) {
+		int skipped = 0;
+		for (int i : malformedAt) {
+			if (i >= before) {
+				break;
+			}
+			skipped++;
+			if (deadLetters != null) {
+				deadLetters.park(BehaviorSinkConfig.GROUP_ID, records.get(i), com.jejari.event.dlq.DeadLetters.MALFORMED, null);
+			}
 		}
 		if (skipped > 0) {
 			skippedTotal.addAndGet(skipped);
 			// 값은 남기지 않는다 (누가 넣었는지 모르는 데이터)
 			log.warn("행동 로그 형식 오류 {}건을 건너뜀 (토픽 {})", skipped, BehaviorEvent.TOPIC);
 		}
-		if (parsed.isEmpty()) {
-			return;
-		}
+	}
+
+	/** 형식 검사를 통과한 이벤트를 저장한다. 실패하면 예외 (두 번 해도 같다: event_id 중복 무시·MERGE·SADD) */
+	void store(List<Parsed> parsed) {
 		try {
 			pacer.acquire(parsed.size()); // 밀린 것을 따라잡을 때 CPU를 다 쓰지 않게 (SinkPacer)
 		} catch (InterruptedException e) {

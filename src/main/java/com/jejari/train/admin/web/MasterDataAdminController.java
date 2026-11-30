@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.train.admin.MasterDataService;
 import com.jejari.train.admin.MasterDataService.CarType;
@@ -29,6 +30,7 @@ import com.jejari.train.admin.MasterDataService.TrainCommand;
  * <p>보기는 VIEWER, 저장은 설계서대로 SUPERVISOR. 화면은 SUPERVISOR가 아니면 저장 버튼을 끈다 (A-02 오류 표).
  * 역·노선·차량 유형은 지우지 않는 참조 데이터라 DELETE가 없다.
  */
+@Tag(name = "관리자 · 기준 정보", description = "ADM-01 역·노선·차종·열차 기준 데이터")
 @RestController
 @RequestMapping("/api/v1/admin")
 @PreAuthorize("hasAuthority('ADMIN_VIEWER')")

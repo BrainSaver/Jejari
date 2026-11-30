@@ -66,7 +66,7 @@ class DeadLettersTest {
 	@Test
 	void 지표를_0으로_미리_만들어_첫_1건도_경보에_잡힌다() {
 		// Prometheus increase()는 1에서 시작한 시계열의 첫 1건을 못 본다 → 앱이 뜰 때 0으로
-		assertThat(meters.find("jejari.dead.letter").counters()).hasSize(7);
+		assertThat(meters.find("jejari.dead.letter").counters()).hasSize(9);   // 소비 그룹 5개 × 이유 (risk-signal·behavior-sink도 retries_exhausted, 2026-11-30)
 		assertThat(meters.counter("jejari.dead.letter", "group", "notification", "reason", "retries_exhausted").count()).isZero();
 	}
 

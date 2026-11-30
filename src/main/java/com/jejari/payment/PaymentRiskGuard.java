@@ -34,7 +34,8 @@ import io.micrometer.core.instrument.MeterRegistry;
  * <li><b>자동 멈춤·본인 재확인</b> (11-30, 2단계 봇 탐지): 케이스가 열린 회원은 점수와 상관없이 막고, ACTIVE이고 오늘 기회가 남았으면
  *     좌석을 풀지 않은 채 본인 재확인을 요구한다 ({@link #evaluate}, concurrency.md §7.5).</li>
  * </ul>
- * 지표: {@code jejari_payment_risk_check_total{result=passed|blocked|self_check|unknown|off}}
+ * 지표: {@code jejari_payment_risk_check_total{result=passed|blocked|self_check|unknown|off}}, 선점 때는 {@code jejari_seat_risk_check_total}
+ * (선점은 본인 재확인으로도 못 푸는 사람만 막는다: {@link #checkHold}, concurrency.md §2.1-0a)
  */
 @Component
 public class PaymentRiskGuard {
@@ -83,13 +84,39 @@ public class PaymentRiskGuard {
 		this.enabled = enabled;
 	}
 
+	/** 결제 시작 때 (§7.5). 지표 {@code jejari.payment.risk.check} */
 	public Verdict check(long memberId) {
+		return verdict(memberId, PAYMENT_METER);
+	}
+
+	/**
+	 * 좌석 선점 때 (§2.1-0a). 결제 단계와 같은 판정({@link #evaluate})·기준·스위치를 쓴다. 지표 {@code jejari.seat.risk.check}.
+	 *
+	 * <p>왜 선점에서도 보나: 결제에서만 막으면 결제 버튼을 누르지 않는 봇이 결제 기한(기본 10분) 동안 좌석을 쥐고 있어
+	 * 다른 사람이 그 좌석을 사지 못한다. 결제에서도 풀 수 없는 사람은 좌석을 잡기 전에 막는다.
+	 *
+	 * <p>선점에서 막는 것은 {@code blocked && !selfCheck}뿐이다 — RESTRICTED 회원, 오늘 본인 재확인을 이미 쓴 회원.
+	 * 오늘 처음 걸린 ACTIVE 회원(selfCheck)은 좌석을 잡게 두고 결제 화면에서 본인 재확인을 받는다 (§7.5-6).
+	 * 이때 돌려주는 Verdict는 {@code blocked=false, selfCheck=true} (지표 {@code self_check}).
+	 */
+	public Verdict checkHold(long memberId) {
+		Verdict v = verdict(memberId, HOLD_METER);
+		if (v.blocked() && v.selfCheck()) {
+			return new Verdict(false, v.score(), v.threshold(), true, v.paused());
+		}
+		return v;
+	}
+
+	static final String PAYMENT_METER = "jejari.payment.risk.check";
+	static final String HOLD_METER = "jejari.seat.risk.check";
+
+	private Verdict verdict(long memberId, String meter) {
 		if (!enabled) {
-			count("off");
+			count(meter, "off");
 			return new Verdict(false, Double.NaN, -1);
 		}
 		Verdict v = evaluate(memberId);
-		count(v.blocked() ? (v.selfCheck() ? "self_check" : "blocked")
+		count(meter, v.blocked() ? (v.selfCheck() ? "self_check" : "blocked")
 				: Double.isNaN(v.score()) && !v.paused() ? "unknown" : "passed");
 		return v;
 	}
@@ -172,7 +199,7 @@ public class PaymentRiskGuard {
 		return cachedThreshold;
 	}
 
-	private void count(String result) {
-		meters.counter("jejari.payment.risk.check", "result", result).increment();
+	private void count(String meter, String result) {
+		meters.counter(meter, "result", result).increment();
 	}
 }

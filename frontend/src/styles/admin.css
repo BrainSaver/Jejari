@@ -29,9 +29,10 @@
 .admin .cols>.panel.stick{position:sticky;top:72px;max-height:calc(100vh - 88px);overflow:auto}
 .admin .kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:16px;background:var(--card);border:1px solid var(--line);border-radius:12px}
 .admin .kpi{padding:14px 18px;border-left:1px solid var(--line2)}
-/* 4칸짜리 KPI (A-11 봇 대회 결과). 좁으면 2칸씩 */
+/* 4칸짜리 KPI (A-03 케이스 상세, A-11 봇 대회 결과). 좁으면 2칸씩. 폭 390px에서 4칸을 억지로 두면 칸당 글자 몇 자라 요약이 세로로 늘어진다 */
 .admin .kpis.k4{grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:720px){.admin .kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:1100px){.admin .kpis.k4 .kpi:nth-child(4){border-left:1px solid var(--line2)}}
+@media (max-width:720px){.admin .kpis.k4{grid-template-columns:repeat(2,minmax(0,1fr))}.admin .kpis.k4 .kpi:nth-child(odd){border-left:0}.admin .kpis.k4 .kpi:nth-child(n+3){border-top:1px solid var(--line2)}.admin .kpi .d{overflow-wrap:anywhere}}
 .admin .kpi:first-child{border-left:0}
 .admin .kpi .l{font-size:12.5px;color:var(--mut);font-weight:800}
 .admin .kpi .n{font-family:var(--num);font-size:34px;line-height:1.1;font-weight:800;font-variant-numeric:tabular-nums;margin-top:6px}

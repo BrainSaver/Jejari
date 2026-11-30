@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.behavior.BehaviorLog;
 import com.jejari.behavior.BehaviorType;
@@ -23,6 +24,7 @@ import com.jejari.train.TrainQueryService.RunSummary;
 import com.jejari.train.TrainQueryService.Station;
 
 /** 열차 조회 API (TRN-01~03). 비회원도 부를 수 있습니다 (SecurityConfig에서 GET만 열어 둠). */
+@Tag(name = "열차 조회", description = "TRN-01~03 역·운행 조회 (비회원도 가능)")
 @RestController
 @RequestMapping("/api/v1")
 public class TrainController {

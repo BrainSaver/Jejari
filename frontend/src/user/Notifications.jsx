@@ -4,6 +4,7 @@ import { api, get } from '../api/client.js';
 import Icon from '../admin/Icon.jsx';
 import { hm, shortDate, toMs } from './fmt.js';
 import { useMember } from './useMember.js';
+import { LIVE_EVENT } from './liveNotifications.jsx';
 
 /**
  * U-11 알림함 (EVT-06, WL-04).
@@ -29,9 +30,16 @@ export default function Notifications() {
   const [page, setPage] = useState(null);
   const [more, setMore] = useState([]);
 
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     if (member) get('/api/v1/notifications?size=20').then(setPage).catch(() => setPage({ items: [], unreadCount: 0 }));
-  }, [member]);
+  }, [member, tick]);
+  // 이 화면을 보고 있는 동안 새 알림이 오면(SSE) 첫 쪽을 다시 읽는다. 더 본 쪽(more)은 그대로 아래에 둔다
+  useEffect(() => {
+    const on = () => setTick((t) => t + 1);
+    window.addEventListener(LIVE_EVENT, on);
+    return () => window.removeEventListener(LIVE_EVENT, on);
+  }, []);
 
   if (checking) return null;
   if (!member) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;

@@ -39,6 +39,8 @@ const MESSAGES = {
   GROUP_CONSENT_REQUIRED: '탑승자 개인정보 제공 동의에 체크해 주세요.',
   GROUP_REP_INVALID: '대표자는 한 명이고, 휴대폰 번호가 있어야 해요.',
   GROUP_REP_PHONE_MISMATCH: '대표자 번호가 가입할 때 본인인증한 번호와 달라요.',
+  GROUP_REP_RESTRICTED: '이용이 제한된 계정이라 단체 신청을 할 수 없어요.',
+  AUTH_BANNED: '이용이 정지된 계정이라 단체 신청을 할 수 없어요.',
   GROUP_DUPLICATE_PHONE: '같은 휴대폰 번호가 두 번 들어 있어요. 휴대폰이 없는 분은 "휴대폰 없음"에 체크해 주세요.',
   GROUP_NOT_OPEN: '이 열차는 지금 단체 신청을 받지 않아요. 출발 2개월 전 오전 7시부터 신청할 수 있어요.',
   GROUP_ALREADY_REQUESTED: '이 열차에 배정을 기다리는 단체 신청이 이미 있어요.',

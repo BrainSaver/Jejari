@@ -3,6 +3,7 @@ package com.jejari.chat;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.chat.ChatService.Turn;
 import com.jejari.common.error.BusinessException;
@@ -23,6 +25,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * 1분에 {@value #PER_MINUTE}번, 하루에 {@value #PER_DAY}번. 하루 한도는 챗봇을 잔여석 감시용 통로로 쓰지 못하게 하려는 것이다
  * (챗봇 조회는 행동 로그·좌석 조회 속도 제한을 거치지 않으므로). 앱 1대 기준 메모리 계수라 재시작하면 초기화된다.
  */
+@Tag(name = "예매 안내 챗봇", description = "비회원도 가능, IP별 호출 제한")
 @RestController
 @RequestMapping("/api/v1/chat")
 public class ChatController {
@@ -39,14 +42,16 @@ public class ChatController {
 	}
 
 	private final ChatService chat;
+	private final ChatGate gate;
 	private final ClientIpResolver ips;
 	private final Map<String, long[]> windows = new ConcurrentHashMap<>(); // ip → {분 시작 ms, 횟수}
 	private final Map<String, long[]> days = new ConcurrentHashMap<>(); // ip → {하루 시작 ms, 횟수}
 
 	private final Clock clock;
 
-	public ChatController(ChatService chat, ClientIpResolver ips, Clock clock) {
+	public ChatController(ChatService chat, ChatGate gate, ClientIpResolver ips, Clock clock) {
 		this.chat = chat;
+		this.gate = gate;
 		this.ips = ips;
 		this.clock = clock;
 	}
@@ -57,14 +62,21 @@ public class ChatController {
 		return Map.of("enabled", chat.enabled());
 	}
 
+	/**
+	 * 챗봇 대기실({@link ChatGate})의 일꾼이 답하고, 이 요청 스레드는 바로 풀려난다 (서블릿 비동기). 질문이 몰려도 예매·대기열
+	 * 요청이 쓰는 Tomcat 스레드를 붙잡지 않는다. 대기실이 가득 차면 바로 503 + Retry-After
+	 */
 	@PostMapping
-	public ChatResponse ask(@RequestBody ChatRequest req, HttpServletRequest http) {
+	public CompletableFuture<ChatResponse> ask(@RequestBody ChatRequest req, HttpServletRequest http) {
 		if (!chat.enabled()) {
 			throw new BusinessException(CommonErrorCode.SERVICE_UNAVAILABLE, "죄송해요, 지금은 예매 도우미가 쉬고 있어요. 열차는 '검색' 화면에서 찾아 주세요.");
 		}
-		allow(ips.resolve(http));
-		ChatService.Answer a = chat.reply(req == null ? null : req.messages());
-		return new ChatResponse(a.text(), a.actions());
+		allow(ips.resolve(http)); // 요청 객체는 이 스레드에서만 읽는다
+		List<Turn> messages = req == null ? null : req.messages();
+		return gate.submit(deadline -> {
+			ChatService.Answer a = chat.reply(messages, deadline);
+			return new ChatResponse(a.text(), a.actions());
+		});
 	}
 
 	void allow(String ip) {

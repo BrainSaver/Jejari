@@ -1,0 +1,108 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { stream } from '../api/client.js';
+import Icon from '../admin/Icon.jsx';
+
+/**
+ * 실시간 알림 (SSE, GET /api/v1/notifications/stream).
+ * 서버 발송기가 알림을 보내는 순간(1초 주기) 이 연결로 {notificationId, type, refType, refId}가 온다.
+ * - 배지: 받을 때마다 안 읽은 수를 다시 읽는다 (onChange)
+ * - 취소표 제안·결제 기한 임박: 화면 위에 바로 안내 띠 + 허락했다면 브라우저 알림 (다른 탭을 보고 있어도 보이게)
+ * - 알림함 화면: window 이벤트 'jejari:notification'을 듣고 목록을 다시 읽는다
+ * 끊기면 1초 → 2초 → … 최대 30초 간격으로 다시 붙고, 붙을 때마다(ready) 안 읽은 수를 다시 읽어 그 사이 놓친 것을 채운다.
+ */
+export const LIVE_EVENT = 'jejari:notification';
+
+const URGENT = {
+  WAITLIST_OFFER: { title: '취소표가 나왔어요', body: '좌석을 잡아 뒀어요. 기한 안에 결제하면 확정돼요.' },
+  PAY_REMINDER: { title: '결제 기한이 얼마 안 남았어요', body: '잡아 둔 좌석의 결제 기한이 곧 끝나요.' },
+};
+
+export function useLiveNotifications(member, onChange) {
+  const [urgent, setUrgent] = useState(null); // 화면 위 안내 띠에 띄울 알림
+  const cb = useRef(onChange);
+  cb.current = onChange;
+  const memberId = member?.sub;
+
+  useEffect(() => {
+    if (!memberId) return undefined;
+    const ctl = new AbortController();
+    let wait = 1000;
+    let timer = null;
+    const handle = ({ event, data }) => {
+      if (event === 'ready') {
+        wait = 1000;
+        cb.current?.();
+        return;
+      }
+      if (event !== 'notification' || !data) return;
+      cb.current?.();
+      window.dispatchEvent(new CustomEvent(LIVE_EVENT, { detail: data }));
+      const u = URGENT[data.type];
+      if (u && data.refType === 'RESERVATION') {
+        setUrgent(data);
+        showBrowserNotification(u, data);
+      }
+    };
+    const connect = () => {
+      stream('/api/v1/notifications/stream', handle, ctl.signal)
+        .catch(() => {})
+        .finally(() => {
+          if (ctl.signal.aborted) return;
+          timer = setTimeout(connect, wait);
+          wait = Math.min(wait * 2, 30000);
+        });
+    };
+    connect();
+    return () => {
+      ctl.abort();
+      clearTimeout(timer);
+    };
+  }, [memberId]);
+
+  return { urgent, dismiss: () => setUrgent(null) };
+}
+
+/** 브라우저 알림. 허락받은 경우에만, 그리고 이 탭을 보고 있지 않을 때만 (보고 있으면 화면 안의 띠로 충분) */
+function showBrowserNotification(u, data) {
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if (document.visibilityState === 'visible' && document.hasFocus()) return;
+    const n = new Notification(u.title, { body: u.body, tag: `jejari-${data.notificationId}`, icon: '/favicon.svg' });
+    n.onclick = () => {
+      window.focus();
+      location.assign(`/pay/${data.refId}`);
+      n.close();
+    };
+  } catch {
+    // 일부 모바일 브라우저는 페이지에서 new Notification을 막는다. 화면 안의 띠는 그대로 뜬다
+  }
+}
+
+/** 브라우저 알림을 아직 묻지 않았으면 "받기" 버튼을 보여 줄지 */
+export function canAskBrowserNotification() {
+  return typeof Notification !== 'undefined' && Notification.permission === 'default';
+}
+
+/** 화면 위 안내 띠: 취소표 제안이 오면 바로 결제하러 갈 수 있게 */
+export function UrgentBanner({ urgent, onClose }) {
+  const [ask, setAsk] = useState(canAskBrowserNotification());
+  if (!urgent) return null;
+  const u = URGENT[urgent.type];
+  return (
+    <div className="alert amber" role="alert" aria-live="assertive"
+      style={{ margin: '12px 16px 0', alignItems: 'center', flexWrap: 'wrap' }}>
+      <Icon name={urgent.type === 'PAY_REMINDER' ? 'clock' : 'ticket'} />
+      {/* 폰에서는 글이 한 줄을 다 쓰고 버튼은 아래 줄로 (390px에서 글이 버튼에 밀려 세로로 길어지던 것) */}
+      <span className="grow" style={{ flex: '1 1 240px' }}><b>{u.title}</b> {u.body}</span>
+      <Link className="btn sm" to={`/pay/${urgent.refId}`} onClick={onClose}>결제하러 가기</Link>
+      {ask && (
+        <button type="button" className="btn sm soft"
+          onClick={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}>
+          다른 화면에서도 알림 받기
+        </button>
+      )}
+      <button type="button" className="btn sm ghost" onClick={onClose}>닫기</button>
+    </div>
+  );
+}

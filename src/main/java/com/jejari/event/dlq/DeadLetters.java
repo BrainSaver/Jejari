@@ -56,8 +56,8 @@ public class DeadLetters {
 	static final java.util.Map<String, java.util.List<String>> KNOWN = java.util.Map.of(
 			"notification", java.util.List.of(MALFORMED, RETRIES_EXHAUSTED),
 			"seat-release", java.util.List.of(MALFORMED, HANDLER_FAILED),
-			"risk-signal", java.util.List.of(MALFORMED),
-			"behavior-sink", java.util.List.of(MALFORMED),
+			"risk-signal", java.util.List.of(MALFORMED, RETRIES_EXHAUSTED),
+			"behavior-sink", java.util.List.of(MALFORMED, RETRIES_EXHAUSTED),
 			"replay-sink", java.util.List.of(MALFORMED));
 
 	public DeadLetters(KafkaTemplate<String, String> kafka, MeterRegistry meters, Clock clock) {

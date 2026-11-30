@@ -30,6 +30,8 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	// 비밀번호 Argon2id (Spring Security Argon2PasswordEncoder가 BouncyCastle 구현을 씀)
 	implementation 'org.bouncycastle:bcprov-jdk18on:1.80'
+	// API 문서 자동 생성 (/swagger-ui.html). 3.x가 Spring Boot 4용. 기본은 꺼져 있다 (common/web/OpenApiConfig)
+	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3'
 	compileOnly 'org.projectlombok:lombok'
 	runtimeOnly 'com.oracle.database.jdbc:ojdbc17'
 	runtimeOnly 'io.micrometer:micrometer-registry-prometheus'

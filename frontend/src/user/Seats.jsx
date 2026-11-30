@@ -10,6 +10,7 @@ import { useMember } from './useMember.js';
  * U-05 좌석 선택 (RSV-01·02). 입장 토큰을 가진 회원이 좌석을 고르고 선점한다.
  *   GET  /api/v1/runs/{runId}?from=&to=          열차·운임 (누구나)
  *   GET  /api/v1/runs/{runId}/seats?from=&to=    배치도 (헤더 X-Queue-Token)
+ *   GET  /api/v1/runs/{runId}/purchase-limits    내 구매 한도 미리 보기 (회원, 본인인증 기준)
  *   POST /api/v1/reservations                    선점 (헤더 X-Queue-Token, Idempotency-Key)
  *
  * 핵심
@@ -19,14 +20,22 @@ import { useMember } from './useMember.js';
  *  - 202 REQUEST_IN_PROGRESS(같은 키를 서버가 처리 중)면 1초 뒤 같은 키로 다시 묻는다
  *  - 배치도는 짧은 캐시라 조금 늦을 수 있다. 최종 판정은 선점 때 서버가 한다
  */
-const MAX_PEOPLE = 9; // 화면의 상한. 실제 한도(1회·열차당·1일·명절)는 서버 정책이 판정하고 LIMIT_* 로 알려 준다
+const MAX_PEOPLE = 9; // 화면의 상한. 실제 한도(1회·열차당·1일·명절)는 purchase-limits로 미리 받아 더 낮게 막고, 최종 판정은 선점 때 서버가 LIMIT_* 로 알려 준다
 const TYPES = [['ADULT', '어른'], ['CHILD', '어린이'], ['SENIOR', '경로']];
 const GRADE = { GENERAL: '일반실', FIRST: '특실' };
+// 구매 한도가 어디서 걸렸는지 (purchase-limits의 bindingScope)
+const LIMIT_WHERE = {
+  PER_RESERVATION: '한 번에',
+  PER_RUN: '이 열차에서',
+  PER_DAY: '오늘',
+  PER_HOLIDAY: '이번 명절에',
+};
 const MESSAGES = {
   LIMIT_PER_RESERVATION: '한 번에 예매할 수 있는 매수를 넘었어요. 인원을 줄여 주세요.',
   LIMIT_PER_RUN: '이 열차에서 살 수 있는 매수를 넘었어요 (본인인증 기준).',
   LIMIT_PER_DAY: '오늘 살 수 있는 매수를 넘었어요.',
   LIMIT_PER_HOLIDAY: '이번 명절에 살 수 있는 매수를 넘었어요.',
+  SEAT_RISK_BLOCKED: '이상 이용이 감지되어 좌석 예매가 제한되었어요. 문의는 고객센터로 해 주세요.',
 };
 
 export default function Seats() {
@@ -85,6 +94,10 @@ export default function Seats() {
   const [extending, setExtending] = useState(false);
 
   const total = people.ADULT + people.CHILD + people.SENIOR;
+  // 내 구매 한도: 인원 [+]를 이 값에서 막고, 넘으면 [이 좌석 잡기]를 막는다. 못 읽으면(null) 서버 판정만 믿는다
+  const [limits, setLimits] = useState(null);
+  const cap = Math.min(MAX_PEOPLE, limits?.maxNow ?? MAX_PEOPLE);
+  const overCap = limits?.maxNow != null && total > limits.maxNow;
   const passHeader = pass ? { 'X-Queue-Token': pass.token } : undefined;
 
   useEffect(() => {
@@ -107,6 +120,13 @@ export default function Seats() {
   useEffect(() => {
     if (member) loadMap(false);
   }, [member, loadMap]);
+
+  const loadLimits = useCallback(() => {
+    get(`/api/v1/runs/${runId}/purchase-limits`).then(setLimits).catch(() => setLimits(null));
+  }, [runId]);
+  useEffect(() => {
+    if (member) loadLimits();
+  }, [member, loadLimits]);
 
   // 고른 좌석·인원이 바뀌면 다른 요청 → 새 멱등 키
   useEffect(() => {
@@ -140,6 +160,7 @@ export default function Seats() {
       });
       loadMap(true);
     } else {
+      if (code.startsWith('LIMIT_')) loadLimits(); // 다른 창에서 산 표가 있었다: 한도를 다시 읽어 인원 상한을 맞춘다
       setNotice({ kind: 'error', text: MESSAGES[code] || e.message || '좌석을 잡지 못했어요.' });
     }
   }
@@ -166,8 +187,29 @@ export default function Seats() {
   };
 
   const car = map?.cars.find((c) => c.carNo === carNo);
-  const fareOf = (grade) => run?.fares?.[grade] ?? 0;
-  const sum = picked.reduce((s, p) => s + fareOf(p.grade), 0);
+  // 유형별 운임은 서버가 계산해 준 값 (선점 때와 같은 계산: 어린이·경로 할인, 100원 미만 버림)
+  const fareOf = (grade, type = 'ADULT') => run?.passengerFares?.[grade]?.[type] ?? run?.fares?.[grade] ?? 0;
+  // 좌석과 유형은 선점 요청과 같은 순서로 짝짓는다: 앞 좌석부터 어른 → 어린이 → 경로
+  const types = TYPES.flatMap(([t]) => Array(people[t]).fill(t));
+  const sum = picked.reduce((s, p, i) => s + fareOf(p.grade, types[i]), 0);
+  const shownGrade = picked[0]?.grade || car?.grade || 'GENERAL';
+  const rateText = (t) => {
+    const r = Number(run?.discountRates?.[t] || 0);
+    return r > 0 ? `${Math.round(r * 100)}% 할인` : '';
+  };
+  // 금액 내역 "어른 2 × 59,800원 + 어린이 1 × 29,900원" (고른 좌석 기준)
+  const breakdown = (() => {
+    const g = [];
+    picked.forEach((p, i) => {
+      const t = types[i];
+      const a = fareOf(p.grade, t);
+      const x = g.find((y) => y.t === t && y.a === a);
+      if (x) x.n += 1;
+      else g.push({ t, a, n: 1 });
+    });
+    const label = Object.fromEntries(TYPES);
+    return g.map((x) => `${label[x.t]} ${x.n} × ${x.a.toLocaleString()}원`).join(' + ');
+  })();
 
   const toggle = (c, s) => {
     setNotice(null);
@@ -210,11 +252,10 @@ export default function Seats() {
   autoPickRef.current = autoPick;
 
   const hold = async () => {
-    if (picked.length !== total || busy) return;
+    if (picked.length !== total || busy || overCap) return;
     setBusy(true);
     setNotice(null);
     idemKey.current = idemKey.current || uuid();
-    const types = TYPES.flatMap(([t]) => Array(people[t]).fill(t));
     const body = {
       runId: Number(runId),
       fromStationId: from || undefined,
@@ -352,15 +393,32 @@ export default function Seats() {
               )}
               {TYPES.map(([t, label]) => (
                 <div key={t} className="row" style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--line2)' }}>
-                  <span className="grow"><b>{label}</b></span>
+                  <span className="grow">
+                    <b>{label}</b>
+                    {run && (
+                      <span className="faint" style={{ display: 'block', fontSize: 12.5 }}>
+                        {GRADE[shownGrade]} {fareOf(shownGrade, t).toLocaleString()}원{rateText(t) && ` · ${rateText(t)}`}
+                      </span>
+                    )}
+                  </span>
                   <div className="qty">
                     <button type="button" aria-label={`${label} 한 명 빼기`} disabled={people[t] === 0 || total === 1} onClick={() => setPeople({ ...people, [t]: people[t] - 1 })}>−</button>
                     <b>{people[t]}</b>
-                    <button type="button" aria-label={`${label} 한 명 더하기`} disabled={total >= MAX_PEOPLE} onClick={() => setPeople({ ...people, [t]: people[t] + 1 })}>+</button>
+                    <button type="button" aria-label={`${label} 한 명 더하기`} disabled={total >= cap} onClick={() => setPeople({ ...people, [t]: people[t] + 1 })}>+</button>
                   </div>
                 </div>
               ))}
-              <p className="faint" style={{ fontSize: 12.5, margin: '8px 0 0' }}>어린이·경로 할인은 아직 없어 어른 운임으로 계산해요.</p>
+              <p className="faint" style={{ fontSize: 12.5, margin: '8px 0 0' }}>어린이는 만 6~12세, 경로는 만 65세 이상이에요. 승차할 때 나이를 확인할 수 있어요.</p>
+              {limits?.maxNow != null && (
+                <p className={overCap || limits.maxNow === 0 ? '' : 'mut'} role={overCap ? 'alert' : undefined}
+                  style={{ fontSize: 13, margin: '8px 0 0', fontWeight: overCap ? 700 : 400, color: overCap || limits.maxNow === 0 ? 'var(--stop)' : undefined }}>
+                  {limits.maxNow === 0
+                    ? `${LIMIT_WHERE[limits.bindingScope] || ''} 살 수 있는 매수를 다 썼어요 (결제 대기 좌석 포함, 본인인증 기준).`
+                    : overCap
+                      ? `${LIMIT_WHERE[limits.bindingScope] || ''} ${limits.maxNow}명까지 예매할 수 있어요. 인원을 ${total - limits.maxNow}명 줄여 주세요.`
+                      : `지금 최대 ${limits.maxNow}명까지 예매할 수 있어요${limitDetail(limits)}.`}
+                </p>
+              )}
             </div>
             <div className="dock" style={{ order: 6 }}>
               <div className="row">
@@ -370,14 +428,15 @@ export default function Seats() {
                 </span>
                 <b className="num" style={{ fontSize: 22 }}>{sum.toLocaleString()}원</b>
               </div>
+              {breakdown && <p className="mut" style={{ margin: 0, fontSize: 13 }}>{breakdown}</p>}
               {/* 폰에서는 위쪽 타이머가 좌석표를 내리면 안 보여, 늘 보이는 아래 칸에 남은 시간을 같이 둔다 */}
               {!expired && (
                 <p className="m-only" style={{ margin: 0, fontSize: 13, fontWeight: 700, color: left < 60 ? 'var(--stop)' : 'var(--mut)' }}>
                   좌석을 고를 수 있는 시간 <span className="num">{mmss(left)}</span>
                 </p>
               )}
-              <button type="button" className={'btn' + (picked.length === total && !expired ? '' : ' off')} disabled={picked.length !== total || busy || expired} onClick={hold}>
-                {busy ? <><span className="spinner" />좌석을 잡는 중…</> : picked.length === total ? '이 좌석 잡기' : `${total - picked.length}석 더 골라 주세요`}
+              <button type="button" className={'btn' + (picked.length === total && !expired && !overCap ? '' : ' off')} disabled={picked.length !== total || busy || expired || overCap} onClick={hold}>
+                {busy ? <><span className="spinner" />좌석을 잡는 중…</> : overCap ? (limits.maxNow === 0 ? '살 수 있는 매수를 다 썼어요' : `${limits.maxNow}명까지 예매할 수 있어요`) : picked.length === total ? '이 좌석 잡기' : `${total - picked.length}석 더 골라 주세요`}
               </button>
               <p className="d-only mut" style={{ fontSize: 12.5, margin: 0 }}>잡은 좌석은 결제 기한까지 나만 결제할 수 있어요. 여러 좌석은 모두 잡히거나 하나도 안 잡혀요.</p>
             </div>
@@ -387,6 +446,14 @@ export default function Seats() {
       {popup && <Popup {...popup} onClose={() => setPopup(null)} />}
     </>
   );
+}
+
+/** 한도 안내 뒤에 붙는 설명 " (1회 4명 · 이 열차 4장 남음 · 오늘 18장 남음)" */
+function limitDetail(l) {
+  const parts = [];
+  if (l.perReservation != null) parts.push(`1회 ${l.perReservation}명`);
+  (l.scopes || []).forEach((s) => parts.push(`${LIMIT_WHERE[s.scope].replace(/에서$|에$/, '')} ${s.remaining}장 남음`));
+  return parts.length ? ` (${parts.join(' · ')})` : '';
 }
 
 /** 화면 가운데 작은 창. 바깥을 누르거나 Esc면 닫힌다 (아무것도 안 함) */

@@ -149,6 +149,122 @@ class PaymentRiskGuardTest {
 		}
 	}
 
+	/** 선점 단계 차단 (§2.1-0a): 결제와 같은 판정, 지표만 따로 */
+	@Nested
+	@DisplayName("선점 단계")
+	class Hold {
+
+		double holdCount(String result) {
+			var c = meters.find(PaymentRiskGuard.HOLD_METER).tag("result", result).counter();
+			return c == null ? 0 : c.count();
+		}
+
+		@Test
+		void 제한_계정은_선점에서_막힌다() {
+			when(members.find(8)).thenReturn(Optional.of(RESTRICTED));
+			when(risk.knownScore(RESTRICTED)).thenReturn(OptionalDouble.of(100));
+			assertThat(guard(true).checkHold(8).blocked()).isTrue();
+			assertThat(holdCount("blocked")).isEqualTo(1);
+			assertThat(count("blocked")).isZero(); // 결제 지표는 건드리지 않음
+		}
+
+		@Test
+		void 기준_아래는_선점_통과() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(79));
+			assertThat(guard(true).checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("passed")).isEqualTo(1);
+		}
+
+		@Test
+		void 점수를_모르면_선점도_통과() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.empty());
+			assertThat(guard(true).checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("unknown")).isEqualTo(1);
+		}
+
+		@Test
+		void 결제_차단을_끄면_선점_차단도_꺼진다() {
+			assertThat(guard(false).checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("off")).isEqualTo(1);
+		}
+
+		// 걸린 사람 처리 흐름(§7.5-6)과 맞춤: 선점은 blocked && !selfCheck만 막는다
+
+		RiskCheckStore store = mock(RiskCheckStore.class);
+
+		PaymentRiskGuard withStore() {
+			PaymentRiskGuard g = guard(true);
+			g.setChecks(provider(store));
+			return g;
+		}
+
+		@Test
+		void 오늘_처음_걸린_ACTIVE_회원은_선점하고_결제에서_재확인() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(90));
+			when(store.canSelfCheck(7)).thenReturn(true);
+			var v = withStore().checkHold(7);
+			assertThat(v.blocked()).isFalse();
+			assertThat(v.selfCheck()).isTrue();
+			assertThat(holdCount("self_check")).isEqualTo(1);
+			assertThat(holdCount("blocked")).isZero();
+		}
+
+		@Test
+		void 케이스로_멈춘_ACTIVE_회원도_오늘_첫번째면_선점() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(10));
+			when(store.paused(7)).thenReturn(true);
+			when(store.canSelfCheck(7)).thenReturn(true);
+			var v = withStore().checkHold(7);
+			assertThat(v.blocked()).isFalse();
+			assertThat(v.paused()).isTrue();
+			assertThat(v.selfCheck()).isTrue();
+		}
+
+		@Test
+		void 오늘_재확인을_이미_쓴_회원은_선점에서_막힌다() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(90));
+			when(store.canSelfCheck(7)).thenReturn(false);
+			var v = withStore().checkHold(7);
+			assertThat(v.blocked()).isTrue();
+			assertThat(v.selfCheck()).isFalse();
+			assertThat(holdCount("blocked")).isEqualTo(1);
+		}
+
+		@Test
+		void 케이스로_멈추고_오늘_기회를_쓴_회원은_점수가_낮아도_선점에서_막힌다() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(10));
+			when(store.paused(7)).thenReturn(true);
+			when(store.canSelfCheck(7)).thenReturn(false);
+			assertThat(withStore().checkHold(7).blocked()).isTrue();
+		}
+
+		@Test
+		void 제한_회원은_재확인_기회와_상관없이_선점에서_막힌다() {
+			when(members.find(8)).thenReturn(Optional.of(RESTRICTED));
+			when(risk.knownScore(RESTRICTED)).thenReturn(OptionalDouble.of(100));
+			when(store.canSelfCheck(8)).thenReturn(true);
+			var v = withStore().checkHold(8);
+			assertThat(v.blocked()).isTrue();
+			assertThat(v.selfCheck()).isFalse();
+		}
+
+		@Test
+		void 재확인을_통과한_회원은_통과_시간_안에_선점() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(95));
+			when(store.passed(7)).thenReturn(true);
+			assertThat(withStore().checkHold(7).blocked()).isFalse();
+			assertThat(holdCount("passed")).isEqualTo(1);
+		}
+
+		@Test
+		void 선점_판정은_결제_지표를_건드리지_않는다() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(90));
+			when(store.canSelfCheck(7)).thenReturn(true);
+			withStore().checkHold(7);
+			assertThat(count("self_check") + count("blocked") + count("passed")).isZero();
+		}
+	}
+
 	@Nested
 	@DisplayName("기준 캐시")
 	class ThresholdCache {

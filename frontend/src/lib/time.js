@@ -12,6 +12,15 @@ export const seoulToday = () => new Date().toLocaleDateString('en-CA', { timeZon
 export const seoulHm = () => new Date().toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 /** 지금 "2026-11-17T16:17:51" (서울, 시간대 없는 LocalDateTime 모양) */
 export const seoulNowLocal = () => `${seoulToday()}T${seoulTime(new Date())}`;
+/**
+ * 서버 시각을 서울 LocalDateTime 모양("2026-11-30T10:22:57")으로. 대부분은 이미 그 모양이지만 Instant로 내려오는 값
+ * (케이스 openedAt, 모델 trainedAt 등)은 "…Z"(UTC)라 그대로 잘라 쓰면 9시간 이르게 보였다 (2026-11-30 E2E에서 발견)
+ */
+export const seoulLocal = (t) => {
+  if (!t || !/(Z|[+-]\d{2}:?\d{2})$/.test(t)) return t;
+  const ms = Date.parse(t);
+  return Number.isNaN(ms) ? t : new Date(ms).toLocaleString('sv-SE', { timeZone: TZ }).replace(' ', 'T');
+};
 /** "2026-11-17" + n일 */
 export const addDays = (ymd, n) => {
   const d = new Date(ymd + 'T00:00:00Z');

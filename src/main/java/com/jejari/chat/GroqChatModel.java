@@ -29,7 +29,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class GroqChatModel implements ChatModel {
 	private static final Logger log = LoggerFactory.getLogger(GroqChatModel.class);
 
-	private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+	private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
 	private final JsonMapper json;
 	private final String apiKey;
 	private final String model;
@@ -50,7 +50,7 @@ public class GroqChatModel implements ChatModel {
 	}
 
 	@Override
-	public Reply complete(List<JsonNode> messages, List<JsonNode> tools) {
+	public Reply complete(List<JsonNode> messages, List<JsonNode> tools, Duration timeout) {
 		if (!enabled()) {
 			throw new BusinessException(CommonErrorCode.SERVICE_UNAVAILABLE, "죄송해요, 지금은 예매 도우미가 쉬고 있어요. 열차는 '검색' 화면에서 찾아 주세요.");
 		}
@@ -64,7 +64,7 @@ public class GroqChatModel implements ChatModel {
 			body.put("tool_choice", "auto");
 		}
 		try {
-			HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20))
+			HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
 					.header("Authorization", "Bearer " + apiKey).header("Content-Type", "application/json")
 					.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
 					.build();
