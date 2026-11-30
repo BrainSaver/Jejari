@@ -144,6 +144,17 @@ export default function Pay() {
           <li className="now" aria-current="step"><b>3</b>결제</li><li><b>4</b>확정</li>
         </ol>
         {!d && !error && <p className="mut">예약을 불러오는 중…</p>}
+        {/* 예약을 못 불러오면(없는 번호·남의 예약·서버 오류) 아래 결제 칸이 통째로 안 그려져 빈 화면만 남았다 (2026-11-30 E2E에서 발견) */}
+        {!d && error && (
+          <div className="alert stop" role="alert" style={{ flexWrap: 'wrap' }}>
+            <Icon name="info" />
+            <span className="grow">
+              {MESSAGES[error.code] || error.message}
+              {error.traceId && <span className="faint" style={{ display: 'block', fontSize: 12.5 }}>계속 안 되면 문의할 때 이 번호를 알려 주세요: {error.traceId.slice(0, 12)}</span>}
+            </span>
+            <Link className="btn sm" to="/reservations" style={{ marginLeft: 28 }}>예매 내역 보기</Link>
+          </div>
+        )}
         {d && (
           <div className="lay">
             <div className="c1">

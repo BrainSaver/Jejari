@@ -31,12 +31,18 @@ export default function PayResult() {
         .then((r) => {
           if (!alive) return;
           setD(r);
+          setError(null);
           if (r.summary.status === 'PAYMENT_PENDING' || r.summary.status === 'HOLD') {
             if (Date.now() - started.current > 60_000) setSlow(true);
             t = setTimeout(load, 3000);
           }
         })
-        .catch((e) => alive && setError(e));
+        .catch((e) => {
+          if (!alive) return;
+          setError(e);
+          // 확인 중에 한 번 끊겼다고 확인을 멈추면 "확인 중"에 영영 머문다. 없는·남의 예약(4xx)만 멈추고 나머지(네트워크·5xx)는 다시
+          if (e.status === 0 || e.status >= 500) t = setTimeout(load, 5000);
+        });
     load();
     return () => {
       alive = false;

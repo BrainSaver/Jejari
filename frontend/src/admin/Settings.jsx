@@ -131,8 +131,9 @@ export default function Settings() {
         ]}
       />
 
-      <Row gutter={16} wrap={false} style={{ alignItems: 'stretch' }} className="adm-row">
-        <Col flex="auto" style={{ minWidth: 0 }}>
+      {/* 좁은 화면에서는 오른쪽 칸이 아래로 내려간다. 한 줄 고정(wrap={false})이면 390px에서 왼쪽 목록 폭이 0이 돼 누를 수 없었다 (2026-11-30 E2E) */}
+      <Row gutter={[16, 16]} style={{ alignItems: 'stretch' }} className="adm-row">
+        <Col flex="1 1 420px" style={{ minWidth: 0 }}>
           <Card className="adm-work">
             <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
               <Select
@@ -170,7 +171,7 @@ export default function Settings() {
             />
           </Card>
         </Col>
-        <Col flex="320px">
+        <Col flex="0 1 320px" style={{ minWidth: 0 }}>
           <Card className="adm-work" title={cur ? <span className="adm-mono" style={{ fontSize: 14 }}>{cur.key}</span> : '설정 편집'}>
             {cur ? <Editor key={cur.key} p={cur} canWrite={canWrite} onSaved={load} /> : <Empty style={{ marginTop: 120 }} description="표에서 설정을 고르세요" />}
           </Card>

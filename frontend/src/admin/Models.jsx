@@ -7,6 +7,7 @@ import RequestLog from './RequestLog.jsx';
 import { ConfirmButton, ErrorBox } from './ui.jsx';
 import { hasRole } from './useAdminAuth.js';
 import { ROLE, ko } from './labels.js';
+import { seoulLocal } from '../lib/time.js';
 
 /**
  * A-09 모델 관리 (RISK-05 이어서). 합성 모델 버전을 실데이터 점수로 비교하고, 케이스 화면 "모델 보조 의견"에 보여 줄 버전을 고른다.
@@ -23,7 +24,7 @@ import { ROLE, ko } from './labels.js';
  * 정답이 없는 실데이터라 "맞힘"은 관리자 판정이 있는 계정으로만 센다.
  */
 const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : '—');
-const when = (t) => (t ? t.replace('T', ' ').slice(0, 16) : '—');
+const when = (t) => (t ? seoulLocal(t).replace('T', ' ').slice(0, 16) : '—');
 const parse = (p) => {
   try {
     return p ? JSON.parse(p) : {};

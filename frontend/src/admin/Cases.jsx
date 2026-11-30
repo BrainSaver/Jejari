@@ -11,6 +11,7 @@ import { ConfirmButton, ErrorBox } from './ui.jsx';
 import { ApiError } from './ui-antd.jsx';
 import { CASE_ACTION, CASE_STATUS, MEMBER_STATUS, RULE, SEVERITY, SUBJECT, TRIGGER, VERDICT, ko } from './labels.js';
 import { hasRole } from './useAdminAuth.js';
+import { seoulLocal } from '../lib/time.js';
 
 /**
  * A-06 케이스 목록·상세 (ADM-05·06).
@@ -77,8 +78,9 @@ export function CaseList() {
         <h1>의심 케이스</h1>
       </div>
       {error && <ApiError error={error} onClose={() => setError(null)} style={{ marginBottom: 16 }} />}
-      <Row gutter={16} wrap={false} style={{ alignItems: 'stretch' }}>
-        <Col flex="auto" style={{ minWidth: 0 }}>
+      {/* 좁은 화면에서는 오른쪽 칸이 아래로 내려간다. 한 줄 고정(wrap={false})이면 390px에서 왼쪽 목록 폭이 0이 돼 누를 수 없었다 (2026-11-30 E2E) */}
+      <Row gutter={[16, 16]} style={{ alignItems: 'stretch' }}>
+        <Col flex="1 1 420px" style={{ minWidth: 0 }}>
           <Card className="adm-work">
             <Segmented
               style={{ marginBottom: 12, alignSelf: 'flex-start' }}
@@ -112,7 +114,7 @@ export function CaseList() {
             </div>
           </Card>
         </Col>
-        <Col flex="380px">
+        <Col flex="0 1 380px" style={{ minWidth: 0 }}>
           <CasePreview caseId={sel} />
         </Col>
       </Row>
@@ -182,7 +184,7 @@ function CasePreview({ caseId }) {
               { key: 'tr', label: '발동', children: <span>{ko(TRIGGER, s.triggerType)}{s.triggerDetail ? ` · ${s.triggerDetail}` : ''}</span> },
               { key: 'sc', label: '점수', children: <span className="adm-num">{Math.round(s.scoreAtOpen)} → {s.currentScore != null ? Math.round(s.currentScore) : '—'}</span> },
               { key: 'acc', label: '연결 계정', children: `${d.accounts.length}개` },
-              { key: 'op', label: '열림', children: `${s.openedAt?.replace('T', ' ').slice(0, 16)}${s.closedAt ? ` · 닫힘 ${s.closedAt.replace('T', ' ').slice(5, 16)}` : ''}` },
+              { key: 'op', label: '열림', children: `${seoulLocal(s.openedAt)?.replace('T', ' ').slice(0, 16)}${s.closedAt ? ` · 닫힘 ${seoulLocal(s.closedAt).replace('T', ' ').slice(5, 16)}` : ''}` },
             ]}
           />
           <Reasons raw={d.reasons} />
