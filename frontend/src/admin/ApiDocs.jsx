@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useOutletContext } from 'react-router';
 import { currentAccessToken } from '../api/client.js';
+import { Who } from './AdminLayout.jsx';
 import { ErrorBox } from './ui.jsx';
 
 /**
@@ -34,6 +36,7 @@ function loadScript(src) {
 }
 
 export default function ApiDocs() {
+  const claims = useOutletContext();
   const box = useRef(null);
   const [error, setError] = useState(null);
 
@@ -84,9 +87,18 @@ export default function ApiDocs() {
   }, []);
 
   return (
-    <div>
+    <>
+      <div className="head">
+        <h1>API 문서</h1>
+        <span style={{ flex: 1 }} />
+        <Who claims={claims} />
+      </div>
+      <div className="alert sky">
+        서버가 컨트롤러에서 자동으로 만든 문서예요. 관리자 API는 지금 로그인한 관리자 권한으로 바로 호출되고,
+        회원 API는 회원 로그인 응답의 <code>accessToken</code>을 Authorize에 넣어야 호출돼요.
+      </div>
       {error && <ErrorBox error={error} onClose={() => setError(null)} />}
-      <div ref={box} className="api-docs" />
-    </div>
+      <div ref={box} className="api-docs" style={{ overflowX: 'auto' }} />
+    </>
   );
 }

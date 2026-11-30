@@ -17,6 +17,7 @@ const SCREENS = [
   ['A-09 모델 관리', '/admin/models', '모델 관리'],
   ['A-10 트래픽 관제', '/admin/traffic', '트래픽 관제'],
   ['A-11 봇 대회 결과', '/admin/contests', '봇 대회 결과'],
+  ['API 문서', '/admin/api-docs', 'API 문서'],
 ];
 
 test('A-00 로그인 화면', async ({ page }) => {
@@ -58,6 +59,13 @@ test('케이스·단체 상세가 열린다 (목록에 있으면)', async ({ adm
     await settle(page);
     await noHorizontalScroll(page);
   }
+});
+
+test('API 문서: 관리자 토큰으로 회원·관리자 문서를 받아 그린다', async ({ adminPage: page }) => {
+  await page.goto('/admin/api-docs');
+  await expect(page.locator('.swagger-ui .opblock-tag', { hasText: '열차 조회' })).toBeVisible({ timeout: 15000 });
+  await page.locator('.swagger-ui select#select').selectOption({ label: '관리자' });
+  await expect(page.locator('.swagger-ui .opblock-tag', { hasText: '관리자 · 운행' })).toBeVisible({ timeout: 15000 });
 });
 
 test('없는 관리자 주소는 대시보드로', async ({ adminPage: page }) => {
