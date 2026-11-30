@@ -15,6 +15,8 @@ import java.util.Set;
 
 import org.bson.Document;
 import org.bson.conversions.Bson;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -57,6 +59,14 @@ public class CaseAdminService {
 	public CaseAdminService(JdbcTemplate jdbc, MongoTemplate mongo) {
 		this.jdbc = jdbc;
 		this.mongo = mongo;
+	}
+
+	/** 연결 계정마다 결제 상태 (걸린 사람 처리 흐름). 없으면(단위 시험) 빈 목록 */
+	private ObjectProvider<CasePaymentStates> payments;
+
+	@Autowired
+	void setPayments(ObjectProvider<CasePaymentStates> payments) {
+		this.payments = payments;
 	}
 
 	// ------------------------------------------------------------ 목록
@@ -119,8 +129,10 @@ public class CaseAdminService {
 	public record ScorePoint(Instant at, BigDecimal score) {
 	}
 
+	/** @param payment 연결 계정마다 지금 결제가 되는지 (accounts와 같은 순서, memberId로 맞춤) */
 	public record CaseDetail(CaseSummary summary, Instant windowFrom, Instant windowTo, String reasons,
-			List<Marker> markers, List<Account> accounts, List<ScorePoint> scoreHistory) {
+			List<Marker> markers, List<Account> accounts, List<ScorePoint> scoreHistory,
+			List<CasePaymentStates.PaymentState> payment) {
 	}
 
 	private record CaseRow(CaseSummary summary, Instant windowFrom, Instant windowTo) {
@@ -148,8 +160,12 @@ public class CaseAdminService {
 				   WHERE subject_type = ? AND subject_hash = ? ORDER BY calculated_at DESC FETCH FIRST %d ROWS ONLY)
 				 ORDER BY calculated_at""".formatted(MAX_HISTORY),
 				(rs, i) -> new ScorePoint(instant(rs.getTimestamp(1)), rs.getBigDecimal(2)), type.name(), hash);
+		List<Account> accounts = accounts(caseId, type, hash);
+		CasePaymentStates p = payments == null ? null : payments.getIfAvailable();
+		List<CasePaymentStates.PaymentState> payment = p == null ? List.of()
+				: p.of(accounts.stream().map(Account::memberId).toList());
 		return new CaseDetail(c.summary(), c.windowFrom(), c.windowTo(), reasons.isEmpty() ? null : reasons.get(0),
-				markers, accounts(caseId, type, hash), history);
+				markers, accounts, history, payment);
 	}
 
 	/**

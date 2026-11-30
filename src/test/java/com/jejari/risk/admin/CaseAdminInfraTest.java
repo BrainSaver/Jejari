@@ -23,12 +23,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.jejari.auth.ActorType;
 import com.jejari.auth.AdminRole;
 import com.jejari.auth.jwt.AccessTokenIssuer;
+import com.jejari.risk.check.RiskCheckStore;
 import com.jejari.support.FullStackInfraTest;
 import com.mongodb.client.model.Filters;
 
@@ -51,6 +53,10 @@ class CaseAdminInfraTest {
 	AccessTokenIssuer tokens;
 	@Autowired
 	JsonMapper json;
+	@Autowired
+	StringRedisTemplate redis;
+	@Autowired
+	RiskCheckStore checks;
 
 	String ci;
 	long older;
@@ -133,6 +139,51 @@ class CaseAdminInfraTest {
 		List<String> scores = new ArrayList<>();
 		d.get("scoreHistory").forEach(p -> scores.add(p.get("score").decimalValue().stripTrailingZeros().toPlainString()));
 		assertThat(scores).containsExactly("20", "45", "70");
+	}
+
+	/**
+	 * 걸린 사람 처리 흐름(길동현 11-30)의 상태를 계정마다: 결제 가능 → 자동 멈춤(본인 확인 가능 / 오늘 써서 관리자만) → 본인 확인 통과.
+	 * 막혔는지는 결제가 쓰는 PaymentRiskGuard와 같은 답이어야 한다 (점수 70 &lt; 기준 80이라 멈춤 때문에만 막힘)
+	 */
+	@Test
+	void 상세는_연결_계정마다_자동_멈춤과_본인_확인과_지금_결제_가능을_보여준다() throws Exception {
+		List<String> keys = List.of(RiskCheckStore.pauseKey(older), RiskCheckStore.pauseKey(newer),
+				RiskCheckStore.passKey(older), RiskCheckStore.countKey(newer, java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"))));
+		try {
+			JsonNode p = getJson("/api/v1/admin/cases/" + caseId).get("payment");
+			assertThat(p).hasSize(2);
+			assertThat(p.get(0).get("memberId").asLong()).isEqualTo(older);
+			assertThat(p.get(0).get("state").asString()).isEqualTo("OPEN");
+			assertThat(p.get(0).get("paused").asBoolean()).isFalse();
+			assertThat(p.get(0).get("pausedSince").isNull()).isTrue();
+			assertThat(p.get(0).get("pausedSec").asLong()).isZero();
+
+			checks.pause(List.of(older, newer), caseId);
+			checks.pause(List.of(newer), caseId + 1_000_000);       // newer는 다른 케이스로도 멈춤
+			redis.opsForValue().set(keys.get(3), "1");             // newer는 오늘 본인 확인을 이미 씀
+			p = getJson("/api/v1/admin/cases/" + caseId).get("payment");
+			assertThat(p.get(0).get("state").asString()).isEqualTo("SELF_CHECK");
+			assertThat(p.get(0).get("paused").asBoolean()).isTrue();
+			assertThat(p.get(0).get("pausedCaseIds").get(0).asLong()).isEqualTo(caseId);
+			assertThat(p.get(1).get("state").asString()).isEqualTo("ADMIN");
+			assertThat(p.get(1).get("pausedCaseIds")).hasSize(2);
+			assertThat(p.get(1).get("selfCheckUsed").asInt()).isEqualTo(1);
+			// 멈춘 시각 = 멈춘 케이스 중 가장 먼저 열린 시각. 표에 없는 케이스(caseId+1_000_000)는 빼고 이 케이스의 opened_at
+			java.sql.Timestamp opened = jdbc.queryForObject("SELECT opened_at FROM suspicious_case WHERE case_id = ?",
+					java.sql.Timestamp.class, caseId);
+			assertThat(java.time.Instant.parse(p.get(0).get("pausedSince").asString())).isEqualTo(opened.toInstant());
+			assertThat(java.time.Instant.parse(p.get(1).get("pausedSince").asString())).isEqualTo(opened.toInstant());
+			assertThat(p.get(0).get("pausedSec").asLong()).isNotNegative();
+
+			assertThat(checks.consumeAndPass(older)).isTrue();         // older가 결제 화면에서 본인 확인 통과
+			p = getJson("/api/v1/admin/cases/" + caseId).get("payment");
+			assertThat(p.get(0).get("state").asString()).isEqualTo("PASSED");
+			assertThat(p.get(0).get("passLeftSec").asLong()).isPositive();
+			assertThat(p.get(0).get("paused").asBoolean()).isTrue(); // 통과해도 멈춤은 판정 전까지 남음
+		} finally {
+			redis.delete(keys);
+			redis.delete(RiskCheckStore.countKey(older, java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul"))));
+		}
 	}
 
 	@Test
