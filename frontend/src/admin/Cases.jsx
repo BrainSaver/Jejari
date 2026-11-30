@@ -15,7 +15,7 @@ import { hasRole } from './useAdminAuth.js';
 /**
  * A-06 케이스 목록·상세 (ADM-05·06).
  *   GET  /api/v1/admin/cases?status=&page=           목록
- *   GET  /api/v1/admin/cases/{id}                    요약·마커·연결 계정·점수 이력
+ *   GET  /api/v1/admin/cases/{id}                    요약·마커·연결 계정·점수 이력·계정별 결제 상태(payment)
  *   GET  /api/v1/admin/cases/{id}/timeline           행동 로그(MongoDB) 타임라인, 의심 구간(inWindow)
  *   POST /api/v1/admin/cases/{id}/actions            판정·조치 (검토자 이상, 사유 5자 이상)
  *   POST /api/v1/admin/cases/{id}/unmask             가림 해제 (SUPERVISOR, 사유 필수, admin_action에 먼저 기록)
@@ -276,6 +276,7 @@ export default function CaseDetail() {
           <section className="panel">
             <ModelOpinion caseId={caseId} />
             <hr className="sep" />
+            <PaymentStates caseId={caseId} accounts={d.accounts} payment={d.payment} />
             <Judge caseId={caseId} summary={s} claims={claims} onDone={load} />
             <hr className="sep" />
             <Unmask caseId={caseId} claims={claims} />
@@ -346,6 +347,62 @@ function Timeline({ tl, color, range }) {
         )}
       </ol>
     </section>
+  );
+}
+
+/**
+ * 걸린 사람 처리 흐름 (길동현 11-30): 케이스가 열리면 연결 계정의 결제가 자동으로 멈추고, 하루 한 번 본인 확인으로 이어 결제.
+ * 상태는 결제가 쓰는 판정(PaymentRiskGuard)과 같은 답이라, 여기서 "결제 가능"이면 실제로도 결제가 된다
+ */
+const PAY = {
+  OPEN: ['go', '지금 결제 가능'],
+  PASSED: ['go', '본인 확인 통과'],
+  SELF_CHECK: ['amber', '본인 확인 필요'],
+  ADMIN: ['stop', '판정 전까지 막힘'],
+  OFF: ['', '결제 차단 꺼짐'],
+  UNKNOWN: ['', '못 읽음'],
+};
+
+function PaymentStates({ caseId, accounts, payment }) {
+  if (!payment?.length) return null;
+  const who = Object.fromEntries(accounts.map((a) => [a.memberId, a]));
+  const id = Number(caseId);
+  return (
+    <>
+      <h2 style={{ fontSize: 14 }}>결제 상태</h2>
+      <p className="sub" style={{ margin: '-6px 0 8px' }}>결제 화면과 같은 판정이에요. 판정을 저장하면 이 케이스로 걸린 멈춤이 풀려요.</p>
+      {payment.map((p) => {
+        const [tone, text] = PAY[p.state] || ['', p.state];
+        const a = who[p.memberId];
+        const others = p.pausedCaseIds.filter((c) => c !== id);
+        const detail = [
+          p.paused && '자동 멈춤 중',
+          p.state === 'PASSED' && `${Math.ceil(p.passLeftSec / 60)}분 안에 결제 가능`,
+          p.state === 'SELF_CHECK' && '결제 화면에서 본인 확인하면 잡은 좌석 그대로 결제',
+          p.state === 'ADMIN' && (p.selfCheckUsed >= p.selfCheckPerDay ? '오늘 본인 확인을 이미 씀' : '이용 제한·정지 계정이라 본인 확인 불가'),
+          p.selfCheckPerDay > 0 && p.state !== 'OPEN' && p.state !== 'UNKNOWN' && `오늘 본인 확인 ${p.selfCheckUsed}/${p.selfCheckPerDay}`,
+        ].filter(Boolean).join(' · ');
+        return (
+          <div key={p.memberId} style={{ fontSize: 13, padding: '5px 0', borderBottom: '1px solid var(--line2)' }}>
+            <div className="row">
+              <span className="grow">{a ? `${a.label} ${a.maskedName}` : `회원 ${p.memberId}`}</span>
+              <span className={'st plain ' + tone}>{text}</span>
+            </div>
+            {detail && <div className="faint" style={{ marginTop: 2 }}>{detail}</div>}
+            {others.length > 0 && (
+              <div className="faint" style={{ marginTop: 2 }}>
+                다른 케이스{' '}
+                {others.map((c, i) => (
+                  <span key={c}>{i > 0 && ', '}<Link className="link" to={`/admin/cases/${c}`}>C-{c}</Link></span>
+                ))}
+                도 열려 있어, 이 케이스를 판정해도 계속 멈춰요
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <hr className="sep" />
+    </>
   );
 }
 

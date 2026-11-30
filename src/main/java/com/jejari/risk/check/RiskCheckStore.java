@@ -6,6 +6,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Collection;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -91,8 +93,30 @@ public class RiskCheckStore {
 		}
 	}
 
+	/** 이 회원을 멈춘 케이스 ID들 (A-06 결제 상태 표시용, 강다인) */
+	public Set<Long> pausedCases(long memberId) {
+		Set<String> ids = redis.opsForSet().members(pauseKey(memberId));
+		Set<Long> out = new TreeSet<>();
+		if (ids != null) {
+			for (String id : ids) {
+				try {
+					out.add(Long.parseLong(id));
+				} catch (NumberFormatException e) {
+					// 오염된 값은 건너뜀 (멈춤 여부는 paused()가 SET 크기로 따로 본다)
+				}
+			}
+		}
+		return out;
+	}
+
 	public boolean passed(long memberId) {
 		return Boolean.TRUE.equals(redis.hasKey(passKey(memberId)));
+	}
+
+	/** 본인 재확인 통과가 몇 초 남았나. 없으면 0 (A-06 결제 상태 표시용) */
+	public long passLeftSec(long memberId) {
+		Long s = redis.getExpire(passKey(memberId));
+		return s == null || s < 0 ? 0 : s;
 	}
 
 	public int usedToday(long memberId) {
