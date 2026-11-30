@@ -8,6 +8,7 @@ import { ConfirmButton } from '../admin/ui.jsx';
 import { fareText, GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
 import { BUSY_RETRY_MAX, busyWaitSec } from './payBusy.js';
 import RouteLine from './RouteLine.jsx';
+import Turnstile from './Turnstile.jsx';
 import { useMember } from './useMember.js';
 
 /**
@@ -24,6 +25,9 @@ import { useMember } from './useMember.js';
  *   서버가 결제 행을 만들기 전에 거절하고 멱등 키를 지우므로 두 번 결제되지 않고 좌석도 그대로다
  * - 걸린 사람 처리 흐름 (11-30): 403 PAYMENT_CHECK_REQUIRED면 좌석은 그대로고, 이름·휴대폰으로 본인 확인
  *   (POST /api/v1/me/risk-check)을 통과하면 자동으로 다시 결제한다. 하루 한 번, 두 번째부터는 관리자가 확인
+ * - 결제 전 캡챠 (11-30, 기본 끔): 403 PAYMENT_CAPTCHA_REQUIRED면 Cloudflare Turnstile 상자를 띄우고, 통과 토큰을
+ *   본문 captchaToken에 붙여 자동으로 다시 결제한다. 좌석은 그대로. 같은 예약에서 3번 틀리면 서버가 좌석을 푼다
+ *   (PAYMENT_CAPTCHA_RELEASED). 사이트 키는 GET /api/v1/captcha/config
  */
 /**
  * 시험 카드는 회원마다 번호가 다르다 (4111 + 회원 ID 11자리 + 끝자리). 모두 같은 번호를 쓰면 카드 한 장에 붙는
@@ -52,6 +56,9 @@ const MESSAGES = {
   RISK_CHECK_MISMATCH: '가입할 때 인증한 본인 정보와 달라요. 가입한 분의 이름과 휴대폰 번호로 확인해 주세요.',
   RISK_CHECK_UNAVAILABLE: '이용 제한 중이라 본인 확인으로 풀 수 없어요. 고객센터로 문의해 주세요.',
   PAYMENT_CARD_LINK_LIMIT: '이 카드는 여러 사람이 이미 쓰고 있어 결제할 수 없어요. 잡아 둔 좌석은 그대로니 다른 카드로 결제해 주세요.',
+  PAYMENT_CAPTCHA_REQUIRED: '사람인지 한 번 확인할게요. 잡아 둔 좌석은 그대로예요. 아래 확인이 끝나면 바로 결제를 이어 가요.',
+  PAYMENT_CAPTCHA_FAILED: '확인이 끝나지 않았어요. 잡아 둔 좌석은 그대로니 아래에서 한 번 더 확인해 주세요.',
+  PAYMENT_CAPTCHA_RELEASED: '확인을 여러 번 통과하지 못해 잡아 둔 좌석을 풀었어요. 결제는 되지 않았어요. 다시 예매해 주세요.',
 };
 
 export default function Pay() {
@@ -68,6 +75,7 @@ export default function Pay() {
   const [wait, setWait] = useState(null); // 자동 재시도 대기 {until: ms, attempt}
   const alive = useRef(true);
   const [check, setCheck] = useState(null); // 본인 확인 입력 {name, phone, sending}
+  const [cap, setCap] = useState(null); // 결제 전 캡챠 {siteKey, round} (round가 바뀌면 상자를 새로 그림)
   // 화면을 떠나면 재시도를 멈춘다. 붙을 때 다시 true로 둬야 한다: 개발 모드(StrictMode)는 붙였다 뗐다 다시 붙여서,
   // 떼는 쪽만 두면 alive가 false로 남아 503 뒤 재시도도, 결과 화면 이동도 안 된다 (2026-11-27 실제 앱으로 시험하다 발견)
   useEffect(() => {
@@ -98,7 +106,7 @@ export default function Pay() {
   const expired = s && left <= 0;
   const digits = card.replace(/\D/g, '');
 
-  const pay = async () => {
+  const pay = async (captchaToken) => {
     if (busy || expired) return;
     setBusy(true);
     setError(null);
@@ -107,7 +115,8 @@ export default function Pay() {
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          await post(`/api/v1/reservations/${id}/payments`, { cardNumber: digits }, { 'Idempotency-Key': key.current });
+          const body = typeof captchaToken === 'string' ? { cardNumber: digits, captchaToken } : { cardNumber: digits };
+          await post(`/api/v1/reservations/${id}/payments`, body, { 'Idempotency-Key': key.current });
           if (alive.current) navigate(`/pay/${id}/result`);
           return;
         } catch (e) {
@@ -126,11 +135,29 @@ export default function Pay() {
       else if (e.code === 'RESERVATION_NOT_HOLD') load();
       else if (e.code === 'PAYMENT_RISK_BLOCKED') { setError(e); load(); } // 좌석이 풀려 예약이 취소 상태로 바뀜
       else if (e.code === 'PAYMENT_CHECK_REQUIRED') { setError(e); setCheck((c) => c || { name: '', phone: '', sending: false }); }
+      else if (e.code === 'PAYMENT_CAPTCHA_REQUIRED' || e.code === 'PAYMENT_CAPTCHA_FAILED') { setError(e); openCaptcha(); }
+      else if (e.code === 'PAYMENT_CAPTCHA_RELEASED') { setError(e); setCap(null); load(); } // 좌석이 풀려 예약이 취소 상태로 바뀜
       else setError(e);
     } finally {
       setWait(null);
       if (alive.current) setBusy(false);
     }
+  };
+
+  // 결제 전 캡챠: 사이트 키를 받아 상자를 (새로) 그린다. 토큰은 1회용이라 틀리면 round를 올려 새 상자로
+  const openCaptcha = async () => {
+    try {
+      const c = await get('/api/v1/captcha/config');
+      if (!alive.current || !c.enabled) return;
+      setCap((p) => ({ siteKey: c.siteKey, round: (p?.round || 0) + 1 }));
+    } catch (e) {
+      if (alive.current) setError(e);
+    }
+  };
+  // 통과 토큰을 받으면 상자를 닫고 같은 예약을 바로 다시 결제 (서버가 캡챠를 요구할 때 멱등 키를 지웠으므로 같은 키로 처음처럼)
+  const onCaptcha = (token) => {
+    setCap(null);
+    pay(token);
   };
 
   // 본인 확인 → 통과하면 같은 예약을 바로 다시 결제 (서버가 막을 때 멱등 키를 지웠으므로 같은 키로 보내도 처음처럼 처리된다)
@@ -221,6 +248,17 @@ export default function Pay() {
                   <button className="btn" type="button" disabled={check.sending || !check.name.trim() || check.phone.replace(/\D/g, '').length < 10} onClick={selfCheck}>
                     {check.sending ? <><span className="spinner" />확인하는 중…</> : '본인 확인하고 결제 이어 가기'}
                   </button>
+                </section>
+              )}
+              {cap && !expired && (
+                <section className="card" style={{ order: 2 }} aria-labelledby="cap-h">
+                  <div className="row" style={{ marginBottom: 8 }}><b className="grow" id="cap-h">사람인지 확인</b></div>
+                  <p className="mut" style={{ margin: '0 0 10px', fontSize: 14 }}>
+                    잠시만 기다리면 대부분 저절로 확인돼요. 상자가 나오면 한 번 눌러 주세요. 확인되면 바로 결제해요.
+                  </p>
+                  <Turnstile key={cap.round} siteKey={cap.siteKey} onToken={onCaptcha} />
+                  <button className="btn ghost sm" type="button" style={{ marginTop: 8 }}
+                    onClick={() => setCap((p) => p && { ...p, round: p.round + 1 })}>다시 확인</button>
                 </section>
               )}
               <article className="ticket" style={{ order: 3 }}>

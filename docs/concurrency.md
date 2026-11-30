@@ -453,6 +453,14 @@ Redis가 죽어 있는 동안 결제 시작(§4)은 멱등 키(§1)에서 503이
    - **관리자 판정(ADM-06) 뒤:** 연결 계정마다 `SREM risk:pause:{m} {caseId}` (다른 케이스로도 묶였으면 계속 멈춤). 오탐 해제(CLEAR)면 `risk:pass`·오늘 횟수도 지웁니다. 제한·정지는 `member.status`가 이어받습니다.
    - **끄기:** `jejari.risk.auto-pause=false` (멈춤만 끔. 점수 기준 차단의 재확인 기회는 그대로).
 7. **선점에서 먼저 봅니다 (11-30, §2.1-0a):** 같은 판정을 좌석 선점에서도 하되, 선점에서는 **본인 재확인으로도 못 푸는 사람만**(위 6번에서 재확인 기회가 없는 경우: RESTRICTED, 오늘 이미 씀) 막습니다. 오늘 처음 걸린 ACTIVE 회원은 좌석을 잡고 여기 6번에서 재확인합니다. 이 절은 선점한 뒤 점수가 오르거나 케이스가 열린 회원(배치가 그사이 다시 계산함)을 막는 마지막 관문으로 남습니다. 스위치 하나(`jejari.payment.risk-block`)가 두 곳을 함께 끕니다.
+8. **결제 전 캡챠 (11-30, 기본 끔):** 위 1~6번에서 막히지 않은 회원 중 조금 수상한 사람에게 결제 직전 Cloudflare Turnstile을 한 번 받습니다. 본인 재확인(점수 ≥ 케이스 기준·케이스)보다 약한 관문입니다.
+   - **대상:** 2번 점수 ≥ `jejari.captcha.score-threshold`(기본 30) **또는** `member.created_at`이 `jejari.captcha.new-account-days`(기본 7)일 이내. 가입일은 바로 읽으므로 1분 점수 배치를 기다리지 않습니다. ACTIVE 회원에게 `risk:pass:{m}`이 있으면(본인 재확인 통과 15분) 묻지 않습니다. 점수나 가입일을 못 읽으면 그 조건은 보지 않습니다.
+   - **위치:** 1-1(6번 판정) 바로 뒤, PgBulkhead·§4.1 트랜잭션·PG **전**. 토큰이 없으면 멱등 키를 지우고 **좌석은 HOLD 그대로** 403 `PAYMENT_CAPTCHA_REQUIRED`. 화면이 토큰을 받아 본문 `captchaToken`에 붙여 다시 보냅니다.
+   - **확인:** 서버가 `https://challenges.cloudflare.com/turnstile/v0/siteverify`에 비밀 키와 토큰을 보냅니다 (연결 1초·응답 2초). 토큰은 1회용·몇 분 만료라 돌려쓸 수 없습니다.
+   - **실패:** `INCR captcha:fail:{memberId}:{reservationId}`(TTL 1시간). `jejari.captcha.max-fails`(기본 3)번째 미만이면 멱등 키를 지우고 좌석 그대로 403 `PAYMENT_CAPTCHA_FAILED`, 도달하면 4번과 같이 좌석을 돌려주고(`releaseForRiskBlock`) 403 `PAYMENT_CAPTCHA_RELEASED`. 통과하면 키를 지웁니다.
+   - **모르면 통과:** 응답 없음·5xx·`internal-error`·우리 비밀 키 오류면 결제를 막지 않습니다 (지표 `unavailable`). 캡챠 서버 장애로 예매가 멈추지 않게.
+   - **끄기:** `jejari.captcha.enabled=false`(기본) 또는 사이트 키·비밀 키 중 하나라도 비어 있음. 지표 `jejari_payment_captcha_total{result=off|not_needed|required|passed|failed|released|unavailable}`.
+   - 화면은 `GET /api/v1/captcha/config`(켜짐, 사이트 키)로 위젯을 그리고, 스크립트는 캡챠가 필요할 때만 불러옵니다. CSP에 `challenges.cloudflare.com`(script-src, frame-src)이 필요합니다 (`deploy/Caddyfile`).
 
 ---
 
@@ -920,6 +928,7 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | T47 | 선점한 사람이 결제하기 전에 Redis가 죽었다 살아남 (장애가 결제 기한보다 김) | 장애 동안 만료되지 않고, 복구 뒤 마감이 장애 시간만큼(최대 결제 기한 한 번) 늘어남. 복사본·좌석 키도 같은 값 | §6.3 |
 | T48 | 케이스로 멈춘 회원이 결제 시작 → 본인 재확인을 같은 순간 두 번 | 결제는 `PAYMENT_CHECK_REQUIRED`, 좌석 HOLD 그대로. 재확인은 한 번만 통과(INCR), 두 번째는 `RISK_CHECK_LIMIT`. 통과 뒤 결제 성공, 다음 날 전까지 두 번째 차단은 좌석을 돌려줌 | §7.5 |
 | T49 | 걸린 회원이 좌석 선점: 오늘 처음 걸린 ACTIVE(점수 ≥ 기준 또는 케이스) / 오늘 재확인을 쓴 뒤 통과 시간이 지남 / RESTRICTED | 처음은 HOLD 생기고 결제에서 `PAYMENT_CHECK_REQUIRED` → 재확인 → 결제 성공. 나머지 둘은 `SEAT_RISK_BLOCKED`(403), `reservation` 행·Redis 키 없음 | §2.1-0a, §7.5 |
+| T50 | 결제 전 캡챠를 켜고(시험 키) 가입 7일 이내·점수 낮은 회원이 결제: 토큰 없음 / 틀린 토큰 3번 / 맞는 토큰 | 토큰 없음은 `PAYMENT_CAPTCHA_REQUIRED`, 좌석 HOLD 그대로. 틀린 토큰 1·2번째 `PAYMENT_CAPTCHA_FAILED`(HOLD 그대로), 3번째 `PAYMENT_CAPTCHA_RELEASED`(예약 CANCELED). 맞는 토큰은 APPROVED → CONFIRMED. Cloudflare가 응답 없으면 통과 | §7.5-8 |
 
 ---
 

@@ -22,6 +22,7 @@ import com.jejari.common.error.RetryAfterException;
 import com.jejari.common.hmac.Pseudonymizer;
 import com.jejari.member.MemberStatusGuard;
 import com.jejari.payment.PaymentStartTx.Started;
+import com.jejari.payment.captcha.PaymentCaptcha;
 import com.jejari.payment.pg.PgClient;
 import com.jejari.payment.pg.PgClient.ApproveResult;
 import com.jejari.payment.pg.PgClient.Outcome;
@@ -69,11 +70,13 @@ public class PaymentService {
 	private final SeatReleaseService seatRelease;
 	private final MemberStatusGuard statusGuard;
 	private final PgBulkhead bulkhead;
+	private final PaymentCaptcha captcha;
 
 	public PaymentService(PaymentStartTx startTx, PaymentSaga saga, PgClient pg, PaymentPolicy policy,
 			StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx, ObjectProvider<Pseudonymizer> hmac,
 			Clock clock, PaymentRiskGuard riskGuard, SeatReleaseService seatRelease, MemberStatusGuard statusGuard,
-			PgBulkhead bulkhead) {
+			PgBulkhead bulkhead, PaymentCaptcha captcha) {
+		this.captcha = captcha;
 		this.startTx = startTx;
 		this.saga = saga;
 		this.pg = pg;
@@ -94,6 +97,12 @@ public class PaymentService {
 	}
 
 	public PaymentResult start(long memberId, long reservationId, String idempotencyKey, String cardNumber) {
+		return start(memberId, reservationId, idempotencyKey, cardNumber, null);
+	}
+
+	/** @param captchaToken 결제 전 캡챠를 요구받은 뒤 화면이 붙여 보내는 Turnstile 토큰 (없으면 null) */
+	public PaymentResult start(long memberId, long reservationId, String idempotencyKey, String cardNumber,
+			String captchaToken) {
 		if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 64) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "Idempotency-Key 헤더가 필요합니다 (64자 이하).");
 		}
@@ -136,6 +145,28 @@ public class PaymentService {
 			log.info("결제 단계 차단 member={} reservation={} 점수 {} ≥ 기준 {} → 좌석 {}", memberId, reservationId,
 					risk.score(), risk.threshold(), released ? "해제" : "해제할 HOLD 없음");
 			throw new BusinessException(PaymentErrorCode.PAYMENT_RISK_BLOCKED);
+		}
+
+		// 1-1b. 결제 전 캡챠 (§7.5-8, 11-30, 기본 끔): 본인 재확인까지는 아니지만 점수 ≥ 30 또는 가입 7일 이내면 Turnstile 토큰을 받는다.
+		//       좌석은 그대로 두고, 같은 예약에서 연속 3번 틀리면 좌석을 돌려준다. Cloudflare가 응답 없으면 통과
+		switch (captcha.check(memberId, reservationId, risk, captchaToken)) {
+			case PROCEED -> {
+			}
+			case REQUIRED -> {
+				deleteIdem(idem, mine);
+				throw new BusinessException(PaymentErrorCode.PAYMENT_CAPTCHA_REQUIRED);
+			}
+			case FAILED -> {
+				deleteIdem(idem, mine);
+				throw new BusinessException(PaymentErrorCode.PAYMENT_CAPTCHA_FAILED);
+			}
+			case RELEASE -> {
+				deleteIdem(idem, mine);
+				boolean released = seatRelease.releaseForRiskBlock(memberId, reservationId);
+				log.info("결제 전 캡챠 연속 실패 member={} reservation={} → 좌석 {}", memberId, reservationId,
+						released ? "해제" : "해제할 HOLD 없음");
+				throw new BusinessException(PaymentErrorCode.PAYMENT_CAPTCHA_RELEASED);
+			}
 		}
 
 		// 1-2. PG 동시 승인 상한 (PgBulkhead, 기본 끔): 결제 행을 만들기 전에 자리를 잡는다. 못 잡으면 DB에 아무것도 남기지 않고

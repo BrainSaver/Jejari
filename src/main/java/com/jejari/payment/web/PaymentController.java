@@ -28,8 +28,11 @@ import com.jejari.payment.PaymentService.PaymentResult;
 @RestController
 public class PaymentController {
 
-	/** 1차: 결제 수단 등록 화면 없이 결제할 때 가상 카드번호를 받음 (AUTH-07 1차 범위). 저장은 해시·끝 4자리만 */
-	public record PayRequest(String cardNumber) {
+	/**
+	 * 1차: 결제 수단 등록 화면 없이 결제할 때 가상 카드번호를 받음 (AUTH-07 1차 범위). 저장은 해시·끝 4자리만.
+	 * captchaToken: 403 PAYMENT_CAPTCHA_REQUIRED를 받은 뒤 Turnstile 토큰을 붙여 다시 보낼 때만 (concurrency.md §7.5-8)
+	 */
+	public record PayRequest(String cardNumber, String captchaToken) {
 	}
 
 	private final PaymentService payments;
@@ -46,7 +49,7 @@ public class PaymentController {
 		meta.put("reservationId", reservationId);
 		try {
 			PaymentResult r = payments.start(me.memberId(), reservationId, idempotencyKey,
-					body == null ? null : body.cardNumber());
+					body == null ? null : body.cardNumber(), body == null ? null : body.captchaToken());
 			meta.put("paymentStatus", r.paymentStatus());
 			BehaviorLog.mark(BehaviorType.PAY, null, meta);
 			// 새로 시작했으면 201, 같은 멱등 키 재요청이면 200
