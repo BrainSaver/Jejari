@@ -93,7 +93,8 @@ export function UrgentBanner({ urgent, onClose }) {
     <div className="alert amber" role="alert" aria-live="assertive"
       style={{ margin: '12px 16px 0', alignItems: 'center', flexWrap: 'wrap' }}>
       <Icon name={urgent.type === 'PAY_REMINDER' ? 'clock' : 'ticket'} />
-      <span className="grow"><b>{u.title}</b> {u.body}</span>
+      {/* 폰에서는 글이 한 줄을 다 쓰고 버튼은 아래 줄로 (390px에서 글이 버튼에 밀려 세로로 길어지던 것) */}
+      <span className="grow" style={{ flex: '1 1 240px' }}><b>{u.title}</b> {u.body}</span>
       <Link className="btn sm" to={`/pay/${urgent.refId}`} onClick={onClose}>결제하러 가기</Link>
       {ask && (
         <button type="button" className="btn sm soft"
