@@ -297,9 +297,10 @@ public class SeatHoldService {
 	}
 
 	/**
-	 * §2.1-0a 선점 단계 차단: 결제에서 막힐 사람(RESTRICTED, 위험 점수 ≥ 케이스 기준)은 좌석을 잡기 전에 막는다.
-	 * 결제에서만 막으면 결제를 누르지 않는 봇이 결제 기한 동안 좌석을 묶어 둘 수 있다. Redis·DB에 아무것도 쓰기 전이라 되돌릴 것이 없다.
-	 * 점수를 모르면 통과 (결제 단계와 같은 규칙, §7.5-3)
+	 * §2.1-0a 선점 단계 차단: 결제에서도 본인 재확인으로 풀 수 없는 사람(RESTRICTED, 오늘 재확인을 이미 쓴 회원)은
+	 * 좌석을 잡기 전에 막는다. 결제에서만 막으면 결제를 누르지 않는 봇이 결제 기한 동안 좌석을 묶어 둘 수 있다.
+	 * 오늘 처음 걸린 ACTIVE 회원은 통과시켜 결제 화면에서 본인 재확인을 받게 한다 (§7.5-6, 판정은 {@link PaymentRiskGuard#checkHold}).
+	 * Redis·DB에 아무것도 쓰기 전이라 되돌릴 것이 없다. 점수를 모르면 통과 (결제 단계와 같은 규칙, §7.5-3)
 	 */
 	private void forbidRisky(long memberId) {
 		if (riskGuard == null) {
@@ -307,8 +308,13 @@ public class SeatHoldService {
 		}
 		PaymentRiskGuard.Verdict v = riskGuard.checkHold(memberId);
 		if (v.blocked()) {
-			log.info("선점 단계 차단 member={} 점수 {} ≥ 기준 {}", memberId, v.score(), v.threshold());
+			log.info("선점 단계 차단 member={} 점수 {} 기준 {} 자동 멈춤 {} (재확인 기회 없음)", memberId, v.score(), v.threshold(),
+					v.paused());
 			throw new BusinessException(SeatErrorCode.SEAT_RISK_BLOCKED);
+		}
+		if (v.selfCheck()) {
+			log.info("선점 허용, 결제에서 본인 재확인 member={} 점수 {} 기준 {} 자동 멈춤 {}", memberId, v.score(), v.threshold(),
+					v.paused());
 		}
 	}
 

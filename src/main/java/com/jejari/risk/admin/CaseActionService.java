@@ -7,10 +7,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,6 +24,7 @@ import com.jejari.common.pii.PiiCipher;
 import com.jejari.common.pii.PiiField;
 import com.jejari.risk.SubjectType;
 import com.jejari.risk.batch.RiskInputReader;
+import com.jejari.risk.check.RiskAutoPause;
 import com.jejari.risk.store.RiskScoreStore;
 
 /**
@@ -58,6 +61,14 @@ public class CaseActionService {
 	private final ObjectProvider<PiiCipher> cipher;
 	private final Clock clock;
 
+	/** 걸린 사람 처리 흐름: 판정하면 이 케이스로 자동 멈춘 계정을 푼다. 없으면(단위 시험) 건너뜀 */
+	private ObjectProvider<RiskAutoPause> autoPause;
+
+	@Autowired
+	void setAutoPause(ObjectProvider<RiskAutoPause> autoPause) {
+		this.autoPause = autoPause;
+	}
+
 	public CaseActionService(JdbcTemplate jdbc, TransactionTemplate tx, RiskScoreStore scores,
 			ObjectProvider<PiiCipher> cipher, Clock clock) {
 		this.jdbc = jdbc;
@@ -91,8 +102,10 @@ public class CaseActionService {
 		}
 
 		Instant now = clock.instant();
+		AtomicReference<Subject> closed = new AtomicReference<>();
 		ActionResult result = tx.execute(st -> {
 			Subject s = lockOpenCase(caseId);
+			closed.set(s);
 			long actionId = adminAction(adminId, s, action, memo, now);
 			String caseStatus = "NORMAL".equals(verdict) ? "DISMISSED" : "CONFIRMED";
 			jdbc.update("""
@@ -118,6 +131,11 @@ public class CaseActionService {
 			scores.refreshCache(s.type(), s.hash()); // 커밋 뒤 Redis risk:* 를 Oracle 값으로 (재동기화 10분을 기다리지 않음)
 			return new ActionResult(caseId, caseStatus, verdict, action, actionId, changed);
 		});
+		RiskAutoPause pause = autoPause == null ? null : autoPause.getIfAvailable();
+		if (pause != null) {
+			// 커밋 뒤: 이 케이스로 멈춘 계정을 푼다. 차단·제한은 member.status가 이어받고, 오탐 해제는 재확인 기회를 되돌림
+			pause.onCaseClosed(caseId, closed.get().type(), closed.get().hash(), "CLEAR".equals(action));
+		}
 		log.info("케이스 {} 판정 {} 조치 {} (관리자 {}, 계정 {}개 상태 변경)", caseId, verdict, action, adminId,
 				result.membersChanged());
 		return result;
