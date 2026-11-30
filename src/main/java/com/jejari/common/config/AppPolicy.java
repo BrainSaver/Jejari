@@ -57,6 +57,12 @@ public class AppPolicy implements PolicyBounds {
 	/** 단체 할인율(어른만)과 할인 대상 신청 시점(출발 며칠 이내). ERD v36 */
 	public static final String GROUP_DISCOUNT_RATE = "group.discount_rate";
 	public static final String GROUP_DISCOUNT_WITHIN_DAYS = "group.discount_within_days";
+	/**
+	 * 승객 유형 할인율 (어른 운임에서 뺄 비율). 할인 운임은 100원 미만을 버린다 (PassengerFares).
+	 * [가정] 코레일 KTX 기준 어린이 50%·경로 30%. ERD app_policy에 들어가기 전에는 이 기본값
+	 */
+	public static final String FARE_CHILD_DISCOUNT_RATE = "fare.child_discount_rate";
+	public static final String FARE_SENIOR_DISCOUNT_RATE = "fare.senior_discount_rate";
 	/** 회원당 같은 운행 활성 대기 수 (WL-01) */
 	public static final String WAITLIST_MAX_PER_RUN = "waitlist.max_per_run";
 	/** 회원당 전체 활성 대기 수 (WL-01) */
@@ -95,6 +101,8 @@ public class AppPolicy implements PolicyBounds {
 			Map.entry(GROUP_ROSTER_CHANGE_DAYS, "7"),
 			Map.entry(GROUP_DISCOUNT_RATE, "0.10"),
 			Map.entry(GROUP_DISCOUNT_WITHIN_DAYS, "30"),
+			Map.entry(FARE_CHILD_DISCOUNT_RATE, "0.5"),
+			Map.entry(FARE_SENIOR_DISCOUNT_RATE, "0.3"),
 			Map.entry(WAITLIST_MAX_PER_RUN, "1"),
 			Map.entry(WAITLIST_MAX_ACTIVE, "3"),
 			Map.entry(WAITLIST_PENALTY_MS_PER_POINT, "180000"),
@@ -155,7 +163,9 @@ public class AppPolicy implements PolicyBounds {
 		return Map.of(REPLAY_FULL_RECORD_RATIO, DecimalRange.of("0", "1"),
 				GROUP_QUOTA_RATE, DecimalRange.of("0", "0.5"), // 절반 넘게 묶으면 개인 예매가 사실상 막힘
 				GROUP_NO_PHONE_WARN_RATE, DecimalRange.of("0", "1"),
-				GROUP_DISCOUNT_RATE, DecimalRange.of("0", "0.5"));
+				GROUP_DISCOUNT_RATE, DecimalRange.of("0", "0.5"),
+				FARE_CHILD_DISCOUNT_RATE, DecimalRange.of("0", "0.7"), // 1이면 공짜표가 되고, 봇이 어린이로 사재기하기 쉬워진다
+				FARE_SENIOR_DISCOUNT_RATE, DecimalRange.of("0", "0.7"));
 	}
 
 	private static Entry<String, Range> range(String key, long min, long max) {

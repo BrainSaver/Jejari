@@ -5,7 +5,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { get, post } from '../api/client.js';
 import Icon from '../admin/Icon.jsx';
 import { ConfirmButton } from '../admin/ui.jsx';
-import { GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
+import { fareText, GRADE, hm, mmss, people, RES_STATUS, seatText, shortDate, toMs, useLeft, won } from './fmt.js';
 import { BUSY_RETRY_MAX, busyWaitSec } from './payBusy.js';
 import RouteLine from './RouteLine.jsx';
 import { useMember } from './useMember.js';
@@ -133,8 +133,6 @@ export default function Pay() {
     }
   };
 
-  const fare = d?.seats?.[0]?.amount;
-  const sameFare = d?.seats?.every((x) => x.amount === fare);
 
   return (
     <>
@@ -177,7 +175,7 @@ export default function Pay() {
                 <div className="perf" />
                 <div className="kv"><span>좌석</span><span>{seatText(d.seats)} · {GRADE[d.seats[0]?.grade]}</span></div>
                 <div className="kv"><span>인원</span><span>{people(d.seats)}</span></div>
-                <div className="kv"><span>운임</span><span>{sameFare ? `${won(fare)} × ${d.seats.length}` : d.seats.map((x) => won(x.amount)).join(' + ')}</span></div>
+                <div className="kv"><span>운임</span><span>{fareText(d.seats)}</span></div>
                 <div className="kv total"><span>결제 금액</span><span className="num" style={{ fontSize: 20 }}>{won(s.totalAmount)}</span></div>
               </article>
               <section className="card" style={{ order: 4 }}>

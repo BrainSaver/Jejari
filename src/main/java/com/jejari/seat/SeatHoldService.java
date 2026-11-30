@@ -31,6 +31,7 @@ import com.jejari.seat.HoldPlan.SeatLine;
 import com.jejari.seat.PurchaseLimits.Limits;
 import com.jejari.seat.SeatHoldTx.Preempted;
 import com.jejari.train.FareReader;
+import com.jejari.train.PassengerFares;
 import com.jejari.train.RunInfo;
 import com.jejari.train.TrainRunReader;
 
@@ -69,6 +70,7 @@ public class SeatHoldService {
 	private final TrainRunReader runs;
 	private final SeatMapService seatMap;
 	private final FareReader fares;
+	private final PassengerFares passengerFares;
 	private final PurchaseLimits limits;
 	private final PurchaseCounters counters;
 	private final SeatHoldTx holdTx;
@@ -79,12 +81,13 @@ public class SeatHoldService {
 	private final TransactionTemplate tx;
 	private final Clock clock;
 
-	public SeatHoldService(TrainRunReader runs, SeatMapService seatMap, FareReader fares, PurchaseLimits limits, PurchaseCounters counters, SeatHoldTx holdTx,
-			AppPolicy policy, SeatScripts scripts, StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx,
+	public SeatHoldService(TrainRunReader runs, SeatMapService seatMap, FareReader fares, PassengerFares passengerFares,
+			PurchaseLimits limits, PurchaseCounters counters, SeatHoldTx holdTx, AppPolicy policy, SeatScripts scripts, StringRedisTemplate redis, JdbcTemplate jdbc, TransactionTemplate tx,
 			Clock clock) {
 		this.runs = runs;
 		this.seatMap = seatMap;
 		this.fares = fares;
+		this.passengerFares = passengerFares;
 		this.limits = limits;
 		this.counters = counters;
 		this.holdTx = holdTx;
@@ -350,8 +353,8 @@ public class SeatHoldService {
 				throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 			}
 			String grade = grades.get(s.seatId());
-			long amount = fareByGrade.computeIfAbsent(grade, g -> fare(run, g, cmd.fromStationId(), cmd.toStationId()));
-			lines.add(new SeatLine(s.seatId(), type, amount)); // [가정] 승객 유형별 할인은 아직 없음 (어른 운임)
+			long adult = fareByGrade.computeIfAbsent(grade, g -> fare(run, g, cmd.fromStationId(), cmd.toStationId()));
+			lines.add(new SeatLine(s.seatId(), type, passengerFares.amount(adult, type))); // 어린이·경로 할인 (운행 상세와 같은 계산)
 		}
 		return lines;
 	}
