@@ -186,6 +186,65 @@ public class SeatReleaseService {
 				done.fromStationId(), done.toStationId());
 	}
 
+	/**
+	 * 단체 일부 취소(§18.6a, 길동현)가 부르는 좌석 반환. <b>이미 열린 트랜잭션 안에서</b> 이 예약의 좌석 중 고른 것만
+	 * seat_inventory 행(HOLD 또는 SOLD)을 지우고, 커밋되면 그 좌석 키만 REOFFER:R로 바꿔 일반 대기자에게 먼저 넘긴다.
+	 * 예약은 그대로 살아 있다(HOLD·CONFIRMED). 단체는 매수 카운터를 올리지 않았으므로 줄이지도 않는다 (§18.5).
+	 *
+	 * <p>호출하는 쪽이 reservation 행 락을 먼저 쥐고, 이 메서드 뒤에 reservation_seat 삭제·seat_count 감소·outbox
+	 * {@code RESERVATION_CANCELED}(partial)를 같은 트랜잭션에 남긴다.
+	 *
+	 * @return 돌려준 좌석. 고른 좌석 중 하나라도 이 예약의 HOLD·SOLD 행이 아니면 IllegalStateException (전체 롤백)
+	 */
+	public ReturnedSeats returnGroupSeatsInCurrentTx(long reservationId, List<Long> seatIds) {
+		requireTx("returnGroupSeatsInCurrentTx");
+		if (seatIds == null || seatIds.isEmpty()) {
+			throw new IllegalArgumentException("돌려줄 좌석이 없습니다");
+		}
+		record Row(long runId, String from, String to, String source, String status) {
+		}
+		Row row = jdbc.queryForObject("""
+				SELECT run_id, from_station_id, to_station_id, source, status FROM reservation WHERE reservation_id = ?""",
+				(rs, i) -> new Row(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)),
+				reservationId);
+		if (!"GROUP".equals(row.source()) || !("HOLD".equals(row.status()) || "CONFIRMED".equals(row.status()))) {
+			throw new IllegalStateException("일부 좌석 반환은 살아 있는 단체 예약만: " + reservationId + " " + row.status());
+		}
+		List<Long> sorted = seatIds.stream().distinct().sorted().toList();
+		String in = String.join(", ", java.util.Collections.nCopies(sorted.size(), "?"));
+		List<Object> args = new ArrayList<>();
+		args.add(reservationId);
+		args.addAll(sorted);
+		int deleted = jdbc.update("DELETE FROM seat_inventory WHERE reservation_id = ? AND status IN ('HOLD', 'SOLD')"
+				+ " AND seat_id IN (" + in + ")", args.toArray());
+		if (deleted != sorted.size()) {
+			throw new IllegalStateException("예약 " + reservationId + "의 좌석 " + sorted.size() + "개 중 " + deleted + "개만 반환됨");
+		}
+		long runId = row.runId();
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			@Override
+			public void afterCommit() {
+				reofferOnly(reservationId, runId, sorted, "GROUP_PARTIAL");
+			}
+		});
+		return new ReturnedSeats(reservationId, runId, sorted.size(), sorted, row.from(), row.to());
+	}
+
+	/** 좌석 키만 REOFFER:R로 (한도는 건드리지 않음). 실패해도 seat-release 소비자가 다시 한다 */
+	private void reofferOnly(long reservationId, long runId, List<Long> seatIds, String reasonTag) {
+		meters.counter("jejari.seat.released", "reason", reasonTag).increment();
+		try {
+			if (!seatIds.isEmpty()) {
+				List<String> seatKeys = seatIds.stream().map(id -> SeatKeys.hold(runId, id, HoldPlan.SEGMENT_NO)).toList();
+				redis.execute(scripts.reoffer, seatKeys, Long.toString(reservationId),
+						Long.toString(policy.getLong(AppPolicy.REOFFER_HOLD_SEC) * 1000));
+			}
+			seatMap.evict(runId);
+		} catch (RuntimeException e) {
+			log.warn("예약 {} 일부 좌석 반환 후 Redis 보상 실패 (seat-release가 다시 함)", reservationId, e);
+		}
+	}
+
 	/** §7.2 커밋 후 보상 (빠른 경로) */
 	private boolean afterCommit(Released done) {
 		if (done == null) {
@@ -208,24 +267,54 @@ public class SeatReleaseService {
 	 * <p>예약을 못 읽으면 아무 일도 하지 않는다 (지워졌거나 아직 안 보이는 것이라 다음 전달에 다시 한다).
 	 */
 	public void compensateAfterRelease(long reservationId) {
-		record Row(long runId, String ciHash, int seatCount, LocalDateTime createdAt, Long saleEventId, boolean group) {
+		compensateAfterRelease(reservationId, List.of());
+	}
+
+	/**
+	 * @param eventSeatIds 이벤트에 적힌 빈 좌석. 예약이 아직 살아 있는 단체 예약(일부 취소, §18.6a)일 때만 쓴다:
+	 *                     그 좌석 중 이 예약이 DB에서 더 이상 쥐고 있지 않은 것만 REOFFER로 바꾼다. 남은 탑승자의 좌석
+	 *                     (SOLD:R)은 건드리지 않는다. 예약이 끝났으면(CANCELED·EXPIRED) 예전처럼 reservation_seat 전부
+	 */
+	public void compensateAfterRelease(long reservationId, List<Long> eventSeatIds) {
+		record Row(long runId, String ciHash, int seatCount, LocalDateTime createdAt, Long saleEventId, boolean group,
+				String status) {
 		}
 		List<Row> rows = jdbc.query("""
-				SELECT r.run_id, r.ci_hash, r.seat_count, r.created_at, r.source,
+				SELECT r.run_id, r.ci_hash, r.seat_count, r.created_at, r.source, r.status,
 				       (SELECT tr.sale_event_id FROM train_run tr WHERE tr.run_id = r.run_id) AS sale_event_id
 				  FROM reservation r WHERE r.reservation_id = ?""", (rs, i) -> {
 			long se = rs.getLong("sale_event_id");
+			Long saleEventId = rs.wasNull() ? null : se;
 			return new Row(rs.getLong("run_id"), rs.getString("ci_hash"), rs.getInt("seat_count"),
-					rs.getObject("created_at", LocalDateTime.class), rs.wasNull() ? null : se,
-					"GROUP".equals(rs.getString("source")));
+					rs.getObject("created_at", LocalDateTime.class), saleEventId,
+					"GROUP".equals(rs.getString("source")), rs.getString("status"));
 		}, reservationId);
 		if (rows.isEmpty()) {
 			return;
 		}
 		Row row = rows.get(0);
+		if (row.group() && ("HOLD".equals(row.status()) || "PAYMENT_PENDING".equals(row.status())
+				|| "CONFIRMED".equals(row.status()))) {
+			// 단체 일부 취소: 예약은 살아 있다. 이벤트 좌석 중 이 예약이 더 이상 쥐지 않은 것만 (값은 DB로 다시 확인)
+			if (eventSeatIds == null || eventSeatIds.isEmpty()) {
+				return;
+			}
+			java.util.Set<Long> stillMine = new java.util.HashSet<>(jdbc.queryForList(
+					"SELECT seat_id FROM seat_inventory WHERE reservation_id = ?", Long.class, reservationId));
+			List<Long> freed = eventSeatIds.stream().distinct().filter(id -> !stillMine.contains(id)).sorted().toList();
+			reofferOnly(reservationId, row.runId(), freed, "GUARANTEE");
+			return;
+		}
 		List<Long> seatIds = jdbc.queryForList(
 				"SELECT seat_id FROM reservation_seat WHERE reservation_id = ? ORDER BY seat_id",
 				Long.class, reservationId);
+		if (row.group() && eventSeatIds != null && !eventSeatIds.isEmpty()) {
+			// 단체가 일부 취소 뒤 전체 취소된 경우: 앞서 일부 취소한 좌석은 reservation_seat에서 빠졌으므로 이벤트 좌석도 함께.
+			// 예약이 끝났으니 이 예약 값(R·SOLD:R)인 키는 모두 풀어도 된다 (reoffer.lua가 남의 키는 건드리지 않음)
+			java.util.TreeSet<Long> all = new java.util.TreeSet<>(seatIds);
+			all.addAll(eventSeatIds);
+			seatIds = List.copyOf(all);
+		}
 		// 감소는 "지금"이 아니라 그 예약을 만든 날짜다 (자정 넘김 버그 방지, §10.2 · T37)
 		compensate(reservationId, row.runId(), row.ciHash(), row.seatCount(),
 				SeatHoldTx.yyyymmdd(row.createdAt()), row.saleEventId(), seatIds, "GUARANTEE", row.group());

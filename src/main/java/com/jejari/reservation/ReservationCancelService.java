@@ -90,8 +90,23 @@ public class ReservationCancelService {
 	}
 
 	public Quote quote(long memberId, long reservationId) {
+		rejectGroup(memberId, reservationId);
+		return quoteWholeGroup(memberId, reservationId);
+	}
+
+	/** 단체 전체 취소 미리보기 (단체 화면 전용, 확정 예약). 계산은 개인과 같은 {@link #toQuote} (cancelInfo가 단체 위약금으로 나눔) */
+	public Quote quoteWholeGroup(long memberId, long reservationId) {
 		Detail d = queries.detail(memberId, reservationId); // 남의 예약·없는 예약은 여기서 404
 		return toQuote(d);
+	}
+
+	/** 단체 예약은 단체 화면에서 대표자가 취소한다: 일부 취소로 기준 인원 밑이면 전체 일괄 취소 경고를 먼저 보여 줘야 해서 (§18.6a) */
+	private void rejectGroup(long memberId, long reservationId) {
+		List<String> src = jdbc.queryForList("SELECT source FROM reservation WHERE reservation_id = ? AND member_id = ?",
+				String.class, reservationId, memberId);
+		if (!src.isEmpty() && "GROUP".equals(src.get(0))) {
+			throw new BusinessException(ReservationErrorCode.GROUP_CANCEL_VIA_GROUP);
+		}
 	}
 
 	private static Quote toQuote(Detail d) {
@@ -105,8 +120,7 @@ public class ReservationCancelService {
 			}
 			throw new BusinessException(ReservationErrorCode.CANCEL_NOT_ALLOWED);
 		}
-		long paid = d.payment() != null && "APPROVED".equals(d.payment().status()) ? d.payment().amount()
-				: d.summary().totalAmount();
+		long paid = c.fee() + c.refund(); // = 결제 금액 (단체가 일부 취소했으면 남은 금액, cancelInfo가 계산)
 		return new Quote(d.summary().reservationId(), paid, d.summary().from().time(), c.minutesBeforeDeparture(),
 				c.feeRate(), c.fee(), c.refund());
 	}
@@ -126,6 +140,19 @@ public class ReservationCancelService {
 	 * CONFIRMED는 확정 취소. 상태를 읽은 뒤 바뀌어도 각 경로가 조건부 UPDATE라 안전하다.
 	 */
 	public CancelResponse cancel(long memberId, long reservationId) {
+		rejectGroup(memberId, reservationId);
+		return cancelAny(memberId, reservationId);
+	}
+
+	/**
+	 * 단체 전체 취소 (§18.6a). 단체 화면({@code GroupCancelService})이 대표자 확인·경고를 마친 뒤 부른다.
+	 * 결제 전(HOLD)이면 결제 전 취소, 확정이면 단체 위약금으로 확정 취소. 열린 트랜잭션 밖에서 불러야 한다 (환불 §0.6).
+	 */
+	public CancelResponse cancelWholeGroup(long repMemberId, long reservationId) {
+		return cancelAny(repMemberId, reservationId);
+	}
+
+	private CancelResponse cancelAny(long memberId, long reservationId) {
 		List<String> st = jdbc.queryForList("SELECT status FROM reservation WHERE reservation_id = ? AND member_id = ?",
 				String.class, reservationId, memberId);
 		if (st.isEmpty()) {
@@ -201,7 +228,7 @@ public class ReservationCancelService {
 			}
 			Detail detail = queries.detail(memberId, reservationId);
 			boolean waived = admin != null && admin.waiveFee();
-			Quote q = waived ? adminQuote(detail) : toQuote(detail); // 단체 여부는 detail.cancel()이 이미 나눔 (§18.6)
+			Quote q = waived ? adminQuote(detail, queries.alreadyCanceledAmount(reservationId)) : toQuote(detail); // 단체 여부는 detail.cancel()이 이미 나눔 (§18.6)
 			Long policyId = waived ? null : detail.cancel().policyId();
 
 			int n = jdbc.update("""
@@ -212,6 +239,11 @@ public class ReservationCancelService {
 				throw new IllegalStateException("잠근 확정 예약을 취소하지 못함: " + reservationId);
 			}
 			ReturnedSeats returned = seats.returnSoldSeatsInCurrentTx(reservationId);
+			// 단체 예약이면 남은 탑승자도 모두 취소(환불)로 (관리자 취소 포함, §18.6a). 개인 예약이면 0행
+			jdbc.update("""
+					UPDATE group_passenger SET status = 'REFUNDED', updated_at = SYSTIMESTAMP
+					 WHERE status = 'ACTIVE' AND group_id IN (SELECT group_id FROM group_booking WHERE reservation_id = ?)""",
+					reservationId);
 
 			Instant now = clock.instant();
 			long actionId = admin == null ? 0 : adminAction(admin, memberId, reservationId, now);
@@ -258,6 +290,164 @@ public class ReservationCancelService {
 				done.actionId());
 	}
 
+	// ------------------------------------------------------------ §18.6a 단체 일부 취소 (길동현)
+
+	/**
+	 * 단체 일부 취소 결과. cancelId는 확정 예약일 때만 (결제 전이면 돈이 오가지 않아 cancellation을 만들지 않음)
+	 *
+	 * @param fromStatus 취소할 때 예약 상태 (HOLD / CONFIRMED). 예약은 그대로 이 상태
+	 */
+	public record GroupSeatsCancel(long reservationId, String fromStatus, int seatCount, int remainingSeatCount,
+			long fee, long refund, Long cancelId, long paymentId, String pgTxId) {
+	}
+
+	/** 단체 일부 취소 미리보기: 고른 좌석만 group_fee_policy로 (결제 전이면 0원) */
+	public Quote quoteGroupSeats(long memberId, long reservationId, List<Long> seatIds) {
+		Detail d = queries.detail(memberId, reservationId);
+		String status = d.summary().status();
+		long sum = seatAmounts(reservationId, seatIds).values().stream().mapToLong(Long::longValue).sum();
+		if ("HOLD".equals(status)) {
+			return new Quote(reservationId, sum, d.summary().from().time(), 0, BigDecimal.ZERO, 0, 0);
+		}
+		if (!"CONFIRMED".equals(status)) {
+			throw new BusinessException(ReservationErrorCode.RESERVATION_NOT_CONFIRMED);
+		}
+		return groupSeatsQuote(d, seatAmounts(reservationId, seatIds));
+	}
+
+	private Quote groupSeatsQuote(Detail d, Map<Long, Long> amounts) {
+		long sum = amounts.values().stream().mapToLong(Long::longValue).sum();
+		CancelFeeCalculator.Quote q = GroupFeeCalculator.quote(queries.groupBands(), d.summary().from().time(),
+				d.summary().to().time(), clock.instant(), List.copyOf(amounts.values()), sum);
+		if (!q.cancelable()) {
+			throw new BusinessException(ReservationErrorCode.CANCEL_NOT_ALLOWED);
+		}
+		return new Quote(d.summary().reservationId(), sum, d.summary().from().time(), q.minutesBeforeDeparture(),
+				q.feeRate(), q.fee(), q.refund());
+	}
+
+	/** 이 예약의 좌석 중 고른 것의 금액 (좌석 ID 순). 하나라도 이 예약 좌석이 아니면 400 */
+	private Map<Long, Long> seatAmounts(long reservationId, List<Long> seatIds) {
+		if (seatIds == null || seatIds.isEmpty()) {
+			throw new BusinessException(com.jejari.common.error.CommonErrorCode.INVALID_REQUEST);
+		}
+		List<Long> ids = seatIds.stream().distinct().sorted().toList();
+		String in = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
+		List<Object> args = new java.util.ArrayList<>();
+		args.add(reservationId);
+		args.addAll(ids);
+		Map<Long, Long> out = new java.util.TreeMap<>();
+		jdbc.query("SELECT seat_id, amount FROM reservation_seat WHERE reservation_id = ? AND seat_id IN (" + in + ")",
+				rs -> {
+					out.put(rs.getLong(1), rs.getLong(2));
+				}, args.toArray());
+		if (out.size() != ids.size()) {
+			throw new BusinessException(com.jejari.common.error.CommonErrorCode.INVALID_REQUEST, "이 예약의 좌석이 아닌 것이 있습니다.");
+		}
+		return out;
+	}
+
+	/**
+	 * 단체 일부 취소 (§18.6a). <b>이미 열린 트랜잭션 안에서</b>, group_booking을 먼저 잠근 쪽(GroupCancelService)이 부른다.
+	 * 예약은 살아 있고 고른 좌석만 뺀다.
+	 *
+	 * <pre>
+	 *  0. reservation 행 FOR UPDATE (대표자 예약, 단체, HOLD 또는 CONFIRMED)
+	 *  1. 고른 좌석 금액 → 확정이면 group_fee_policy 위약금 (잠근 뒤 다시 계산), 결제 전이면 0
+	 *  2. seat_inventory 그 좌석 행 삭제 (커밋 뒤 REOFFER → 일반 대기자 먼저, §9)
+	 *  3. reservation_seat 그 좌석 삭제, reservation.seat_count·total_amount 감소
+	 *  4. 확정이면 cancellation INSERT (USER, 그 좌석의 위약금·환불액)
+	 *  5. outbox RESERVATION_CANCELED (partial = true, 그 좌석만) — seat-release가 이 좌석만 대기자에게
+	 * 커밋 뒤: {@link #refundGroupSeats} (일부 환불, 결제는 APPROVED 유지)
+	 * </pre>
+	 */
+	public GroupSeatsCancel cancelGroupSeatsInCurrentTx(long repMemberId, long reservationId, List<Long> seatIds) {
+		if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+			throw new IllegalStateException("cancelGroupSeatsInCurrentTx는 트랜잭션 안에서");
+		}
+		List<Map<String, Object>> locked = jdbc.queryForList("""
+				SELECT status, confirmed_at, seat_count FROM reservation
+				 WHERE reservation_id = ? AND member_id = ? AND source = 'GROUP' FOR UPDATE""", reservationId, repMemberId);
+		if (locked.isEmpty()) {
+			throw new BusinessException(SeatErrorCode.RESERVATION_NOT_FOUND);
+		}
+		String status = (String) locked.get(0).get("STATUS");
+		if ("PAYMENT_PENDING".equals(status)) {
+			throw new BusinessException(SeatErrorCode.PAYMENT_IN_PROGRESS);
+		}
+		if (!"HOLD".equals(status) && !"CONFIRMED".equals(status)) {
+			throw new BusinessException(ReservationErrorCode.CANCEL_NOT_ALLOWED);
+		}
+		boolean confirmed = "CONFIRMED".equals(status);
+		Map<Long, Long> amounts = seatAmounts(reservationId, seatIds);
+		int seatCount = ((Number) locked.get(0).get("SEAT_COUNT")).intValue();
+		if (amounts.size() >= seatCount) {
+			throw new IllegalStateException("일부 취소로 모든 좌석을 뺄 수 없음 (전체 취소로): " + reservationId);
+		}
+		long sum = amounts.values().stream().mapToLong(Long::longValue).sum();
+		Detail detail = queries.detail(repMemberId, reservationId);
+		Quote q = confirmed ? groupSeatsQuote(detail, amounts)
+				: new Quote(reservationId, sum, detail.summary().from().time(), 0, BigDecimal.ZERO, 0, 0);
+
+		List<Long> ids = List.copyOf(amounts.keySet());
+		ReturnedSeats returned = seats.returnGroupSeatsInCurrentTx(reservationId, ids);
+		String in = String.join(", ", java.util.Collections.nCopies(ids.size(), "?"));
+		List<Object> args = new java.util.ArrayList<>();
+		args.add(reservationId);
+		args.addAll(ids);
+		jdbc.update("DELETE FROM reservation_seat WHERE reservation_id = ? AND seat_id IN (" + in + ")", args.toArray());
+		jdbc.update("""
+				UPDATE reservation SET seat_count = seat_count - ?, total_amount = total_amount - ?,
+				       updated_at = SYSTIMESTAMP, version = version + 1
+				 WHERE reservation_id = ?""", ids.size(), sum, reservationId);
+
+		Instant now = clock.instant();
+		Long cancelId = null;
+		long minutesAfterPurchase = 0;
+		if (confirmed) {
+			Timestamp confirmedAt = (Timestamp) locked.get(0).get("CONFIRMED_AT");
+			minutesAfterPurchase = confirmedAt == null ? 0
+					: Math.max(0, Duration.between(confirmedAt.toInstant(), now).toMinutes());
+			cancelId = jdbc.queryForObject("SELECT cancellation_seq.NEXTVAL FROM dual", Long.class);
+			jdbc.update("""
+					INSERT INTO cancellation (cancel_id, reservation_id, cancel_type, canceled_at, minutes_after_purchase,
+					  minutes_before_departure, refund_amount, cancel_fee, fee_policy_id, refund_status, resold_yn)
+					VALUES (?, ?, 'USER', ?, ?, ?, ?, ?, NULL, 'REQUESTED', 'N')""",
+					cancelId, reservationId, Timestamp.from(now), minutesAfterPurchase, q.minutesBeforeDeparture(),
+					q.refund(), q.fee());
+		}
+		Map<String, Object> payload = returned.eventPayload();
+		payload.put("reason", "USER");
+		payload.put("partial", true); // 예약은 살아 있음. seats만 빈 좌석 (seat-release·위험 신호가 구분)
+		payload.put("remainingSeatCount", seatCount - ids.size());
+		payload.put("cancelFee", q.fee());
+		payload.put("refundAmount", q.refund());
+		payload.put("minutesAfterPurchase", minutesAfterPurchase);
+		payload.put("minutesBeforeDeparture", q.minutesBeforeDeparture());
+		outbox.recordReservation(reservationId, EventType.RESERVATION_CANCELED, payload);
+
+		long paymentId = 0;
+		String pgTxId = null;
+		if (confirmed) {
+			List<Map<String, Object>> pay = jdbc.queryForList("""
+					SELECT payment_id, pg_tx_id FROM payment WHERE reservation_id = ? AND status = 'APPROVED'""",
+					reservationId);
+			paymentId = pay.isEmpty() ? 0 : ((Number) pay.get(0).get("PAYMENT_ID")).longValue();
+			pgTxId = pay.isEmpty() ? null : (String) pay.get(0).get("PG_TX_ID");
+		}
+		return new GroupSeatsCancel(reservationId, status, ids.size(), seatCount - ids.size(), q.fee(), q.refund(),
+				cancelId, paymentId, pgTxId);
+	}
+
+	/** 단체 일부 취소의 커밋 뒤 환불 (§8.2와 같은 {@link #refund}, 환불 키 cancel:&lt;cancel_id&gt;). 결제 전 취소면 null */
+	public String refundGroupSeats(GroupSeatsCancel c) {
+		if (c.cancelId() == null) {
+			return null;
+		}
+		return refund(c.reservationId(), new Done(c.cancelId(), c.paymentId(), c.pgTxId(), c.refund(), 0,
+				c.seatCount(), c.fee(), 0));
+	}
+
 	/**
 	 * CNL-03 환불 재시도: 사용자·관리자 취소 한 건의 환불을 다시 요청한다. 처음 환불과 같은 {@link #refund}를 쓰므로
 	 * 환불 키({@code cancel:<cancel_id>})가 같아 PG에서 한 번만 환불되고, DONE으로 바꾼 쪽만 REFUND_COMPLETED를 남긴다.
@@ -285,8 +475,10 @@ public class ReservationCancelService {
 	}
 
 	/** §8.1-4 ADMIN: 운영 사유 취소라 수수료 0, 결제 금액 전액. 출발 뒤여도 된다 (사용자 취소 규칙과 무관) */
-	private static Quote adminQuote(Detail d) {
-		long paid = d.payment() != null && "APPROVED".equals(d.payment().status()) ? d.payment().amount()
+	private static Quote adminQuote(Detail d, long alreadyCanceled) {
+		// 단체가 앞서 일부 취소했으면 그만큼은 이미 돌려줬거나 위약금으로 받았다 (§18.6a). 개인 예약은 0
+		long paid = d.payment() != null && "APPROVED".equals(d.payment().status())
+				? Math.max(0, d.payment().amount() - alreadyCanceled)
 				: d.summary().totalAmount();
 		Instant departure = d.summary().from().time();
 		Long before = d.cancel() == null ? null : d.cancel().minutesBeforeDeparture();
@@ -335,9 +527,15 @@ public class ReservationCancelService {
 				int changed = jdbc.update("""
 						UPDATE cancellation SET refund_status = 'DONE', refund_pg_tx_id = ?, updated_at = SYSTIMESTAMP
 						 WHERE cancel_id = ? AND refund_status <> 'DONE'""", result.refundTxId(), d.cancelId());
+				// 결제 전체가 돌려졌을 때만 REFUNDED: 단체 일부 취소(§18.6a)는 예약이 살아 있어 결제도 APPROVED로 남긴다.
+				// 일부 취소 환불이 아직 안 끝났으면 그 재시도(CNL-03)가 APPROVED 결제를 찾아야 하므로 마찬가지
 				jdbc.update("""
 						UPDATE payment SET status = 'REFUNDED', updated_at = SYSTIMESTAMP
-						 WHERE reservation_id = ? AND status = 'APPROVED'""", reservationId);
+						 WHERE reservation_id = ? AND status = 'APPROVED'
+						   AND EXISTS (SELECT 1 FROM reservation r WHERE r.reservation_id = payment.reservation_id
+						                  AND r.status = 'CANCELED')
+						   AND NOT EXISTS (SELECT 1 FROM cancellation c WHERE c.reservation_id = payment.reservation_id
+						                      AND c.refund_status <> 'DONE')""", reservationId);
 				// 환불 완료 이벤트 (CNL-03, 기능설계서 8장) → 알림(REFUNDED). DONE으로 바꾼 쪽만 남겨 한 번만 나간다.
 				// 돌려준 돈이 없으면(수수료 100%) 환불이 아니므로 남기지 않는다 (길동현 추가)
 				if (changed == 1 && d.refund() > 0) {

@@ -1050,7 +1050,28 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
   - 도착 시각이 지나면 취소 불가. 구간이 없거나 겹치면 취소 불가(fail-closed)
   - `cancellation.fee_policy_id`는 `cancel_fee_policy` FK라 단체는 NULL (어느 구간이었는지는 `minutes_before_departure`로 다시 알 수 있음)
 - 관리자 취소: 매크로로 판정한 취소는 위약금을 받고(`waiveFee = false`), 오탐이면 면제합니다(기본) — §8.1-4 `ADMIN`.
-- 일부 환불(탑승자 일부만 취소)은 지금 §8이 예약 전체 취소만 다루므로 **§8 확장 과제**로 따로 정합니다.
+- 일부 환불(탑승자 일부만 취소)은 §18.6a를 따릅니다.
+
+### 18.6a 단체 일부 취소와 일괄 취소 (2026-11-30, 길동현)
+
+단체 취소는 **대표자(신청자)만** 단체 화면에서 합니다 (`POST /api/v1/groups/{id}/cancel`). 예약 화면의 취소(`POST /reservations/{id}/cancel`, 미리보기 포함)는 단체 예약이면 `GROUP_CANCEL_VIA_GROUP`(409)로 거절합니다. 관리자 강제 취소(ADM-07)는 그대로 예약 전체 취소입니다.
+
+1. 판단: 취소 뒤 남는 인원(`group_passenger.status = 'ACTIVE'`)이 `group.min_size`(기본 11) 미만이거나 전원을 고르면 **단체 전체 일괄 취소**. 대표자만 빠지는 일부 취소는 거절(`GROUP_REP_CANNOT_LEAVE`)
+2. 일괄 취소는 요청에 `confirmCancelAll = true`가 없으면 `GROUP_CANCEL_ALL_CONFIRM_REQUIRED`(409)로 거절합니다. 화면은 미리보기(`cancel-preview`)로 경고를 먼저 띄웁니다. 확인되면 기존 전체 취소(결제 전 §7.4, 결제 뒤 §8 + 단체 위약금)를 그대로 쓰고, 남은 탑승자를 `REFUNDED`, `group_booking.cancel_reason`을 채웁니다
+3. 일부 취소 트랜잭션 (HOLD·CONFIRMED만, PAYMENT_PENDING은 409):
+   1. `group_booking` FOR UPDATE (§18.7 락 순서) → 남은 인원 세기·판단
+   2. `reservation` FOR UPDATE (대표자, `source = 'GROUP'`)
+   3. 고른 좌석 금액으로 위약금 계산 (결제 뒤만, §18.6 `group_fee_policy`. 결제 전이면 0)
+   4. `seat_inventory`의 그 좌석 행(HOLD·SOLD)만 삭제 (`SeatReleaseService.returnGroupSeatsInCurrentTx`). 카운터는 건드리지 않음 (§18.5)
+   5. `reservation_seat` 그 좌석 삭제, `reservation.seat_count`·`total_amount` 감소. 예약 상태는 그대로
+   6. 결제 뒤면 `cancellation` INSERT (USER, 그 좌석 몫의 위약금·환불액, `fee_policy_id` NULL)
+   7. `group_passenger` 그 사람만 `REFUNDED`
+   8. outbox `RESERVATION_CANCELED` (payload `partial = true`, `seats` = 뺀 좌석만, `remainingSeatCount`)
+   9. COMMIT → 그 좌석 키만 `REOFFER:R` (§8.2) → 결제 뒤면 PG 일부 환불 (환불 키 `cancel:<cancel_id>`)
+4. 결제 행은 예약이 CANCELED이고 그 예약의 모든 취소 환불이 DONE일 때만 `REFUNDED`로 바꿉니다. 일부 취소 뒤에는 `APPROVED`로 남아 남은 인원 취소·환불 재시도(CNL-03)가 같은 결제를 씁니다
+5. 뒤이은 전체 취소의 결제 금액은 `payment.amount − 앞선 취소들의 (환불액 + 위약금)`입니다 (`ReservationQueryService.alreadyCanceledAmount`, 관리자 면제 취소도 같음). 두 번 나눠 정산해도 결제 금액을 넘지 않습니다
+6. seat-release 보장 경로(§14.3): 예약이 아직 살아 있는 단체 예약이면 이벤트 `seats` 중 **이 예약이 DB에서 더 이상 쥐지 않은 좌석만** REOFFER로 바꿉니다 (남은 탑승자의 `SOLD:R`은 그대로). 예약이 끝났으면 예전처럼 `reservation_seat` 전부 + 이벤트 좌석
+7. **우선권 없음**: 풀린 좌석은 개인 취소와 같이 일반 취소표 대기자에게 먼저 갑니다 (§9, BLOCKED 복귀 없음). 취소된 단체 인원이 다시 표를 구하려면 일반 취소표 대기에 새로 신청하며, 순서는 신청 시각(`priority_at`) 기준이라 맨 뒤입니다
 
 ### 18.7 락 순서 (§0.4-7)
 
@@ -1072,6 +1093,11 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | G6 | 반납 스캐너와 단체 배정이 동시에 실행 | HOLD로 바뀐 좌석은 남고 BLOCKED만 삭제 | §18.4 |
 | G7 | 단체 예약 결제 기한 만료 | 대기자에게 제안, 대표자 개인 카운터 변화 없음 | §18.5 |
 | G8 | 결제 기한이 지난 단체 HOLD를 일반 사용자가 재선점 (§3) | 재선점 성공, 대표자 개인 카운터 변화 없음 | §3, §18.5 |
+| G9 | 결제 전·뒤 단체 일부 취소 | 고른 좌석만 REOFFER, 남은 좌석은 R·SOLD:R 그대로, seat_count 감소 | §18.6a |
+| G10 | 남는 인원이 11명 밑이 되는 취소, 확인 없음 / 있음 | 409 후 변화 없음 / 단체 전체 취소 | §18.6a-2 |
+| G11 | 결제 뒤 일부 취소 → 전체 취소 | 일부 환불 뒤 결제 APPROVED, 전체 취소는 남은 금액만, 정산 합 = 결제 금액, 끝나면 REFUNDED | §18.6a-4·5 |
+| G12 | 일부 취소 이벤트로 보장 경로 재실행 | 남은 탑승자 좌석 SOLD:R 그대로 | §18.6a-6 |
+| G13 | 대표자 아닌 회원·대표자만 빠지기·예약 화면 취소 | 404 / 400 / 409 | §18.6a |
 
 ### 18.9 정책 값 (§15와 같은 `app_policy`)
 

@@ -109,12 +109,12 @@ public class GroupRosterService {
 		// 2. 바뀐 뒤 명단의 번호가 서로 겹치지 않는지 (해시로 비교)
 		record P(int no, String phoneHash) {
 		}
-		List<P> current = jdbc.query("SELECT passenger_no, phone_hash FROM group_passenger WHERE group_id = ? ORDER BY passenger_no",
+		List<P> current = jdbc.query("SELECT passenger_no, phone_hash FROM group_passenger WHERE group_id = ? AND status = 'ACTIVE' ORDER BY passenger_no",
 				(rs, i) -> new P(rs.getInt(1), rs.getString(2)), groupId);
 		Set<Integer> nos = new HashSet<>();
 		current.forEach(p -> nos.add(p.no()));
 		if (!nos.containsAll(byNo.keySet())) {
-			throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "명단에 없는 순번이 있습니다.");
+			throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "명단에 없거나 취소한 순번이 있습니다.");
 		}
 		Set<String> seen = new HashSet<>();
 		int noPhone = 0;

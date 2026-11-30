@@ -31,6 +31,7 @@ const REFUND_STATUS = {
 const CANCEL_MSG = {
   CANCEL_NOT_ALLOWED: '지금은 취소할 수 없는 예약이에요 (출발 뒤 일정 시간이 지났어요).',
   PAYMENT_IN_PROGRESS: '결제 중이라 지금은 취소할 수 없어요.',
+  GROUP_CANCEL_VIA_GROUP: '단체 예약은 "단체 예매" 화면에서 대표자가 취소해요. 남는 인원이 11명보다 적어지면 단체 전체가 취소되니 그 화면에서 확인해 주세요.',
 };
 
 export default function Reservations() {
@@ -195,7 +196,7 @@ function CancelSheet({ id, onClose, onDone }) {
     <div className="scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label="예매 취소">
         <h2>표를 취소할까요?</h2>
-        {error && <div className="alert stop"><Icon name="info" /><span>{CANCEL_MSG[error.code] || error.message}</span></div>}
+        {error && <div className="alert stop"><Icon name="info" /><span>{CANCEL_MSG[error.code] || error.message}{error.code === 'GROUP_CANCEL_VIA_GROUP' && <> <Link className="link" to="/groups">단체 예매로 가기</Link></>}</span></div>}
         {done ? (
           <>
             <div className="alert go"><Icon name="info" /><span>취소했어요. {won(done.refundAmount)}을 돌려드려요.{done.refundStatus ? ` ${REFUND_STATUS[done.refundStatus] || done.refundStatus}.` : ''}</span></div>

@@ -72,6 +72,8 @@ class ReservationCancelInfraTest {
 	@Autowired
 	SeatPaymentService seatPay;
 	@Autowired
+	ReservationCancelService cancelService;
+	@Autowired
 	AccessTokenIssuer tokens;
 	@Autowired
 	JsonMapper json;
@@ -444,8 +446,14 @@ class ReservationCancelInfraTest {
 		long m = member();
 		long r = groupConfirmed(m, seatIds.get(20), seatIds.get(21));
 		List<Long> amounts = jdbc.queryForList("SELECT amount FROM reservation_seat WHERE reservation_id = ?", Long.class, r);
-		JsonNode q = json.readTree(mvc.perform(get("/api/v1/reservations/" + r + "/cancel-quote")
-				.header("Authorization", bearer(m))).andReturn().getResponse().getContentAsString());
+		// 단체 예약은 예약 화면에서 취소하지 않는다 (§18.6a): 대표자가 단체 화면에서, 일괄 취소 경고를 본 뒤
+		mvc.perform(get("/api/v1/reservations/" + r + "/cancel-quote").header("Authorization", bearer(m)))
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("GROUP_CANCEL_VIA_GROUP"));
+		mvc.perform(post("/api/v1/reservations/" + r + "/cancel").header("Authorization", bearer(m)))
+				.andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("GROUP_CANCEL_VIA_GROUP"));
+
+		// 단체 화면이 쓰는 전체 취소 경로 (GroupCancelService → quoteWholeGroup·cancelWholeGroup)
+		JsonNode q = json.valueToTree(cancelService.quoteWholeGroup(m, r));
 		long expected = groupFee(q, amounts.stream().mapToLong(Long::longValue).toArray());
 		assertThat(q.get("fee").asLong()).isEqualTo(expected);
 		if (q.get("minutesBeforeDeparture").asLong() >= 2880) {
@@ -453,10 +461,9 @@ class ReservationCancelInfraTest {
 			assertThat(q.get("feeRate").isNull()).isTrue(); // 비율이 아니라 고정 금액
 		}
 
-		mvc.perform(post("/api/v1/reservations/" + r + "/cancel").header("Authorization", bearer(m)))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.cancelFee").value(expected))
-				.andExpect(jsonPath("$.refundAmount").value(q.get("refund").asLong()));
+		ReservationCancelService.CancelResponse done = cancelService.cancelWholeGroup(m, r);
+		assertThat(done.cancelFee()).isEqualTo(expected);
+		assertThat(done.refundAmount()).isEqualTo(q.get("refund").asLong());
 		Map<String, Object> c = jdbc.queryForMap("SELECT * FROM cancellation WHERE reservation_id = ?", r);
 		assertThat(((Number) c.get("CANCEL_FEE")).longValue()).isEqualTo(expected);
 		assertThat(c.get("FEE_POLICY_ID")).isNull(); // cancel_fee_policy FK라 단체 구간 ID는 넣지 않음
@@ -469,8 +476,7 @@ class ReservationCancelInfraTest {
 		long waived = groupConfirmed(m, seatIds.get(22));
 		long charged = groupConfirmed(m, seatIds.get(24));
 		long paid = jdbc.queryForObject("SELECT amount FROM payment WHERE reservation_id = ?", Long.class, charged);
-		JsonNode q = json.readTree(mvc.perform(get("/api/v1/reservations/" + charged + "/cancel-quote")
-				.header("Authorization", bearer(m))).andReturn().getResponse().getContentAsString());
+		JsonNode q = json.valueToTree(cancelService.quoteWholeGroup(m, charged)); // 단체는 단체 화면 미리보기 경로 (§18.6a)
 
 		mvc.perform(post("/api/v1/admin/reservations/" + waived + "/cancel").header("Authorization", admin(AdminRole.SUPERVISOR))
 				.contentType("application/json").content("{\"memo\":\"오탐 확인, 위약금 면제\"}"))

@@ -212,6 +212,10 @@ public class ReservationQueryService {
 				return new CancelInfo(false, "ALREADY_CLOSED", 0, 0, null, null, null);
 		}
 		long paid = payment != null && "APPROVED".equals(payment.status()) ? payment.amount() : s.totalAmount();
+		if (group && payment != null && "APPROVED".equals(payment.status())) {
+			// 단체가 앞서 일부 취소했으면 그 몫(환불 + 위약금)은 이미 정산됐다 (§18.6a). 남은 좌석만큼만
+			paid = Math.max(0, paid - alreadyCanceledAmount(s.reservationId()));
+		}
 		List<Long> amounts = seats.stream().map(Seat::amount).toList();
 		Quote q = group
 				? GroupFeeCalculator.quote(groupBands(), s.from().time(), s.to().time(), clock.instant(), amounts, paid)
@@ -229,6 +233,17 @@ public class ReservationQueryService {
 		// 단체는 group_fee_policy ID라 cancellation.fee_policy_id(cancel_fee_policy FK)에 넣지 않는다
 		return new CancelInfo(true, null, q.fee(), q.refund(), q.feeRate(), q.minutesBeforeDeparture(),
 				group ? null : q.policyId());
+	}
+
+	/**
+	 * 이 예약에서 이미 정산한 금액 (앞선 일부 취소들의 환불액 + 위약금, §18.6a). 확정 예약의 취소 기록은 단체 일부 취소에서만
+	 * 생기므로 개인 예약은 0이다.
+	 */
+	public long alreadyCanceledAmount(long reservationId) {
+		Long v = jdbc.queryForObject("""
+				SELECT NVL(SUM(refund_amount + cancel_fee), 0) FROM cancellation
+				 WHERE reservation_id = ? AND cancel_type IN ('USER', 'ADMIN')""", Long.class, reservationId);
+		return v == null ? 0 : v;
 	}
 
 	/** 단체 위약금 구간 (group_fee_policy, 행사 구분 없음) */

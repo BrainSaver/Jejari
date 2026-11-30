@@ -18,6 +18,9 @@ import com.jejari.auth.AuthPrincipal;
 import com.jejari.group.GroupApplyService;
 import com.jejari.group.GroupApplyService.ApplyCommand;
 import com.jejari.group.GroupApplyService.ApplyResult;
+import com.jejari.group.GroupCancelService;
+import com.jejari.group.GroupCancelService.Preview;
+import com.jejari.group.GroupCancelService.Result;
 import com.jejari.group.GroupQueryService;
 import com.jejari.group.GroupQueryService.Detail;
 import com.jejari.group.GroupQueryService.Summary;
@@ -35,6 +38,9 @@ import com.jejari.member.MemberAuthEnabled;
  * POST /api/v1/groups/{id}/withdraw   승인 전 철회
  * PUT  /api/v1/groups/{id}/passengers {"changes":[{"passengerNo":3,"name":"김철수","phone":"010…","noPhone":false}]}
  *                                     명단 변경 (승인 뒤 7일 이내 1회, 대표자·인원·좌석은 그대로)
+ * POST /api/v1/groups/{id}/cancel-preview {"passengerNos":[5,6]}   취소 미리보기 (비우면 전체). cancelAll이면 경고
+ * POST /api/v1/groups/{id}/cancel     {"passengerNos":[5,6],"confirmCancelAll":false}
+ *                                     대표자 취소. 남는 인원이 11명 미만이면 단체 전체 일괄 취소 — confirmCancelAll 없이는 409
  * </pre>
  */
 @Tag(name = "단체 예매", description = "여행사 단체 신청 (대표자)")
@@ -46,14 +52,34 @@ public class GroupController {
 	public record RosterRequest(List<Change> changes) {
 	}
 
+	/** @param passengerNos 취소할 탑승자 순번 (비우면 단체 전체) */
+	public record CancelRequest(List<Integer> passengerNos, boolean confirmCancelAll) {
+	}
+
 	private final GroupApplyService apply;
 	private final GroupQueryService query;
 	private final GroupRosterService roster;
+	private final GroupCancelService cancel;
 
-	public GroupController(GroupApplyService apply, GroupQueryService query, GroupRosterService roster) {
+	public GroupController(GroupApplyService apply, GroupQueryService query, GroupRosterService roster,
+			GroupCancelService cancel) {
 		this.apply = apply;
 		this.query = query;
 		this.roster = roster;
+		this.cancel = cancel;
+	}
+
+	@PostMapping("/{groupId}/cancel-preview")
+	public Preview cancelPreview(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long groupId,
+			@RequestBody(required = false) CancelRequest body) {
+		return cancel.preview(me.memberId(), groupId, body == null ? null : body.passengerNos());
+	}
+
+	@PostMapping("/{groupId}/cancel")
+	public Result cancel(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long groupId,
+			@RequestBody(required = false) CancelRequest body) {
+		return cancel.cancel(me.memberId(), groupId, body == null ? null : body.passengerNos(),
+				body != null && body.confirmCancelAll());
 	}
 
 	@PutMapping("/{groupId}/passengers")

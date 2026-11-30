@@ -138,7 +138,7 @@ public class SeatReleaseConsumer {
 
 	void handle(FreedSeats freed) {
 		// 1. Redis 보상 (T 밖, 멱등). 좌석 키를 REOFFER:R로 바꿔 일반 사용자를 막고 한도를 되돌린다
-		release.compensateAfterRelease(freed.reservationId());
+		release.compensateAfterRelease(freed.reservationId(), freed.seatIds()); // 단체 일부 취소면 이벤트 좌석만 (§18.6a)
 
 		// 2~8. 도장·제안·알림을 한 트랜잭션으로
 		List<Offered> offered = tx.execute(st -> {
