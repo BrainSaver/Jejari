@@ -18,9 +18,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.listener.ContainerProperties.AckMode;
-import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.stereotype.Component;
-import org.springframework.util.backoff.FixedBackOff;
 
 import com.jejari.event.EventEnvelope;
 import com.jejari.event.EventTopics;
@@ -38,7 +36,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>표시(SADD)는 몇 번 해도 같아서 processed_event(inbox)를 쓰지 않는다. 재전달돼도 결과가 같다.</li>
  *   <li>값은 이벤트에서 믿지 않고 Oracle에서 다시 읽는다 (토픽에 누가 넣었는지 모름. 이벤트의 해시를 그대로 쓰면
  *       남의 해시를 넣어 재계산을 폭주시킬 수 있다).</li>
- *   <li>형식이 깨진 메시지·없는 예약은 건너뛴다 (컨슈머가 멈추지 않게). Oracle·Redis 장애는 5초마다 무한 재시도.</li>
+ *   <li>형식이 깨진 메시지는 격리 보관, 없는 예약은 건너뛴다 (컨슈머가 멈추지 않게). Oracle·Redis 연결 장애는 5초마다 무제한,
+ *       그 밖의 실패는 3번 다시 한 뒤 그 메시지만 격리 보관 ({@link com.jejari.event.dlq.ConsumerRetry}).</li>
  * </ul>
  */
 @Component
@@ -60,8 +59,11 @@ public class RiskSignalListener {
 	@KafkaListener(id = EventTopics.GROUP_RISK_SIGNAL, topics = EventTopics.RESERVATION,
 			containerFactory = CONTAINER_FACTORY)
 	public void consume(List<ConsumerRecord<String, String>> records) {
-		List<Long> reservationIds = new ArrayList<>();
-		for (ConsumerRecord<String, String> r : records) {
+		List<RiskSubject> subjects = new ArrayList<>();
+		// 형식이 깨진 메시지는 묶음이 끝날 때(또는 실패 위치 앞까지만) 보관한다. 실패 위치부터 다시 받을 때 같은 메시지를 또 보관하지 않게
+		List<Bad> malformed = new ArrayList<>();
+		for (int i = 0; i < records.size(); i++) {
+			ConsumerRecord<String, String> r = records.get(i);
 			if (com.jejari.event.dlq.DeadLetters.notForMe(r, EventTopics.GROUP_RISK_SIGNAL)) {
 				continue;   // 다른 그룹 몫으로 다시 넣은 메시지
 			}
@@ -69,20 +71,52 @@ public class RiskSignalListener {
 			try {
 				id = reservationIdStrict(r.value());
 			} catch (com.jejari.event.dlq.DeadLetters.Malformed m) {
-				if (deadLetters != null) {
-					deadLetters.park(EventTopics.GROUP_RISK_SIGNAL, r, com.jejari.event.dlq.DeadLetters.MALFORMED, m);
-				}
+				malformed.add(new Bad(i, r, m));
 				continue;
 			}
-			if (id != null) {
-				reservationIds.add(id);
+			if (id == null) {
+				continue;
+			}
+			try {
+				subjects.addAll(subjectsOf(id));
+			} catch (RuntimeException ex) {
+				// 이 메시지 앞까지는 표시하고 커밋, 이 메시지부터 다시 (ConsumerRetry: 연결 장애는 무제한, 그 밖은 3번 뒤 보관).
+				// 예전에는 묶음 전체를 5초마다 무한 재시도해서, 계속 실패하는 메시지 하나가 파티션을 멈췄다
+				int at = i;
+				RuntimeException cause = ex;
+				try {
+					dirty.markAll(subjects);
+				} catch (RuntimeException markFailed) {
+					at = 0;   // 앞의 표시도 못 했으니 처음부터
+					cause = markFailed;
+				}
+				parkMalformed(malformed, at);
+				log.warn("risk-signal: 예약 {} 처리 실패 → 이 메시지부터 다시", id);
+				throw new org.springframework.kafka.listener.BatchListenerFailedException("risk-signal 처리 실패", cause, at);
 			}
 		}
-		List<RiskSubject> subjects = new ArrayList<>();
-		for (Long id : reservationIds) {
-			subjects.addAll(subjectsOf(id));
+		try {
+			dirty.markAll(subjects);
+		} catch (RuntimeException ex) {
+			throw new org.springframework.kafka.listener.BatchListenerFailedException("risk-signal 표시 실패", ex, 0);
 		}
-		dirty.markAll(subjects);
+		parkMalformed(malformed, records.size());
+	}
+
+	/** 묶음 안 위치 {@code at}의 형식이 깨진 메시지 */
+	private record Bad(int at, ConsumerRecord<String, String> record, com.jejari.event.dlq.DeadLetters.Malformed why) {
+	}
+
+	/** 위치가 {@code before}보다 앞인 것만 보관 (그 뒤는 다시 받으므로 그때 보관) */
+	private void parkMalformed(List<Bad> malformed, int before) {
+		if (deadLetters == null) {
+			return;
+		}
+		for (Bad b : malformed) {
+			if (b.at() < before) {
+				deadLetters.park(EventTopics.GROUP_RISK_SIGNAL, b.record(), com.jejari.event.dlq.DeadLetters.MALFORMED, b.why());
+			}
+		}
 	}
 
 	private com.jejari.event.dlq.DeadLetters deadLetters;   // 없으면(단위 시험) 예전처럼 로그만
@@ -146,7 +180,8 @@ public class RiskSignalListener {
 
 	@Bean(CONTAINER_FACTORY)
 	static ConcurrentKafkaListenerContainerFactory<String, String> riskSignalContainerFactory(
-			@Value("${spring.kafka.bootstrap-servers}") String bootstrap) {
+			@Value("${spring.kafka.bootstrap-servers}") String bootstrap,
+			org.springframework.beans.factory.ObjectProvider<com.jejari.event.dlq.DeadLetters> deadLetters) {
 		Map<String, Object> props = new HashMap<>();
 		props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrap);
 		props.put(ConsumerConfig.GROUP_ID_CONFIG, EventTopics.GROUP_RISK_SIGNAL);
@@ -160,7 +195,8 @@ public class RiskSignalListener {
 		f.setConsumerFactory(new DefaultKafkaConsumerFactory<>(props));
 		f.setBatchListener(true);
 		f.getContainerProperties().setAckMode(AckMode.BATCH);
-		f.setCommonErrorHandler(new DefaultErrorHandler(new FixedBackOff(5000L, FixedBackOff.UNLIMITED_ATTEMPTS)));
+		// 연결 장애는 5초마다 무제한, 그 밖은 3번 뒤 그 메시지만 격리 보관 (ConsumerRetry). consume이 실패 위치를 알려 준다
+		f.setCommonErrorHandler(com.jejari.event.dlq.ConsumerRetry.errorHandler(EventTopics.GROUP_RISK_SIGNAL, deadLetters));
 		return f;
 	}
 }
