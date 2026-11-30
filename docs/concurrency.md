@@ -832,7 +832,7 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | `payment.pg_recheck_sec` | 60 | §6.2 PG 결과를 모를 때 다음 조회까지 |
 | `payment.pg_unknown_max_min` | 30 | §6.2 결과 모름 알림 |
 | `idem.ttl_sec` | 600 | §1 |
-| `queue.entry_ttl_sec` | 3600 | §14.1 대기 기록(`queue:member`)이 남는 최대 시간. 이탈 없이 사라진 회원 정리 |
+| `queue.entry_ttl_sec` | 3600 | §14.1 대기 기록(`queue:member`)이 남는 최대 시간. 이탈 없이 사라진 회원 정리. **`risk.penalty_ms_per_point ÷ 10`(100점 최대 지연, 초)보다 커야 함** (아래 범위 참고) |
 | `relay.lease_sec` | 15 | §11.2 |
 | `relay.lock_wait_sec` | 5 | §11.3 |
 | `outbox.max_retry` | 5 | §11.3 |
@@ -844,6 +844,12 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | `queue_log.retention_days` | 30 | §13.2 |
 | `login_attempt.retention_days` | 30 | §13.2 |
 | `evidence.retention_days` | 365 | §13.2 (케이스 종료 후) |
+
+**대기열 정책 범위** (관리자 화면 ADM-08이 저장 전에 거절, `PolicyProvider.bounds()`·`rules()`, 2026-11-27 확정):
+
+- `queue.admit_per_sec` **1~2000**. 2000은 서버 한계가 아니라 0·터무니없는 값을 막는 입력 실수 방지 상한. 운영 값은 200 (공용 서버 11-26 측정: 동시 600명·초당 554건)
+- **"입장 속도 × 입장 토큰 유효 시간" 묶음 조건은 두지 않음.** 좌석 수가 운행마다 달라 고정 상한을 정할 수 없고, 실제 부하는 곱이 아니라 입장 속도가 정한다 (토큰 시간을 다 쓰지 않고 좌석을 고르면 나감). 좌석은 조회·선점 속도 제한과 Lua 원자 선점(§14)으로 따로 막힌다
+- `queue.entry_ttl_sec` > `risk.penalty_ms_per_point ÷ 10` 묶음 조건은 유지. 최대 지연 = 100점 × 점당 ms ÷ 1000초라, 대기 기록이 그보다 먼저 사라지면 지연된 사람이 줄에서 빠진다
 
 ---
 
