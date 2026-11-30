@@ -37,6 +37,34 @@ src/
   lib/                 시각(서울)·입장 토큰 보관
 ```
 
+## 시험
+
+| 명령 | 무엇을 | 필요한 것 |
+|---|---|---|
+| `npm test` | 화면 계산 단위 시험 (`src/**/*.test.js`, node --test) | 없음 |
+| `npm run e2e` | 화면 E2E (`e2e/`, Playwright) — 실제 앱에 붙어 브라우저로 누른다 | 앱이 떠 있어야 함 |
+
+E2E가 하는 일:
+- `booking.spec.js` 예매 한 바퀴: 가입 → 검색 → 대기열 → 좌석 선점 → 결제 → 확정 → 예매 내역에서 취소. 결제 화면에서 선점 취소, 결제 거절(시험 카드 끝자리 0)도
+- `screens.member.spec.js` · `screens.admin.spec.js` 회원·관리자 화면 전부를 **데스크톱과 폭 390px**로 연다.
+  화면마다 제목이 보이는지, **JS 오류·console.error·서버 5xx·가로 넘침**이 없는지 본다 (`e2e/helpers.js`의 `watched`)
+
+로컬에서 돌리기:
+
+```bash
+docker compose up -d                       # 저장소 루트
+./gradlew buildFrontend bootJar && java -jar build/libs/jejari-0.0.1-SNAPSHOT.jar
+cd frontend
+E2E_ADMIN_ID=… E2E_ADMIN_PASSWORD=… npm run e2e     # .env의 JEJARI_ADMIN_BOOTSTRAP_* 값. 없으면 관리자 화면은 건너뜀
+E2E_BASE_URL=http://localhost:5173 npm run e2e      # 프론트만 고치는 중이면 npm run dev 화면에 붙여도 됨
+```
+
+- 한 번 돌 때 회원을 2명 가입시킨다. 가입은 IP당 시간당 5명(`auth.signup_rate_per_hour` 10 = 인증+가입)이라
+  한 시간에 두 번 넘게 돌리면 "요청이 너무 많습니다"로 막힌다. 로컬에서는 Redis의 `rate:signup:*` 키를 지우면 바로 다시 된다
+- 로그인한 화면은 시험마다 새로 로그인하지 않고 한 브라우저 문맥을 같이 쓴다. 리프레시 토큰이 쓸 때마다 바뀌고
+  옛 토큰을 다시 쓰면 세션이 끊기므로(재사용 탐지) storageState 파일을 시험마다 불러오면 두 번째부터 로그아웃된다
+- CI: `.github/workflows/e2e.yml` — 화면(frontend/)이 바뀐 push와 매일 밤. 실패하면 Actions의 `e2e-report`에 스크린샷·앱 로그
+
 ## 화면을 추가할 때
 
 1. `src/App.jsx`에 경로 추가
@@ -44,3 +72,4 @@ src/
 3. 시안 HTML의 마크업을 JSX로 옮기고 클래스 이름은 그대로 둡니다 (CSS를 다시 쓰지 않게)
 4. API는 `api/client.js`의 `get`·`post`… 로만 부릅니다 (토큰·재발급·기록이 거기 있음)
 5. 실패는 `ApiError`의 `code`(서버 오류 코드)로 분기하고, 화면에 `traceId`를 같이 보여 줍니다
+6. `e2e/screens.*.spec.js`의 화면 목록에 한 줄 추가 (제목으로 확인)
