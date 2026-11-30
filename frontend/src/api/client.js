@@ -52,6 +52,16 @@ export function tokenClaims() {
   }
 }
 
+/**
+ * 지금 액세스 토큰 (만료 30초 전이면 먼저 재발급). 이 파일의 요청 함수를 거치지 않는 화면에서만 쓴다
+ * (관리자 API 문서 화면의 Swagger UI가 관리자 API를 부를 때). 없으면 null
+ */
+export async function currentAccessToken() {
+  const exp = tokenClaims()?.exp;
+  if (!accessToken || (exp && exp * 1000 - Date.now() < 30_000)) await refresh();
+  return accessToken;
+}
+
 export function subscribeAuth(fn) {
   authListeners.add(fn);
   return () => authListeners.delete(fn);

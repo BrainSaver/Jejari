@@ -2,6 +2,7 @@ import { App as AntApp, ConfigProvider } from 'antd';
 import koKR from 'antd/locale/ko_KR';
 import { Navigate, Route, Routes } from 'react-router';
 import AdminLayout from './AdminLayout.jsx';
+import ApiDocs from './ApiDocs.jsx';
 import AdminLogin from './AdminLogin.jsx';
 import CaseDetail, { CaseList } from './Cases.jsx';
 import Contests from './Contests.jsx';
@@ -42,6 +43,7 @@ export default function AdminApp() {
             <Route path="models" element={<Models />} />
             <Route path="traffic" element={<Traffic />} />
             <Route path="contests" element={<Contests />} />
+            <Route path="api-docs" element={<ApiDocs />} />
             <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />
           </Route>
         </Routes>
