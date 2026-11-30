@@ -155,6 +155,8 @@ class CaseAdminInfraTest {
 			assertThat(p.get(0).get("memberId").asLong()).isEqualTo(older);
 			assertThat(p.get(0).get("state").asString()).isEqualTo("OPEN");
 			assertThat(p.get(0).get("paused").asBoolean()).isFalse();
+			assertThat(p.get(0).get("pausedSince").isNull()).isTrue();
+			assertThat(p.get(0).get("pausedSec").asLong()).isZero();
 
 			checks.pause(List.of(older, newer), caseId);
 			checks.pause(List.of(newer), caseId + 1_000_000);       // newer는 다른 케이스로도 멈춤
@@ -166,6 +168,12 @@ class CaseAdminInfraTest {
 			assertThat(p.get(1).get("state").asString()).isEqualTo("ADMIN");
 			assertThat(p.get(1).get("pausedCaseIds")).hasSize(2);
 			assertThat(p.get(1).get("selfCheckUsed").asInt()).isEqualTo(1);
+			// 멈춘 시각 = 멈춘 케이스 중 가장 먼저 열린 시각. 표에 없는 케이스(caseId+1_000_000)는 빼고 이 케이스의 opened_at
+			java.sql.Timestamp opened = jdbc.queryForObject("SELECT opened_at FROM suspicious_case WHERE case_id = ?",
+					java.sql.Timestamp.class, caseId);
+			assertThat(java.time.Instant.parse(p.get(0).get("pausedSince").asString())).isEqualTo(opened.toInstant());
+			assertThat(java.time.Instant.parse(p.get(1).get("pausedSince").asString())).isEqualTo(opened.toInstant());
+			assertThat(p.get(0).get("pausedSec").asLong()).isNotNegative();
 
 			assertThat(checks.consumeAndPass(older)).isTrue();         // older가 결제 화면에서 본인 확인 통과
 			p = getJson("/api/v1/admin/cases/" + caseId).get("payment");

@@ -363,6 +363,16 @@ const PAY = {
   UNKNOWN: ['', '못 읽음'],
 };
 
+/** 멈춘 지 얼마나 (서버가 센 초). 1시간이 넘으면 진짜 사람이 오래 묶였을 수 있어 먼저 보도록 표시 */
+const LONG_PAUSE_SEC = 3600;
+function since(sec) {
+  const m = Math.floor(sec / 60);
+  if (m < 1) return '1분 미만';
+  if (m < 60) return `${m}분`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h}시간 ${m % 60}분` : `${h}시간`;
+}
+
 function PaymentStates({ caseId, accounts, payment }) {
   if (!payment?.length) return null;
   const who = Object.fromEntries(accounts.map((a) => [a.memberId, a]));
@@ -376,7 +386,7 @@ function PaymentStates({ caseId, accounts, payment }) {
         const a = who[p.memberId];
         const others = p.pausedCaseIds.filter((c) => c !== id);
         const detail = [
-          p.paused && '자동 멈춤 중',
+          p.paused && (p.pausedSince ? `자동 멈춤 ${since(p.pausedSec)}째` : '자동 멈춤 중'),
           p.state === 'PASSED' && `${Math.ceil(p.passLeftSec / 60)}분 안에 결제 가능`,
           p.state === 'SELF_CHECK' && '결제 화면에서 본인 확인하면 잡은 좌석 그대로 결제',
           p.state === 'ADMIN' && (p.selfCheckUsed >= p.selfCheckPerDay ? '오늘 본인 확인을 이미 씀' : '이용 제한·정지 계정이라 본인 확인 불가'),
@@ -389,6 +399,11 @@ function PaymentStates({ caseId, accounts, payment }) {
               <span className={'st plain ' + tone}>{text}</span>
             </div>
             {detail && <div className="faint" style={{ marginTop: 2 }}>{detail}</div>}
+            {p.paused && p.pausedSec >= LONG_PAUSE_SEC && p.state !== 'PASSED' && (
+              <div style={{ marginTop: 2 }}>
+                <span className="st plain amber">1시간 넘게 멈춤</span> 진짜 사람일 수 있어요. 먼저 판정해 주세요
+              </div>
+            )}
             {others.length > 0 && (
               <div className="faint" style={{ marginTop: 2 }}>
                 다른 케이스{' '}
