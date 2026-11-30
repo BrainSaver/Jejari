@@ -32,6 +32,7 @@ import com.jejari.risk.SignalCollector;
 import com.jejari.risk.SubjectType;
 import com.jejari.risk.batch.RiskInputReader.StoredScore;
 import com.jejari.risk.cache.RiskJobRunner;
+import com.jejari.risk.check.RiskAutoPause;
 import com.jejari.risk.store.RiskScoreStore;
 
 /**
@@ -90,6 +91,14 @@ public class RiskScoreBatch {
 	@Autowired
 	void setReplayAdmin(ObjectProvider<ReplayAdminService> replayAdmin) {
 		this.replayAdmin = replayAdmin;
+	}
+
+	/** 걸린 사람 처리 흐름: 케이스가 열리면 연결 계정을 자동으로 멈춤 (결제 전 본인 재확인). 없으면 건너뜀 */
+	private ObjectProvider<RiskAutoPause> autoPause;
+
+	@Autowired
+	void setAutoPause(ObjectProvider<RiskAutoPause> autoPause) {
+		this.autoPause = autoPause;
 	}
 
 	public RiskScoreBatch(RiskDirtyQueue dirty, RiskInputReader reader, RiskPolicySource policies, RiskScoreStore store,
@@ -237,6 +246,10 @@ public class RiskScoreBatch {
 			ReplayAdminService replays = replayAdmin == null ? null : replayAdmin.getIfAvailable();
 			if (replays != null) {
 				replays.hold(caseId);
+			}
+			RiskAutoPause pause = autoPause == null ? null : autoPause.getIfAvailable();
+			if (pause != null) {
+				pause.onCaseOpened(caseId, s.type(), s.hash());
 			}
 		}
 		return caseId == null ? Outcome.WRITTEN : Outcome.OPENED;

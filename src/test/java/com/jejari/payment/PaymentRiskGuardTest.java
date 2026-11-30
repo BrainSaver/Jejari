@@ -33,6 +33,7 @@ import com.jejari.queue.port.MemberIdentityPort.MemberIdentity;
 import com.jejari.queue.port.RiskScoreFallbackPort;
 import com.jejari.risk.RiskPolicy;
 import com.jejari.risk.batch.RiskPolicySource;
+import com.jejari.risk.check.RiskCheckStore;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
@@ -212,6 +213,89 @@ class PaymentRiskGuardTest {
 			when(ops.multiGet(anyCollection())).thenReturn(Arrays.asList(null, null, null, null));
 			when(fallback.maxScore(ACTIVE)).thenThrow(new IllegalStateException("oracle down"));
 			assertThat(svc.knownScore(ACTIVE)).isEmpty();
+		}
+	}
+
+	@Nested
+	@DisplayName("자동 멈춤·본인 재확인 (11-30)")
+	class SelfCheck {
+		RiskCheckStore store = mock(RiskCheckStore.class);
+
+		PaymentRiskGuard withStore() {
+			PaymentRiskGuard g = guard(true);
+			g.setChecks(provider(store));
+			return g;
+		}
+
+		@Test
+		void 케이스로_멈춘_회원은_점수가_낮아도_막고_오늘_첫번째면_재확인() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(10));
+			when(store.paused(7)).thenReturn(true);
+			when(store.canSelfCheck(7)).thenReturn(true);
+			var v = withStore().check(7);
+			assertThat(v.blocked()).isTrue();
+			assertThat(v.paused()).isTrue();
+			assertThat(v.selfCheck()).isTrue();
+			assertThat(count("self_check")).isEqualTo(1);
+		}
+
+		@Test
+		void 점수가_기준_이상이어도_오늘_첫번째면_좌석을_두고_재확인() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(90));
+			when(store.canSelfCheck(7)).thenReturn(true);
+			var v = withStore().check(7);
+			assertThat(v.blocked()).isTrue();
+			assertThat(v.paused()).isFalse();
+			assertThat(v.selfCheck()).isTrue();
+		}
+
+		@Test
+		void 재확인을_통과하면_점수가_높아도_결제를_이어_간다() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(95));
+			when(store.passed(7)).thenReturn(true);
+			when(store.paused(7)).thenReturn(true);
+			var v = withStore().check(7);
+			assertThat(v.blocked()).isFalse();
+			assertThat(v.score()).isEqualTo(95);
+			assertThat(count("passed")).isEqualTo(1);
+		}
+
+		@Test
+		void 오늘_기회를_썼으면_관리자만_좌석은_원래대로_풀림() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(10));
+			when(store.paused(7)).thenReturn(true);
+			when(store.canSelfCheck(7)).thenReturn(false);
+			var v = withStore().check(7);
+			assertThat(v.blocked()).isTrue();
+			assertThat(v.selfCheck()).isFalse();
+			assertThat(count("blocked")).isEqualTo(1);
+		}
+
+		@Test
+		void 이용_제한_회원은_통과_표시가_있어도_막고_재확인도_없다() {
+			when(members.find(8)).thenReturn(Optional.of(RESTRICTED));
+			when(risk.knownScore(RESTRICTED)).thenReturn(OptionalDouble.of(100));
+			when(store.passed(8)).thenReturn(true);
+			when(store.canSelfCheck(8)).thenReturn(true);
+			var v = withStore().check(8);
+			assertThat(v.blocked()).isTrue();
+			assertThat(v.selfCheck()).isFalse();
+		}
+
+		@Test
+		void 멈춤_상태를_못_읽으면_점수만_본다() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(10));
+			when(store.passed(7)).thenThrow(new RedisConnectionFailureException("down"));
+			var v = withStore().check(7);
+			assertThat(v.blocked()).isFalse();
+		}
+
+		@Test
+		void 판단만_할_때는_지표를_남기지_않는다() {
+			when(risk.knownScore(ACTIVE)).thenReturn(OptionalDouble.of(90));
+			when(store.canSelfCheck(7)).thenReturn(true);
+			assertThat(withStore().evaluate(7).blocked()).isTrue();
+			assertThat(count("self_check") + count("blocked") + count("passed")).isZero();
 		}
 	}
 }

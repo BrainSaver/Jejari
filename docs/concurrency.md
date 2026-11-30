@@ -442,7 +442,15 @@ Redis가 죽어 있는 동안 결제 시작(§4)은 멱등 키(§1)에서 503이
    - §7.1을 `from = 'HOLD'`, `to = 'CANCELED'`, actor `SYSTEM`, payload `reason = RISK_BLOCKED`, 본인 예약 조건으로 실행해 좌석을 바로 돌려줍니다.
    - 403 `PAYMENT_RISK_BLOCKED`를 돌려줍니다.
    - actor가 `SYSTEM`이라 위험 점수의 사용자 취소 수에는 세지 않습니다.
-5. **끄기:** `jejari.payment.risk-block=false`. 지표는 `jejari_payment_risk_check_total{result=passed|blocked|unknown|off}`입니다.
+5. **끄기:** `jejari.payment.risk-block=false`. 지표는 `jejari_payment_risk_check_total{result=passed|blocked|self_check|unknown|off}`입니다.
+6. **자동 멈춤과 본인 재확인 (11-30, 걸린 사람 처리 흐름):** 위 4번(좌석을 바로 돌려줌)은 아래에서 재확인 기회가 없을 때만입니다.
+   - **멈춤:** 위험 점수 배치(RISK-04)가 케이스를 열고 커밋한 뒤, 연결 계정마다 `SADD risk:pause:{memberId} {caseId}`. TTL 없음. 실패해도 케이스는 그대로입니다 (로그만).
+   - **막는 조건:** `risk:pause:{m}`이 비어 있지 않거나 2번 점수 ≥ 기준. 단, ACTIVE 회원에게 `risk:pass:{m}`이 있으면 통과합니다.
+   - **재확인 기회:** 막을 때 ACTIVE이고 `risk:selfcheck:{m}:{yyyyMMdd}`(Asia/Seoul) < `jejari.risk.self-check.per-day`(기본 1)이면 멱등 키만 지우고 **좌석은 HOLD 그대로** 403 `PAYMENT_CHECK_REQUIRED`. 아니면(RESTRICTED·오늘 이미 씀) 4번대로 좌석을 돌려줍니다.
+   - **재확인:** `POST /api/v1/me/risk-check {name, phone}` → 모의 본인인증 CI가 `member.ci_hash`와 같으면 `INCR risk:selfcheck:{m}:{날짜}`(TTL 2일), 한도 안이면 `SET risk:pass:{m} 1 EX jejari.risk.self-check.pass-sec`(기본 900). INCR이라 동시에 두 번 눌러도 한 번만 통과합니다. 성공·실패 모두 `identity_verification`에 남깁니다. 막혀 있지 않으면 기회를 쓰지 않습니다.
+   - **점수는 그대로:** 통과는 지금 잡은 좌석 결제만 이어 가게 합니다. 점수·케이스는 남아 다음 대기열은 뒤로 밀리고, 통과 시간이 지나면 다시 막힙니다 (그때는 관리자만).
+   - **관리자 판정(ADM-06) 뒤:** 연결 계정마다 `SREM risk:pause:{m} {caseId}` (다른 케이스로도 묶였으면 계속 멈춤). 오탐 해제(CLEAR)면 `risk:pass`·오늘 횟수도 지웁니다. 제한·정지는 `member.status`가 이어받습니다.
+   - **끄기:** `jejari.risk.auto-pause=false` (멈춤만 끔. 점수 기준 차단의 재확인 기회는 그대로).
 
 ---
 
@@ -902,6 +910,7 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | T45 | 스캐너가 유예 안에 못 돎 (정지) | 유예가 지나 키가 사라지고 §3 재선점이 동작, DB는 정합 | §0.2, §3 |
 | T46 | 마감 뒤 유예 안에 결제 시작 (키는 아직 R) | DB의 `pay_deadline_at > SYSTIMESTAMP` 조건으로 거절 (유예는 결제 시간을 늘리지 않음). 기존 `PaymentInfraTest.기한이_지난_HOLD는_결제할_수_없고…`가 키를 지우지 않으므로 이 경우다 | §4 |
 | T47 | 선점한 사람이 결제하기 전에 Redis가 죽었다 살아남 (장애가 결제 기한보다 김) | 장애 동안 만료되지 않고, 복구 뒤 마감이 장애 시간만큼(최대 결제 기한 한 번) 늘어남. 복사본·좌석 키도 같은 값 | §6.3 |
+| T48 | 케이스로 멈춘 회원이 결제 시작 → 본인 재확인을 같은 순간 두 번 | 결제는 `PAYMENT_CHECK_REQUIRED`, 좌석 HOLD 그대로. 재확인은 한 번만 통과(INCR), 두 번째는 `RISK_CHECK_LIMIT`. 통과 뒤 결제 성공, 다음 날 전까지 두 번째 차단은 좌석을 돌려줌 | §7.5 |
 
 ---
 
