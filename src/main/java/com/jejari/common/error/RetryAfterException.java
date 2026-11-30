@@ -13,6 +13,12 @@ public class RetryAfterException extends BusinessException {
 		this.retryAfterSec = Math.max(1, retryAfterSec);
 	}
 
+	/** 기본 메시지 대신 상황에 맞는 메시지를 줄 때 (챗봇 안내 문구 등) */
+	public RetryAfterException(ErrorCode errorCode, String message, long retryAfterSec) {
+		super(errorCode, message);
+		this.retryAfterSec = Math.max(1, retryAfterSec);
+	}
+
 	public long retryAfterSec() {
 		return retryAfterSec;
 	}

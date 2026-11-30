@@ -38,7 +38,7 @@ class ChatControllerLimitTest {
 	}
 
 	private final MovableClock clock = new MovableClock();
-	private final ChatController c = new ChatController(mock(ChatService.class), mock(ClientIpResolver.class), clock);
+	private final ChatController c = new ChatController(mock(ChatService.class), mock(ChatGate.class), mock(ClientIpResolver.class), clock);
 
 	@Test
 	void 분당_한도를_넘으면_막고_1분_뒤엔_다시_된다() {

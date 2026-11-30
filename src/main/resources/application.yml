@@ -92,6 +92,11 @@ jejari:
   chat:
     groq-api-key: ${GROQ_API_KEY:}
     model: ${GROQ_CHAT_MODEL:openai/gpt-oss-120b}
+    # 챗봇 대기실(ChatGate): 질문은 전용 일꾼이 답하고 Tomcat 요청 스레드는 바로 풀려난다 (예매 스레드를 붙잡지 않게)
+    max-concurrent: ${CHAT_MAX_CONCURRENT:16}   # 동시에 답하는 질문 수
+    queue-capacity: ${CHAT_QUEUE_CAPACITY:32}   # 넘으면 바로 503 + Retry-After
+    queue-wait-ms: 5000                         # 줄에서 이보다 오래 기다리면 Groq를 부르지 않고 돌려보냄
+    deadline-ms: 25000                          # 질문 하나의 전체 마감 (Groq 여러 번 포함). Spring 비동기 기본 30초보다 짧게
   # 개인정보 암호화(AES-256-GCM) 키 목록과 현재 키 (common/pii). 비어 있으면 앱이 뜨지 않습니다
   pii:
     keys: ${JEJARI_ENC_KEYS:}
