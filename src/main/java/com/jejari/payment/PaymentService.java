@@ -25,6 +25,7 @@ import com.jejari.member.MemberStatusGuard;
 import com.jejari.payment.PaymentStartTx.Started;
 import com.jejari.payment.captcha.PaymentCaptcha;
 import com.jejari.payment.pg.PgClient;
+import com.jejari.risk.batch.RiskScoreNow;
 import com.jejari.risk.check.InstantStepGuard;
 import com.jejari.payment.pg.PgClient.ApproveResult;
 import com.jejari.payment.pg.PgClient.Outcome;
@@ -102,6 +103,13 @@ public class PaymentService {
 		return start(memberId, reservationId, idempotencyKey, cardNumber, null);
 	}
 
+	private RiskScoreNow scoreNow; // 없으면(단위 시험) 저장된 점수만 본다
+
+	@Autowired(required = false)
+	void setRiskScoreNow(RiskScoreNow scoreNow) {
+		this.scoreNow = scoreNow;
+	}
+
 	private InstantStepGuard instant; // 없으면(단위 시험) 단계 속도를 보지 않음
 
 	@Autowired(required = false)
@@ -139,6 +147,10 @@ public class PaymentService {
 		// 1-1. 결제 단계 차단 (§7.5, PaymentRiskGuard): 위험 점수가 케이스 기준 이상이거나 케이스가 열려 자동 멈춘 회원이면 PG 전에 막는다.
 		//      오늘 본인 재확인 기회가 남은 ACTIVE 회원은 좌석을 그대로 두고 재확인을 요구, 아니면(제한 회원·두 번째) 좌석을 바로 돌려준다.
 		//      처음 요청에서만 본다 (위 재요청 = 이미 결제 중이면 상태만 돌려줌). 점수를 모르면 통과
+		// 1-1 직전. 점수가 1분 배치라 새 계정·새 기기 매크로는 첫 배치 전에 다 사고 끝났다 → 새 신호가 있으면 이 회원 점수를 지금 계산 (§7.5-10)
+		if (scoreNow != null) {
+			scoreNow.refresh(memberId);
+		}
 		PaymentRiskGuard.Verdict risk = riskGuard.check(memberId);
 		if (risk.blocked() && risk.selfCheck()) {
 			// 걸린 사람 처리 흐름 (11-30): 오늘 첫 번째면 좌석을 풀지 않고 본인 재확인을 요구한다.
