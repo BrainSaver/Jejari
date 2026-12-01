@@ -47,6 +47,26 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"         # 익명 보기 끔 (인터넷에 지표를 그대로 내보내지 않게)
       GF_USERS_DEFAULT_ROLE: Viewer
 
+  # 발표 시연용 매크로 실행기 (loadtest/contest/web/macro-server.js). 프로필 demo라 평소 배포에는 뜨지 않는다.
+  #   켜기  docker compose -f compose.yaml -f deploy/compose.server.yaml --profile demo up -d macro
+  #   끄기  docker compose -f compose.yaml -f deploy/compose.server.yaml stop macro
+  # 꺼져 있으면 Caddy의 /api/macro가 502 → 사용자 화면의 [매크로] 버튼이 저절로 사라진다.
+  # 관리자(SUPERVISOR) 토큰이 있어야 봇을 시작한다. 봇은 브라우저 없는 사재기·botrotate만 (botb·botc는 서버 메모리를 많이 씀)
+  macro:
+    image: node:24-alpine
+    profiles: [demo]
+    restart: "no"
+    network_mode: host          # 호스트의 앱(127.0.0.1:8080)에 바로 붙고, Caddy가 127.0.0.1:8098로 넘긴다
+    working_dir: /app/loadtest/contest/web
+    command: ["node", "macro-server.js"]
+    environment:
+      BASE_URL: http://127.0.0.1:8080
+      HOST: 127.0.0.1
+      PORT: "8098"
+      MACRO_BOTS: hoard,botrotate
+    volumes:
+      - ./loadtest:/app/loadtest:ro
+
 volumes:
   caddy-data:
   caddy-config:

@@ -7,16 +7,39 @@ import { hm } from './fmt.js';
 /**
  * 시연용 [매크로] 버튼 — 발표에서 "봇이 이렇게 들어오고, 이렇게 잡힌다"를 화면 하나로 보여 주려고 (2026-12-01).
  *
- * 봇(botb·botc·botrotate)은 Node·Playwright 프로그램이라 브라우저에서 못 돈다. 이 PC의 봇 대회 진행 서버
- * (`node loadtest/contest/web/server.js`, 127.0.0.1:8098)가 봇을 띄우고, 이 버튼은 그 서버에 시작·로그·중지만 묻는다.
+ * 봇은 Node·Playwright 프로그램이라 브라우저에서 못 돈다. 봇을 띄우는 실행기(loadtest/contest/web/macro.js)가 따로 있고,
+ * 이 버튼은 실행기에 시작·로그·중지만 묻는다. 실행기는 두 곳에서 돈다.
  *
- * - 진행 서버가 응답할 때만 버튼이 보인다. 그래서 공용 서버를 쓰는 일반 이용자 화면에는 나타나지 않는다
- *   (이 PC·사설망 주소로 연 화면에서만 진행 서버를 찾아본다 — https 공용 화면에서는 브라우저가 어차피 막는다)
- * - 공격 대상은 진행 서버의 BASE_URL 하나다 (화면이 주소를 바꿀 수 없음)
- * - 열차 목록은 이 앱의 공개 검색 API로 고른다
+ * - **이 PC**: 봇 대회 진행 서버(`node loadtest/contest/web/server.js`, 127.0.0.1:8098). 이 PC·사설망 주소로 연 화면에서만
+ * - **공용 서버**: 발표 때만 켜는 컨테이너(compose 프로필 demo). 같은 주소의 `/api/macro`. 꺼져 있으면 버튼이 사라진다.
+ *   켜져 있어도 `?demo=1`로 한 번 연 브라우저에만 버튼이 보이고(일반 이용자에게 안 보이게), 실행은 관리자(SUPERVISOR) 로그인 뒤에만.
+ *   관리자 토큰은 이 창 안에서만 들고 있다 (사용자 화면의 회원 로그인과 섞지 않음)
+ * - 공격 대상은 실행기의 BASE_URL 하나다 (화면이 주소를 바꿀 수 없음). 열차 목록은 이 앱의 공개 검색 API로 고른다
  */
-const RUNNER = (import.meta.env.VITE_MACRO_URL || 'http://127.0.0.1:8098').replace(/\/+$/, '');
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+const LOCAL = LOCAL_PAGE.test(location.hostname);
+const RUNNER = LOCAL ? (import.meta.env.VITE_MACRO_URL || 'http://127.0.0.1:8098').replace(/\/+$/, '') : '';
+const DEMO_KEY = 'jejari-demo';
+
+/** 공용 주소에서는 ?demo=1로 한 번 연 브라우저만 (?demo=0이면 끔). 이 PC 주소는 늘 */
+function demoOn() {
+  if (LOCAL) return true;
+  try {
+    const q = new URLSearchParams(location.search).get('demo');
+    if (q === '1') localStorage.setItem(DEMO_KEY, '1');
+    if (q === '0') localStorage.removeItem(DEMO_KEY);
+    return localStorage.getItem(DEMO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+const claimsOf = (t) => {
+  try {
+    return JSON.parse(decodeURIComponent(escape(atob(t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))));
+  } catch {
+    return {};
+  }
+};
 const TAG_KEY = 'jejari-macro-tag';
 const MODES = [['all', '가입하고 바로 예매'], ['signup', '명의만 미리 만들기'], ['buy', '만들어 둔 명의로 예매만']];
 
@@ -28,9 +51,10 @@ const plusDays = (iso, n) => {
   return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
 };
 
-async function runner(path, body) {
+async function runner(path, body, token) {
   const r = await fetch(RUNNER + path, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `진행 서버 오류 ${r.status}`);
@@ -41,7 +65,7 @@ export default function MacroButton() {
   const [info, setInfo] = useState(null); // 진행 서버 응답이 있어야 보인다
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (!LOCAL_PAGE.test(location.hostname)) return undefined;
+    if (!demoOn()) return undefined;
     let alive = true;
     runner('/api/macro').then((s) => alive && setInfo(s)).catch(() => {});
     return () => {
@@ -74,18 +98,62 @@ function MacroDialog({ onClose }) {
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
+  const [token, setToken] = useState(null); // 공용 서버: 이 창에서 로그인한 관리자 토큰 (저장하지 않음)
+  const [login, setLogin] = useState({ id: '', pw: '' });
 
-  // 상태·로그 실시간 (진행 서버 SSE)
+  // 처음 상태 (로그인이 필요한지)
   useEffect(() => {
-    const es = new EventSource(RUNNER + '/api/macro/events');
-    es.onmessage = (e) => {
-      const ev = JSON.parse(e.data);
-      if (ev.type === 'state') setSt(ev.state);
-      if (ev.type === 'log') setLines((l) => [...l.slice(-399), ev.line]);
-    };
-    es.onerror = () => setError(new Error('진행 서버와 연결이 끊겼어요. node loadtest/contest/web/server.js 가 켜져 있는지 보세요.'));
-    return () => es.close();
+    runner('/api/macro').then(setSt).catch(setError);
   }, []);
+  const needLogin = !!st?.needLogin;
+  // 고른 봇이 이 실행기에 없으면(공용 서버는 사재기·botrotate만) 첫 봇으로
+  useEffect(() => {
+    const ok = (st?.bots || []).filter((b) => b.ok);
+    if (ok.length && !ok.some((b) => b.name === f.bot)) setF((x) => ({ ...x, bot: ok[0].name, seats: Math.min(x.seats, ok[0].maxSeats || 4) }));
+  }, [st?.bots]);
+
+  // 상태·로그 실시간 (실행기 SSE). 공용 서버는 관리자 로그인 뒤 로그 보기 표를 받아서
+  const ready = !!st && (!needLogin || !!token);
+  useEffect(() => {
+    if (!ready) return undefined;
+    let es = null;
+    let alive = true;
+    (async () => {
+      const q = needLogin ? `?ticket=${encodeURIComponent((await runner('/api/macro/ticket', {}, token)).ticket)}` : '';
+      if (!alive) return;
+      es = new EventSource(RUNNER + '/api/macro/events' + q);
+      es.onmessage = (e) => {
+        const ev = JSON.parse(e.data);
+        if (ev.type === 'state') setSt(ev.state);
+        if (ev.type === 'log') setLines((l) => [...l.slice(-399), ev.line]);
+      };
+      es.onerror = () => setError(new Error(LOCAL
+        ? '진행 서버와 연결이 끊겼어요. node loadtest/contest/web/server.js 가 켜져 있는지 보세요.'
+        : '매크로 실행기와 연결이 끊겼어요. 서버에서 꺼졌을 수 있어요.'));
+    })().catch(setError);
+    return () => {
+      alive = false;
+      es?.close();
+    };
+  }, [ready, needLogin, token]);
+
+  const doLogin = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      const r = await fetch('/api/v1/admin/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ loginId: login.id.trim(), password: login.pw }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || `관리자 로그인 실패 (${r.status})`);
+      if (claimsOf(j.accessToken).adm !== 'SUPERVISOR') throw new Error('매크로는 SUPERVISOR 관리자만 돌릴 수 있어요');
+      setToken(j.accessToken);
+      setLogin({ id: '', pw: '' });
+    } catch (err) {
+      setError(err);
+    }
+  };
   useEffect(() => {
     if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
   }, [lines]);
@@ -129,21 +197,21 @@ function MacroDialog({ onClose }) {
     setError(null);
     try {
       try { localStorage.setItem(TAG_KEY, f.tag); } catch { /* 저장 못 해도 진행 */ }
-      await runner('/api/macro/start', { ...f, runId: f.mode === 'signup' ? null : Number(f.runId) });
+      await runner('/api/macro/start', { ...f, runId: f.mode === 'signup' ? null : Number(f.runId) }, token);
     } catch (e) {
       setError(e);
     } finally {
       setBusy(false);
     }
   };
-  const stop = () => runner('/api/macro/stop', {}).catch(setError);
+  const stop = () => runner('/api/macro/stop', {}, token).catch(setError);
   // 사재기는 명절 행사 운행에서 막힌다 (일반 운행은 1회 9석·열차당 10석이라 잘 안 막힘)
   const [making, setMaking] = useState(false);
   const makeHolidayRun = async () => {
     setMaking(true);
     setError(null);
     try {
-      const r = await runner('/api/macro/holiday-run', {});
+      const r = await runner('/api/macro/holiday-run', {}, token);
       setF((x) => ({ ...x, date: r.runDate, runId: String(r.runId), mode: x.mode === 'signup' ? 'all' : x.mode }));
     } catch (e) {
       setError(e);
@@ -160,11 +228,25 @@ function MacroDialog({ onClose }) {
           <h2 id="mc-title">시연용 매크로</h2>
           <button type="button" className="x" aria-label="닫기" onClick={onClose}>×</button>
         </header>
-        <p className="mc-warn">발표 시연용이에요. 이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>
+        <p className="mc-warn">발표 시연용이에요. {LOCAL ? <>이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에</> : <>서버의 매크로 실행기가 <b>이 사이트</b>에</>} 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>
         {error && <div className="alert stop" role="alert">{error.message}</div>}
         {st?.contestRunning && <div className="alert amber">봇 대회가 진행 중이라 매크로를 시작할 수 없어요.</div>}
 
-        {!running && (
+        {needLogin && !token && (
+          <form className="mc-login" onSubmit={doLogin}>
+            <p>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요. 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
+            <div className="mc-grid">
+              <label>관리자 ID<input autoComplete="username" value={login.id} onChange={(e) => setLogin({ ...login, id: e.target.value })} required /></label>
+              <label>비밀번호<input type="password" autoComplete="current-password" value={login.pw} onChange={(e) => setLogin({ ...login, pw: e.target.value })} required /></label>
+            </div>
+            <footer>
+              <button type="button" className="pill" onClick={onClose}>닫기</button>
+              <button type="submit" className="pill on">관리자 로그인</button>
+            </footer>
+          </form>
+        )}
+
+        {ready && !running && (
           <>
             <fieldset className="mc-bots">
               <legend>봇 고르기</legend>
@@ -249,8 +331,8 @@ function MacroDialog({ onClose }) {
             </div>
             <div className="mc-checks">
               <label><input type="checkbox" checked={f.fast} onChange={(e) => set('fast', e.target.checked)} /> 시연용으로 빠르게 (계정 사이 기다림을 줄임)</label>
-              {f.bot !== 'botrotate' && <label><input type="checkbox" checked={f.show} onChange={(e) => set('show', e.target.checked)} /> 봇 브라우저 창 보이기</label>}
-              <label><input type="checkbox" checked={f.relax} onChange={(e) => set('relax', e.target.checked)} /> 가입 한도를 이 PC만 1시간 풀기 (명의를 여러 개 만들 때)</label>
+              {LOCAL && (f.bot === 'botb' || f.bot === 'botc') && <label><input type="checkbox" checked={f.show} onChange={(e) => set('show', e.target.checked)} /> 봇 브라우저 창 보이기</label>}
+              <label><input type="checkbox" checked={f.relax} onChange={(e) => set('relax', e.target.checked)} /> 가입 한도를 봇 주소만 1시간 풀기 (명의를 여러 개 만들 때)</label>
             </div>
             <footer>
               <button type="button" className="pill" onClick={onClose}>닫기</button>
@@ -261,7 +343,7 @@ function MacroDialog({ onClose }) {
           </>
         )}
 
-        {cur && (
+        {ready && cur && (
           <section className="mc-run-now" aria-live="polite">
             <div className="row">
               <b className="grow">{cur.bot === 'hoard' ? '사재기' : cur.bot} · {cur.title}</b>
