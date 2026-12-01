@@ -165,6 +165,10 @@ jejari:
     bootstrap:
       login-id: ${JEJARI_ADMIN_BOOTSTRAP_ID:}
       password: ${JEJARI_ADMIN_BOOTSTRAP_PASSWORD:}
+    # 시연용 비밀번호 덮어쓰기 (AdminPasswordReset, 임시). 둘 다 있으면 기동할 때 그 관리자 비밀번호를 바꿈(규칙 검사 없음). 바꾼 뒤 .env에서 지움
+    reset:
+      login-id: ${JEJARI_ADMIN_RESET_ID:}
+      password: ${JEJARI_ADMIN_RESET_PASSWORD:}
   jwt:
     issuer: jejari
     access-ttl: 15m
