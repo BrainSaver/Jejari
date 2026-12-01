@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>제자리 쉽게 읽기</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* 레이아웃: 기차표 모양 머리말 + 노선도처럼 한 줄로 이어지는 본문(글 760px, 그림 1000px) */
+:root{
+  --bg:#f1f4f3; --surface:#ffffff; --surface-2:#e8eeec; --ink:#17222a; --muted:#53606a; --line:#d2dad7;
+  --rail:#0f6e5c; --rail-soft:#dcede7; --signal:#a95d0c; --signal-soft:#f7e8d4; --stop:#b03838; --stop-soft:#f8e3e1;
+  --on-rail:#ffffff;
+  --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1519; --surface:#162027; --surface-2:#1d2930; --ink:#e4ebe9; --muted:#9caaa6; --line:#2b3940;
+    --rail:#52c4a6; --rail-soft:#14322a; --signal:#eba552; --signal-soft:#382813; --stop:#f08a84; --stop-soft:#3a1d1c;
+    --on-rail:#0b1714; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+    --bg:#0f1519; --surface:#162027; --surface-2:#1d2930; --ink:#e4ebe9; --muted:#9caaa6; --line:#2b3940;
+    --rail:#52c4a6; --rail-soft:#14322a; --signal:#eba552; --signal-soft:#382813; --stop:#f08a84; --stop-soft:#3a1d1c;
+    --on-rail:#0b1714; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.75;word-break:keep-all;overflow-wrap:anywhere;margin:0;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 80px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+h1,h2,h3{line-height:1.3;text-wrap:balance;letter-spacing:-.01em}
+h2{font-size:1.6rem;margin:0 0 .3em}
+h3{font-size:1.12rem;margin:0 0 .3em}
+p{margin:.5em 0}
+a{color:var(--rail)}
+:focus-visible{outline:2px solid var(--rail);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1000px;margin:0 auto}
+.prose{max-width:760px}
+.eyebrow{font-family:var(--f-mono);font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--rail);font-weight:600}
+.muted{color:var(--muted)}
+.num{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+
+/* 상단 목차 */
+nav.chips{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--line);margin-left:calc(-1 * max(16px,env(safe-area-inset-left,0px)));margin-right:calc(-1 * max(16px,env(safe-area-inset-right,0px)));padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
+nav.chips .in{max-width:1000px;margin:0 auto;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+nav.chips .in::-webkit-scrollbar{display:none}
+nav.chips a{flex:none;text-decoration:none;color:var(--muted);font-size:.86rem;padding:4px 11px;border-radius:99px;border:1px solid var(--line);background:var(--surface);white-space:nowrap}
+nav.chips a:hover{color:var(--ink);border-color:var(--rail)}
+nav.chips a.on{background:var(--rail);border-color:var(--rail);color:var(--on-rail)}
+
+/* 머리말: 기차표 */
+header.top{padding-block:40px 28px}
+.ticket{display:grid;grid-template-columns:1fr 230px;background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:24px}
+.ticket .main{padding:22px 26px;min-width:0}
+.ticket .stub{border-left:2px dashed var(--line);padding:22px 20px;background:var(--rail-soft);display:grid;gap:10px;align-content:start;position:relative}
+.ticket .stub::before,.ticket .stub::after{content:"";position:absolute;left:-11px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:1px solid var(--line)}
+.ticket .stub::before{top:-11px}.ticket .stub::after{bottom:-11px}
+.route-line{display:flex;align-items:center;gap:12px;font-size:1.5rem;font-weight:700}
+.route-line .bar{flex:1;height:3px;background:var(--rail);border-radius:3px;position:relative;min-width:30px}
+.route-line .bar::after{content:"";position:absolute;right:-2px;top:-4px;border-left:9px solid var(--rail);border-top:5.5px solid transparent;border-bottom:5.5px solid transparent}
+.tfields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:18px}
+.tf b{display:block;font-size:.72rem;color:var(--muted);font-weight:500;letter-spacing:.04em}
+.tf span{font-family:var(--f-mono);font-weight:600;font-size:1.02rem}
+.stub .tf span{font-size:.95rem}
+h1{font-size:2.3rem;margin:.15em 0 .25em}
+.lead{font-size:1.08rem;color:var(--muted);max-width:720px}
+
+/* 섹션 */
+section{padding-block:56px 8px;border-top:1px solid var(--line)}
+section:first-of-type{border-top:0}
+.sec-head{max-width:760px;margin-bottom:22px}
+.sec-head .eyebrow{display:block;margin-bottom:4px}
+
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;min-width:0}
+.card h3{font-size:1.02rem}
+.card p{color:var(--muted);font-size:.95rem;margin:.3em 0 0}
+.big{font-family:var(--f-mono);font-size:1.7rem;font-weight:600;color:var(--rail);line-height:1.2}
+
+.promise{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin-top:18px}
+.promise div{border-left:3px solid var(--rail);padding:4px 0 4px 14px}
+.promise b{display:block}
+.promise span{color:var(--muted);font-size:.92rem}
+
+/* 역 구조도 */
+.station{display:grid;gap:0;margin-top:8px}
+.floor{display:grid;grid-template-columns:150px 1fr;gap:16px;align-items:stretch}
+.floor .lbl{padding:14px 0;border-right:2px solid var(--line);padding-right:12px}
+.floor .lbl b{display:block;font-size:.95rem}
+.floor .lbl span{font-size:.8rem;color:var(--muted)}
+.rooms{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;min-width:0}
+.room{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 13px;font-size:.92rem;min-width:0;flex:1 1 150px}
+.room b{display:block;font-size:.95rem}
+.room span{color:var(--muted);font-size:.82rem;line-height:1.5;display:block}
+.room.k{border-color:var(--rail);background:var(--rail-soft)}
+.floor-arrow{grid-column:2;color:var(--muted);font-size:.8rem;padding-left:4px;display:flex;align-items:center;gap:6px}
+.floor-arrow::before{content:"↓";color:var(--rail);font-weight:700}
+.tech{font-family:var(--f-mono);font-size:.72rem;color:var(--rail);border:1px solid var(--rail);border-radius:5px;padding:0 5px;margin-left:4px;vertical-align:1px;white-space:nowrap}
+
+/* 노선도: 표 한 장이 팔리기까지 */
+.line{position:relative;max-width:820px;margin-top:10px}
+.stop{position:relative;display:grid;grid-template-columns:56px 1fr;gap:14px;padding-bottom:26px}
+.stop::before{content:"";position:absolute;left:27px;top:8px;bottom:-8px;width:6px;background:var(--rail);border-radius:3px}
+.stop:last-child::before{display:none}
+.stop .dot{position:relative;z-index:1;width:60px;height:60px;border-radius:50%;background:var(--surface);border:6px solid var(--rail);display:grid;place-items:center;font-family:var(--f-mono);font-weight:600;font-size:1rem;color:var(--rail);margin-left:-2px}
+.stop .body{min-width:0;padding-top:6px}
+.stop .body h3{font-size:1.2rem;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.stop .body h3 small{font-size:.8rem;color:var(--muted);font-weight:500}
+.stop ul{margin:.4em 0 0;padding-left:1.15em}
+.stop li{margin:.25em 0}
+.why{margin-top:10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:.93rem}
+.why b{color:var(--rail)}
+
+/* 꼬였을 때 */
+.case{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--stop);border-radius:12px;padding:16px 18px;min-width:0}
+.case .q{font-weight:700;font-size:1rem}
+.case .a{font-size:.93rem;color:var(--muted);margin-top:6px}
+.case .r{display:inline-block;margin-top:10px;font-size:.8rem;font-weight:600;color:var(--rail);background:var(--rail-soft);border-radius:6px;padding:2px 8px}
+
+/* 원칙 */
+.rule{display:grid;grid-template-columns:44px 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.rule:last-child{border-bottom:0}
+.rule .n{font-family:var(--f-mono);font-weight:600;color:var(--signal);font-size:1.1rem}
+.rule b{display:block}
+.rule span{color:var(--muted);font-size:.94rem}
+
+/* 팀 */
+.member{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:grid;gap:8px;align-content:start;min-width:0}
+.member .who{display:flex;align-items:center;gap:10px}
+.member .badge{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;background:var(--rail);color:var(--on-rail);font-family:var(--f-mono);font-weight:600;flex:none}
+.member .who b{display:block;font-size:1.02rem}
+.member .who span{font-size:.82rem;color:var(--muted)}
+.member .nick{font-weight:700;color:var(--signal);font-size:.95rem}
+.member ul{margin:0;padding-left:1.1em;font-size:.92rem;color:var(--muted)}
+.member li{margin:.15em 0}
+.relay{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:18px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.relay .n{border:1px solid var(--rail);background:var(--rail-soft);border-radius:8px;padding:4px 10px;font-size:.88rem}
+.relay .a{color:var(--muted);font-size:.85rem}
+
+/* 표 */
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.93rem}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+th{font-size:.8rem;color:var(--muted);font-weight:600;background:var(--surface-2)}
+td.v{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-weight:600;color:var(--rail);white-space:nowrap}
+
+.story{background:var(--signal-soft);border-left:4px solid var(--signal);border-radius:10px;padding:14px 18px;margin-top:14px;max-width:820px}
+.story b{display:block;margin-bottom:2px}
+
+/* 폴더 지도 */
+.map{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.map .card h3{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+
+/* 용어 */
+.gl-tools{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.gl-tools input{flex:1 1 220px;max-width:360px;height:38px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:0 12px;font:inherit;font-size:.93rem}
+dl.gl{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin:0}
+dl.gl div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 15px;min-width:0}
+dl.gl dt{font-weight:700}
+dl.gl dt small{font-weight:500;color:var(--muted);font-size:.78rem;margin-left:4px}
+dl.gl dd{margin:.25em 0 0;color:var(--muted);font-size:.92rem}
+
+footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+
+@media (max-width:720px){
+  h1{font-size:1.75rem}
+  h2{font-size:1.35rem}
+  .ticket{grid-template-columns:1fr}
+  .ticket .stub{border-left:0;border-top:2px dashed var(--line);grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ticket .stub::before,.ticket .stub::after{display:none}
+  .tfields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .floor{grid-template-columns:1fr;gap:0}
+  .floor .lbl{border-right:0;border-bottom:2px solid var(--line);padding:10px 0 6px}
+  .floor-arrow{grid-column:1;padding:4px 0}
+  .stop{grid-template-columns:44px 1fr;gap:12px}
+  .stop .dot{width:46px;height:46px;border-width:5px;font-size:.9rem}
+  .stop::before{left:20px;width:5px}
+  section{padding-block:40px 4px}
+}
+</style>
+
+<nav class="chips" aria-label="목차"><div class="in" id="chips">
+  <a href="#why">왜 만들었나</a>
+  <a href="#station">전체 구조</a>
+  <a href="#journey">표가 팔리기까지</a>
+  <a href="#trouble">꼬였을 때</a>
+  <a href="#fair">공정함</a>
+  <a href="#rules">네 가지 원칙</a>
+  <a href="#team">다섯 명의 역할</a>
+  <a href="#ops">운영과 숫자</a>
+  <a href="#repo">폴더 지도</a>
+  <a href="#words">용어 풀이</a>
+  <a href="#limits">한계</a>
+</div></nav>
+
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">명절 열차 공정 예매 시스템 · 코드 없이 읽는 설명서</span>
+  <h1>제자리 쉽게 읽기</h1>
+  <p class="lead">명절 예매가 열리는 아침 7시, 수만 명이 같은 열차표를 동시에 누릅니다. 제자리는 그 순간에도 <b>표가 두 번 팔리지 않고</b>, <b>봇보다 사람이 먼저 표를 사고</b>, <b>취소된 표가 기다리던 사람에게 돌아가도록</b> 만든 가상의 철도 예매 시스템입니다. 이 페이지는 코드와 함수 이름 없이, 말과 그림만으로 전체 구조를 설명합니다.</p>
+
+  <div class="ticket" aria-label="프로젝트 요약을 기차표 모양으로">
+    <div class="main">
+      <div class="muted" style="font-size:.82rem">명절 특별예매 · 승차권</div>
+      <div class="route-line"><span>예매 버튼</span><span class="bar" aria-hidden="true"></span><span>내 좌석</span></div>
+      <div class="tfields">
+        <div class="tf"><b>예매 오픈</b><span>07:00</span></div>
+        <div class="tf"><b>예매 가능</b><span>2개월 전</span></div>
+        <div class="tf"><b>1인 한도</b><span>하루 20매</span></div>
+        <div class="tf"><b>중복 판매</b><span>0건</span></div>
+      </div>
+    </div>
+    <div class="stub">
+      <div class="tf"><b>팀</b><span>5명</span></div>
+      <div class="tf"><b>기간</b><span>3주</span></div>
+      <div class="tf"><b>테이블</b><span>65개</span></div>
+      <div class="tf"><b>자동 테스트</b><span>900+</span></div>
+    </div>
+  </div>
+</header>
+
+<!-- 1 -->
+<section id="why">
+  <div class="sec-head">
+    <span class="eyebrow">출발점</span>
+    <h2>왜 만들었나</h2>
+    <p class="muted">기획서는 실제 명절 예매에서 반복되는 세 가지 문제에서 출발합니다.</p>
+  </div>
+  <div class="grid">
+    <div class="card"><div class="big">11 → 60대</div><h3>순간 접속 폭주</h3><p>실제 운영사는 추석 예매를 위해 웹 서버를 다섯 배 넘게 늘렸습니다. 몰려드는 사람을 질서 있게 받아내는 것이 첫 번째 과제입니다.</p></div>
+    <div class="card"><div class="big">42,695건</div><h3>매크로·봇</h3><p>설 예매 기간에 차단된 비정상 접근 수입니다. 사람보다 빠른 프로그램이 표를 먼저 가져가는 불공정이 두 번째 과제입니다.</p></div>
+    <div class="card"><div class="big">66만 4천 장</div><h3>버려진 취소표</h3><p>출발 직전 취소돼 다시 팔리지 못한 명절 표입니다. 취소된 표를 원하는 사람에게 다시 돌려주는 것이 세 번째 과제입니다.</p></div>
+  </div>
+  <p style="margin-top:22px;max-width:760px">그래서 팀은 기능을 늘어놓기보다 <b>네 가지 약속</b>을 세우고, 각각을 지키는 장치를 만든 뒤 실제로 지켜지는지 숫자로 확인했습니다.</p>
+  <div class="promise">
+    <div><b>표는 한 번만 팔린다</b><span>100명이 같은 좌석을 동시에 눌러도 주인은 한 명</span></div>
+    <div><b>돈은 한 번만 나간다</b><span>결제 버튼을 연타하거나 재시도해도 결제는 한 건</span></div>
+    <div><b>줄은 공정하다</b><span>먼저 온 사람이 먼저, 봇으로 의심되면 뒤로</span></div>
+    <div><b>취소표는 기다린 사람에게</b><span>풀린 좌석은 대기 신청자에게 먼저 제안</span></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="station">
+  <div class="sec-head">
+    <span class="eyebrow">한 장의 그림</span>
+    <h2>전체 구조를 기차역에 비유하면</h2>
+    <p class="muted">제자리 서버 하나를 큰 기차역 건물이라고 생각해 보세요. 손님은 위에서 들어와 아래층으로 내려갈수록 더 깊은 곳의 일꾼과 창고를 만납니다. 작은 초록 글씨는 실제로 쓴 기술 이름입니다.</p>
+  </div>
+
+  <div class="station" role="img" aria-label="역 건물 층별 구조도">
+    <div class="floor">
+      <div class="lbl"><b>1층 · 화면</b><span>사람이 보는 곳</span></div>
+      <div class="rooms">
+        <div class="room k"><b>손님 화면</b><span>검색, 줄 서기, 좌석 고르기, 결제, 예매 내역, 취소표 신청, 알림함, 안내 챗봇</span></div>
+        <div class="room"><b>역무실 화면 (관리자)</b><span>실시간 판매 현황, 열차·운행 관리, 의심 사용자 검토와 화면 녹화 재생, 운영 설정, 배포 버튼</span></div>
+      </div>
+    </div>
+    <div class="floor-arrow">모든 요청이 정문을 지나갑니다</div>
+    <div class="floor">
+      <div class="lbl"><b>정문</b><span>들어올 때마다 확인</span></div>
+      <div class="rooms">
+        <div class="room"><b>추적 번호 붙이기</b><span>요청마다 번호를 달아, 문제가 생기면 그 번호로 서버 기록을 바로 찾음</span></div>
+        <div class="room"><b>출입증 확인</b><span>로그인할 때 받은 15분짜리 출입증이 진짜인지 확인 <i class="tech">JWT</i></span></div>
+        <div class="room"><b>입장권 확인</b><span>좌석 화면은 줄을 서서 입장권을 받은 사람만</span></div>
+        <div class="room"><b>행동 기록</b><span>검색·좌석 선택·결제 같은 행동을 개인정보 없이 기록</span></div>
+      </div>
+    </div>
+    <div class="floor-arrow">확인을 통과하면 담당 창구로</div>
+    <div class="floor">
+      <div class="lbl"><b>창구</b><span>실제 업무 처리</span></div>
+      <div class="rooms">
+        <div class="room k"><b>대합실 줄</b><span>번호표, 순번, 예상 대기 시간</span></div>
+        <div class="room k"><b>좌석 창구</b><span>좌석 임시 확보, 1인 매수 한도</span></div>
+        <div class="room k"><b>결제 창구</b><span>가상 카드사에 승인 요청</span></div>
+        <div class="room"><b>취소·환불 창구</b><span>수수료 계산, 환불, 취소표 대기 신청</span></div>
+        <div class="room"><b>회원 창구</b><span>가입, 본인확인, 내 정보</span></div>
+      </div>
+    </div>
+    <div class="floor-arrow">손님이 떠난 뒤에도 계속 일하는 사람들</div>
+    <div class="floor">
+      <div class="lbl"><b>뒤편 일꾼</b><span>시계에 맞춰 일함</span></div>
+      <div class="rooms">
+        <div class="room"><b>우체부</b><span>장부에 적힌 “보낼 소식”을 꺼내 방송망에 실음</span></div>
+        <div class="room"><b>좌석 회수 담당</b><span>결제 마감이 지난 좌석을 거둬 다시 판매</span></div>
+        <div class="room"><b>입장 안내원</b><span>매초 줄 맨 앞에서 정해진 인원만 입장시킴</span></div>
+        <div class="room"><b>보안팀</b><span>1분마다 행동 기록을 보고 의심 점수를 다시 계산</span></div>
+        <div class="room"><b>카드사 재조회 담당</b><span>대답이 없던 결제를 나중에 다시 물어봄</span></div>
+        <div class="room"><b>알림 담당</b><span>확정·만료·취소표 제안 알림을 보냄</span></div>
+      </div>
+    </div>
+    <div class="floor-arrow">모두가 같은 네 개의 보관 장소를 씀</div>
+    <div class="floor">
+      <div class="lbl"><b>보관 장소</b><span>데이터가 사는 곳</span></div>
+      <div class="rooms">
+        <div class="room k"><b>빠른 메모판 <i class="tech">Redis</i></b><span>줄, 입장권, 좌석 찜 표시, 의심 점수. 아주 빠르지만 “1차 판정”만 함</span></div>
+        <div class="room k"><b>공식 장부 <i class="tech">Oracle</i></b><span>예약, 결제, 좌석 판매 기록. 여기 적힌 것이 최종 결론</span></div>
+        <div class="room"><b>사내 방송망 <i class="tech">Kafka</i></b><span>“예약이 확정됐다” 같은 소식을 필요한 부서에 전달</span></div>
+        <div class="room"><b>기록 보관소 <i class="tech">MongoDB</i></b><span>대량의 행동 기록과 화면 녹화. 보관 기간이 지나면 자동 삭제</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="story">
+    <b>가장 중요한 한 줄</b>
+    빠른 메모판이 먼저 걸러 내고, 공식 장부가 최종 판정합니다. 메모판이 “통과”라고 해도 장부가 “안 된다”고 하면 안 되는 것입니다. 그래서 메모판에 문제가 생겨도 표가 두 번 팔리지는 않습니다.
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="journey">
+  <div class="sec-head">
+    <span class="eyebrow">노선도</span>
+    <h2>표 한 장이 팔리기까지</h2>
+    <p class="muted">손님 한 명이 예매 버튼을 누르고 표를 받기까지 일곱 개 역을 지납니다. 역마다 다섯 팀원의 작업이 차례로 이어집니다.</p>
+  </div>
+
+  <div class="line">
+    <div class="stop"><div class="dot">01</div><div class="body">
+      <h3>가입과 로그인 <small>회원 창구 · 정문</small></h3>
+      <ul>
+        <li>이름과 휴대폰 번호로 본인확인(모의)을 합니다. 그 결과로 <b>“사람 지문”</b>이 만들어집니다. 원래 정보는 알아볼 수 없게 바꾼 값이라, 같은 사람이 계정을 여러 개 만들어도 하나로 묶을 수 있습니다.</li>
+        <li>비밀번호는 되돌릴 수 없는 방식으로 바꿔서 저장합니다. 서버 관리자도 원래 비밀번호를 볼 수 없습니다.</li>
+        <li>로그인하면 <b>15분짜리 출입증</b>과, 출입증을 다시 받을 때 쓰는 <b>재발급 열쇠</b>를 받습니다. 열쇠는 화면 프로그램이 꺼낼 수 없는 금고(브라우저 쿠키)에 들어 있습니다.</li>
+        <li>회원이 아니어도 본인확인만 하면 비회원으로 예매할 수 있습니다.</li>
+      </ul>
+      <div class="why"><b>왜 15분짜리 출입증인가?</b> 요청마다 장부를 뒤져 “이 사람 로그인했나?”를 확인하면 몰릴 때 장부가 막힙니다. 출입증은 서명만 보고 바로 판단할 수 있어 빠릅니다. 대신 로그아웃해도 최대 15분은 출입증이 살아 있다는 점을 받아들였습니다.</div>
+    </div></div>
+
+    <div class="stop"><div class="dot">02</div><div class="body">
+      <h3>열차 검색 <small>좌석 창구</small></h3>
+      <ul>
+        <li>역, 노선, 거리, 차량 종류, 실제 시간표와 운임은 공공데이터에서 가져왔습니다.</li>
+        <li>판매 시작 시각은 사람이 하나하나 입력하지 않고 <b>“운행일 2개월 전 아침 7시”라는 규칙</b>으로 자동 계산합니다. 명절 특별예매만 따로 정한 시각을 씁니다.</li>
+      </ul>
+    </div></div>
+
+    <div class="stop"><div class="dot">03</div><div class="body">
+      <h3>대합실에서 줄 서기 <small>대기열</small></h3>
+      <ul>
+        <li>예매 버튼을 누르면 번호표를 받고 줄에 섭니다. 화면에는 내 순번과 예상 대기 시간이 보입니다.</li>
+        <li>줄의 순서는 <b>도착 시각 + 의심 점수만큼의 벌칙 시간</b>입니다. 의심 점수 1점마다 1초 뒤로 갑니다. 봇으로 의심돼도 쫓아내지 않고, 줄이 붐빌 때 뒤로 밀릴 뿐입니다.</li>
+        <li>입장 안내원이 매초 줄 맨 앞에서 서버가 감당할 수 있는 인원만 들여보내고, 들어가는 사람에게 <b>입장권</b>을 줍니다.</li>
+        <li>같은 사람(같은 사람 지문)이 계정 여러 개로 줄을 서면 하나만 받아 줍니다. 버튼을 50번 연타해도 줄에는 한 번만 섭니다.</li>
+      </ul>
+      <div class="why"><b>왜 막지 않고 뒤로 보내나?</b> 요청을 일부러 붙잡아 두면 그동안 서버 일꾼도 같이 붙잡혀 봇이 서버 자원을 갉아먹습니다. 줄을 두 개로 나누면 합치는 규칙이 복잡해집니다. 순서 숫자에 벌칙을 더하는 방법은 한 번의 기록으로 끝나고, 입장은 맨 앞부터 꺼내기만 하면 됩니다.</div>
+    </div></div>
+
+    <div class="stop"><div class="dot">04</div><div class="body">
+      <h3>좌석 고르기 <small>좌석 창구</small></h3>
+      <ul>
+        <li>입장권이 있어야 좌석 배치도를 볼 수 있습니다. 입장권 없이 좌석을 요청하면 모두 막힙니다.</li>
+        <li>같은 좌석을 여러 명이 동시에 누르면, 빠른 메모판에서 <b>가장 먼저 도착한 한 명만</b> 통과합니다. 나머지는 장부에 손도 대지 않고 “이미 선택된 좌석”이라는 답을 받습니다.</li>
+        <li>통과한 한 명만 공식 장부에 <b>“임시 확보”</b>로 적힙니다. 이때 1인 매수 한도(운행당, 하루당, 명절 행사당)도 함께 셉니다.</li>
+        <li>이 순간 <b>결제 마감 시각</b>이 정해집니다. 마감 시각은 장부에 한 번만 적고, 다른 곳은 모두 그 값을 복사해 씁니다.</li>
+      </ul>
+      <div class="why"><b>왜 메모판을 먼저 거치나?</b> 팀은 세 가지 방법(장부를 잠그고 기다리기, 장부에 먼저 쓰고 충돌하면 포기하기, 메모판에서 먼저 거르기)을 실제로 비교했습니다. 세 방법 모두 중복 판매는 0건이었지만, 메모판 방식만 진 사람이 장부를 건드리지 않았습니다. 같은 좌석 100명 경쟁에서 장부 접근이 201번에서 2번으로 줄었습니다.</div>
+    </div></div>
+
+    <div class="stop"><div class="dot">05</div><div class="body">
+      <h3>결제 <small>결제 창구</small></h3>
+      <ul>
+        <li>결제 직전에 의심 점수를 한 번 더 봅니다. <b>80점 이상이면 결제 전에 멈추고</b> 좌석을 바로 돌려놓습니다.</li>
+        <li>버튼을 누를 때마다 화면이 <b>요청 고유번호</b>를 만들어 붙입니다. 같은 번호로 다시 오면 새로 결제하지 않고 처음 결과를 돌려줍니다. 그래서 연타해도 결제는 한 건입니다.</li>
+        <li>장부에 “결제 진행 중”을 적고 나서야 카드사에 승인을 요청합니다. 카드사의 답을 기다리는 동안 장부를 붙잡고 있지 않습니다.</li>
+        <li>카드사가 답하지 않으면 실패로 단정하지 않습니다. “결과 모름”으로 두고, 나중에 카드사에 다시 물어봅니다.</li>
+      </ul>
+    </div></div>
+
+    <div class="stop"><div class="dot">06</div><div class="body">
+      <h3>확정과 알림 <small>결제 창구 → 우체부 → 알림 담당</small></h3>
+      <ul>
+        <li>승인이 오면 장부에 좌석 “판매 완료”, 결제 “승인”, 예약 “확정”을 <b>한 번에</b> 적습니다. 셋 중 하나만 적히는 일은 없습니다.</li>
+        <li>같은 순간, 장부 한쪽에 <b>“보낼 소식” 메모</b>도 함께 적습니다. 우체부가 이 메모를 꺼내 사내 방송망에 싣습니다.</li>
+        <li>소식을 받은 부서들이 각자 일을 합니다. 알림 담당은 알림함에 “예매 확정”을 넣고, 보안팀은 이 사람의 점수를 다시 계산할 목록에 올립니다.</li>
+      </ul>
+      <div class="why"><b>왜 소식을 바로 보내지 않고 장부에 적어 두나?</b> 장부에 쓰고 나서 방송하기 직전에 서버가 꺼지면 소식이 사라집니다. 반대로 방송하고 나서 장부 쓰기가 실패하면 일어나지 않은 일이 알려집니다. 소식을 업무 기록과 같은 순간에 장부에 적어 두면 둘은 항상 함께 남거나 함께 사라집니다.</div>
+    </div></div>
+
+    <div class="stop"><div class="dot">07</div><div class="body">
+      <h3>취소와 취소표 <small>취소·환불 창구 → 좌석 회수</small></h3>
+      <ul>
+        <li>확정된 표를 취소하면 출발까지 남은 시간에 따라 수수료를 빼고 환불합니다.</li>
+        <li>풀린 좌석은 바로 일반 판매로 가지 않고, 메모판에 <b>“대기자 몫”</b> 표시를 붙여 일반 손님이 못 가져가게 막습니다. 그리고 취소표 대기자에게 먼저 제안합니다.</li>
+        <li>대기 순서는 <b>신청 시각 + 의심 점수 × 3분</b>입니다. 대기는 며칠씩 이어지므로 대합실 줄(1점 = 1초)보다 벌칙을 크게 잡았습니다. 이미 제한된 사용자는 신청 자체가 안 됩니다.</li>
+        <li>조건이 맞는 대기자가 없으면 그때 일반 판매로 돌립니다.</li>
+      </ul>
+    </div></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section id="trouble">
+  <div class="sec-head">
+    <span class="eyebrow">고장 대비</span>
+    <h2>예매가 꼬였을 때</h2>
+    <p class="muted">이 프로젝트에서 가장 공들인 부분은 “잘 될 때”보다 “잘 안 될 때”입니다. 실제로 시험한 상황과 시스템의 대응입니다.</p>
+  </div>
+  <div class="grid">
+    <div class="case"><div class="q">좌석만 잡고 결제를 안 했어요</div><div class="a">결제 마감에 10초 여유를 더한 시각이 지나면 좌석 회수 담당이 자동으로 거둡니다. 거둔 좌석은 취소표 대기자에게 먼저 갑니다.</div><span class="r">기한 지난 20건 → 20건 반환</span></div>
+    <div class="case"><div class="q">카드가 거절됐어요</div><div class="a">예약은 만료되고 좌석과 매수 한도가 바로 돌아옵니다. 같은 예약으로 재시도는 안 됩니다. 재시도를 허용하면 좌석을 계속 붙잡고 있게 되기 때문입니다. 손님은 다시 예매합니다.</div><span class="r">좌석 복구율 100%</span></div>
+    <div class="case"><div class="q">카드사가 대답이 없어요</div><div class="a">실패로 단정하지 않고 “결과 모름”으로 둡니다. 마감이 지나면 재조회 담당이 카드사에 묻습니다. 승인됐으면 확정, 기록이 없으면 그 주문을 카드사에서 막은 뒤 실패로 정리합니다.</div><span class="r">카드사 30초 멈춤 100건 → 조회로 정리</span></div>
+    <div class="case"><div class="q">실패로 정리했는데 뒤늦게 승인이 왔어요</div><div class="a">예약을 되살리지 않습니다. 그 좌석은 이미 다른 사람에게 갔을 수 있습니다. 대신 전액 환불합니다. “돌려줘야 할 돈” 기록을 승인 기록과 같은 순간에 남기기 때문에 서버가 꺼져도 잊지 않습니다.</div><span class="r">늦은 승인 → 자동 전액 환불</span></div>
+    <div class="case"><div class="q">환불 요청이 실패했어요</div><div class="a">환불 재시도 일꾼이 다시 시도합니다. 같은 환불은 고유 환불 번호가 있어서 두 번 요청해도 한 번만 돈이 나갑니다.</div><span class="r">두 번 보내도 환불 1번</span></div>
+    <div class="case"><div class="q">처리 도중 서버가 꺼졌어요</div><div class="a">장부에 남은 “보낼 소식” 메모를 우체부가 재시작 뒤 다시 보냅니다. 받는 부서는 처리한 소식마다 도장을 찍어 두어서 같은 소식이 두 번 와도 한 번만 처리합니다.</div><span class="r">같은 소식 재전송 → 처리 1회</span></div>
+    <div class="case"><div class="q">빠른 메모판이 멈췄어요</div><div class="a">예전에는 요청마다 60초씩 기다리다 오류가 났습니다. 지금은 즉시 “잠시 후 다시 시도” 안내를 돌려줍니다. 최종 판정은 장부가 하므로 이 상황에서도 표가 두 번 팔리지 않습니다.</div><span class="r">60초 대기 → 0.006초 안내</span></div>
+    <div class="case"><div class="q">어떤 소식이 계속 처리에 실패해요</div><div class="a">버리지 않고 격리 보관함으로 옮겨 둡니다. 원인을 고친 뒤 다시 넣을 수 있습니다. 서버를 재시작하는 동안 쌓인 행동 기록도 디스크에 잠시 적어 뒀다가 다시 보냅니다.</div><span class="r">재시작 때 기록 유실 70% → 0%</span></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="fair">
+  <div class="sec-head">
+    <span class="eyebrow">공정함</span>
+    <h2>봇을 가려내고 사람을 지키는 법</h2>
+    <p class="muted">제자리의 보안팀은 “CCTV”처럼 일합니다. 행동을 기록하고, 수상한 구간을 표시하고, 사람이 다시 보고 판정할 수 있게 합니다.</p>
+  </div>
+  <div class="grid">
+    <div class="card"><h3>1. 행동을 기록한다</h3><p>검색, 좌석 조회, 좌석 선택, 결제, 취소, 줄 서기를 기록합니다. 기기와 접속 주소는 알아볼 수 없는 값으로 바꿔서만 남깁니다. 대량 기록은 방송망을 거쳐 기록 보관소에 쌓이고, 보관 기간이 지나면 자동으로 지워집니다.</p></div>
+    <div class="card"><h3>2. 규칙으로 점수를 매긴다</h3><p>1분마다 새 행동이 있는 사람만 다시 계산합니다. 사람이 할 수 없을 만큼 빠른 연타, 같은 좌석 반복 시도, 여러 계정이 같은 박자로 움직임, 결제 후 반복 취소, 기계처럼 일정한 간격, 직선으로만 움직이는 마우스 같은 규칙에 걸리면 점수가 오릅니다. 시간이 지나면 점수는 서서히 내려갑니다.</p></div>
+    <div class="card"><h3>3. 점수를 네 곳에 쓴다</h3><p>대합실 줄에서 뒤로(1점 = 1초), 취소표 대기에서 뒤로(1점 = 3분), 80점 이상이면 결제 전에 차단, 그리고 관리자가 검토할 “의심 케이스” 열기.</p></div>
+    <div class="card"><h3>4. 근거를 남긴다</h3><p>점수만 남기지 않고 어떤 규칙이, 어떤 값으로, 언제 걸렸는지 남깁니다. 관리자는 타임라인에서 의심 구간을 보고, 그 시간의 화면 녹화를 재생해 판정합니다. 녹화에는 입력한 글자가 저장되지 않고, 누가 열어 봤는지도 기록됩니다.</p></div>
+    <div class="card"><h3>5. AI는 보조 의견만</h3><p>규칙 엔진과 별도로 AI 모델이 점수를 매기지만, 관리자 화면에 참고용으로만 보입니다. 순번이나 차단에는 쓰지 않습니다. 진짜 사람을 봇으로 잘못 볼 확률을 충분히 재지 못했기 때문입니다.</p></div>
+    <div class="card"><h3>6. 모르는 봇으로 시험한다</h3><p>규칙을 모르는 사람이 만든 봇으로 “봇 대회”를 열었습니다. 1차 대회에서 규칙 엔진은 12개 중 하나도 잡지 못했고, 이 결과로 새 규칙을 보강했습니다. 우리가 만든 봇만으로 시험하면 성적이 부풀려진다는 것을 보여 준 사례입니다.</p></div>
+  </div>
+  <div class="story">
+    <b>개인정보는 어떻게 다루나</b>
+    다시 볼 필요가 없는 정보(본인확인 결과, 기기, 카드 번호)는 원래 값을 알 수 없게 바꾼 값만 저장합니다. 다시 봐야 하는 정보(휴대폰 번호)만 열쇠로 잠가 암호화하고, 관리자가 볼 때도 가린 채로 보여 주며 풀어 볼 때는 기록을 남깁니다. 행동 기록, 출입증, 기록 보관소 어디에도 원래 개인정보는 들어가지 않습니다.
+  </div>
+</section>
+
+<!-- 6 -->
+<section id="rules">
+  <div class="sec-head">
+    <span class="eyebrow">설계 원칙</span>
+    <h2>모든 흐름에 반복되는 네 가지 원칙</h2>
+    <p class="muted">팀은 순서와 규칙을 별도의 “동시성 절차서”에 적어 두고 모두 그대로 따랐습니다. 위의 모든 장면은 아래 네 원칙의 조합입니다.</p>
+  </div>
+  <div class="card prose" style="padding:6px 20px">
+    <div class="rule"><div class="n">01</div><div><b>상태는 “지금 상태가 맞을 때만” 바꾼다</b><span>“임시 확보 상태일 때만 결제 진행 중으로 바꿔라”처럼 조건을 걸고, 실제로 한 건이 바뀌었을 때만 다음 단계로 갑니다. 두 사람이 동시에 같은 예약을 바꾸려 해도 한 명만 성공합니다.</span></div></div>
+    <div class="rule"><div class="n">02</div><div><b>잠그는 순서를 모두 같게 한다</b><span>항상 예약 기록을 먼저 잡고 나서 결제·좌석 기록을 만집니다. 모두가 같은 순서로 잡으면 서로가 서로를 기다리며 멈추는 교착 상태가 생기지 않습니다.</span></div></div>
+    <div class="rule"><div class="n">03</div><div><b>보낼 소식은 업무 기록과 함께 적는다</b><span>“예약 확정”을 적는 바로 그 순간 “확정 소식” 메모도 적습니다. 둘 중 하나만 남는 일이 없습니다.</span></div></div>
+    <div class="rule"><div class="n">04</div><div><b>바깥과 통화할 때는 장부를 놓는다</b><span>카드사 호출이나 방송은 장부 작업이 끝난 뒤에 합니다. 바깥이 느려져도 장부가 함께 묶여 멈추지 않습니다.</span></div></div>
+  </div>
+  <div class="story">
+    <b>마감 시각은 한 곳에만</b>
+    결제 마감 시각은 예약 기록에 하나만 적고, 좌석 기록·메모판의 찜 표시·결제 진행 기록·취소표 제안 기록은 모두 이 값을 복사해서 씁니다. 바꿀 때도 다 함께 바꿉니다. 서버와 데이터베이스의 시간대도 모두 한국 시간으로 고정했습니다. 한 곳이라도 세계 표준시면 마감이 9시간 어긋나기 때문입니다.
+  </div>
+</section>
+
+<!-- 7 -->
+<section id="team">
+  <div class="sec-head">
+    <span class="eyebrow">사람</span>
+    <h2>다섯 명이 나눈 일</h2>
+    <p class="muted">다섯 명 모두 “어려운 기술 과제 하나와 숫자로 증명할 목표 하나”를 맡는 것이 원칙이었습니다.</p>
+  </div>
+  <div class="grid">
+    <div class="member">
+      <div class="who"><div class="badge">A</div><div><b>김성원</b><span>팀원</span></div></div>
+      <div class="nick">입구 담당</div>
+      <ul>
+        <li>대합실 줄, 번호표, 예상 대기 시간</li>
+        <li>의심 점수를 줄 순서에 반영</li>
+        <li>입장권 발급과 확인</li>
+        <li>개인정보를 알아볼 수 없게 바꾸는 팀 공용 도구</li>
+        <li>예매 안내 챗봇, 비회원 예매</li>
+      </ul>
+    </div>
+    <div class="member">
+      <div class="who"><div class="badge">B</div><div><b>강동균</b><span>팀원 · 설계도 관리</span></div></div>
+      <div class="nick">좌석 담당</div>
+      <ul>
+        <li>같은 좌석 동시 클릭 처리, 세 가지 방식 비교</li>
+        <li>1인 매수 한도, 마감 지난 좌석 자동 회수</li>
+        <li>열차·역·시간표 기초 데이터</li>
+        <li>데이터베이스 설계도(ERD) 관리</li>
+        <li>관리자 현황 화면, 봇 대회와 AI 모델, 로그인 몰림 대비</li>
+      </ul>
+    </div>
+    <div class="member">
+      <div class="who"><div class="badge">C</div><div><b>길동현</b><span>팀장</span></div></div>
+      <div class="nick">돈과 소식 담당</div>
+      <ul>
+        <li>결제와 가상 카드사</li>
+        <li>“보낼 소식” 메모와 우체부, 중복 처리 도장</li>
+        <li>단계별 진행 관리와 실패 시 되돌리기</li>
+        <li>늦은 승인 자동 환불, 알림</li>
+        <li>문서 사이트, 실제 KTX 시간표 적재</li>
+      </ul>
+    </div>
+    <div class="member">
+      <div class="who"><div class="badge">D</div><div><b>강다인</b><span>팀원</span></div></div>
+      <div class="nick">보안팀·CCTV와 취소 담당</div>
+      <ul>
+        <li>행동 기록, 의심 점수, 의심 케이스</li>
+        <li>타임라인과 화면 녹화 재생</li>
+        <li>취소·환불, 취소표 대기</li>
+        <li>가입, 본인확인, 개인정보 암호화</li>
+        <li>시험용 가상 사용자 데이터</li>
+      </ul>
+    </div>
+    <div class="member">
+      <div class="who"><div class="badge">E</div><div><b>조영준</b><span>팀원</span></div></div>
+      <div class="nick">토대와 계측 담당</div>
+      <ul>
+        <li>프로젝트 뼈대, 공통 오류 안내와 추적 번호</li>
+        <li>로그인 출입증 발급·재발급·로그아웃, 관리자 로그인</li>
+        <li>개발용 서버 묶음, 자동 검사, 공용 서버 배포</li>
+        <li>모니터링 그래프와 경보, 부하 시험</li>
+        <li>운영 설정 범위 점검, 결제 직전 차단</li>
+      </ul>
+    </div>
+  </div>
+  <p style="margin-top:22px" class="prose"><b>바통은 이렇게 넘어갑니다.</b> 한 사람의 결과물이 다음 사람의 입력이 되고, 마지막에 계산된 점수가 다시 처음의 줄 서기로 돌아오는 고리 구조입니다.</p>
+  <div class="relay" aria-label="팀원 간 연결 순서">
+    <span class="n">E 출입증</span><span class="a">→</span>
+    <span class="n">A 줄과 입장권</span><span class="a">→</span>
+    <span class="n">B 좌석 확보</span><span class="a">→</span>
+    <span class="n">C 결제와 소식</span><span class="a">→</span>
+    <span class="n">D 행동 기록과 점수</span><span class="a">→ 다시</span>
+    <span class="n">A 줄 순서</span>
+  </div>
+  <p class="muted prose" style="font-size:.92rem;margin-top:12px">서로의 일이 늦어져도 각자 먼저 개발할 수 있게, 팀은 “이런 모양으로 주고받자”는 약속을 먼저 정하고 상대 부분은 임시 대역으로 채워 두었다가 나중에 진짜로 바꿨습니다.</p>
+</section>
+
+<!-- 8 -->
+<section id="ops">
+  <div class="sec-head">
+    <span class="eyebrow">운영과 검증</span>
+    <h2>실제 서버에서 돌리고 숫자로 확인하기</h2>
+  </div>
+  <div class="grid">
+    <div class="card"><h3>서버 한 대</h3><p>구글 클라우드 서울 지역의 서버 한 대에서 앱과 저장소 넷이 함께 돕니다. 바깥에서는 보안 연결(HTTPS) 문지기만 보이고, 저장소는 서버 안에서만 열립니다.</p></div>
+    <div class="card"><h3>10분마다 자동 배포</h3><p>자동 검사를 통과한 최신 버전만 올립니다. 데이터베이스 구조나 서버 설정이 바뀐 버전은 멈추고 사람의 승인을 기다립니다. 관리자 화면의 배포 버튼은 같은 과정을 “지금 한 번” 실행합니다.</p></div>
+    <div class="card"><h3>그래프와 경보</h3><p>초당 처리량, 응답 시간, 줄 길이, 밀린 소식 수를 그래프로 봅니다. 이상하면 팀 메신저(디스코드)로 경보가 옵니다. 매시간 장부와 메모판이 서로 맞는지 점검하는 것도 앱 바깥에서 돌립니다. 앱이 고장 나면 앱 안의 점검도 같이 멈추기 때문입니다.</p></div>
+    <div class="card"><h3>가짜 손님으로 시험</h3><p>정상 손님과 여러 종류의 봇이 섞인 부하 시나리오로 처리 속도와 탐지 성능을 잽니다. 봇마다 규칙 하나만 건드리게 만들어 어떤 규칙이 놓쳤는지 보이게 했습니다. 정답은 서버가 볼 수 없는 곳에 숨겼습니다.</p></div>
+  </div>
+
+  <h3 style="margin-top:30px">약속은 지켜졌나</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>목표</th><th>결과</th><th>어떻게 쟀나</th></tr></thead>
+    <tbody>
+      <tr><td>같은 좌석 중복 판매 없음</td><td class="v">0건</td><td>100명이 같은 좌석을 동시에 누름 → 성공 1, 거절 99</td></tr>
+      <tr><td>중복 결제 없음</td><td class="v">0건</td><td>같은 예약에 결제 요청 20개를 동시에 → 결제 1건</td></tr>
+      <tr><td>마감 지난 좌석 회수</td><td class="v">100%</td><td>기한 지난 임시 확보 20건 → 20건 회수</td></tr>
+      <tr><td>입장권 없는 좌석 접근 차단</td><td class="v">500 / 500</td><td>정상 손님 300명은 모두 통과</td></tr>
+      <tr><td>봇 탐지율 · 사람 오탐률</td><td class="v">100% · 0%</td><td>우리가 만든 봇 시나리오 기준(봇 24, 사람 40). 처음 보는 봇은 별도 대회로 시험</td></tr>
+      <tr><td>줄 서기 응답 시간</td><td class="v">0.6초 → 0.06초</td><td>초당 4,000건 구간, 느린 쪽 5% 기준. 메모판 왕복을 9번에서 2번으로 줄임</td></tr>
+      <tr><td>로그인 몰림 오류</td><td class="v">24% → 0%</td><td>비밀번호 확인 작업만 전용 줄에 세워, 다른 기능까지 멈추지 않게 함</td></tr>
+      <tr><td>공용 서버 예매 응답 시간</td><td class="v">8.0초 → 4.9초</td><td>손님 200명 전체 흐름, 느린 쪽 5% 기준. 성공 200/200</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="story">
+    <b>“서버를 두 대로 늘렸더니 오히려 느려졌다”</b>
+    공용 서버에서 앱을 두 대로 늘리자 예매 응답이 8초에서 최대 18초로 나빠졌습니다. 원인은 CPU 4개짜리 서버 한 대에서 데이터베이스, 방송망, 앱 두 개가 CPU를 나눠 쓰고 있었기 때문입니다. 일부러 무겁게 만든 비밀번호 확인 작업이 앱마다 32개씩 동시에 돌며 다른 요청을 밀어냈습니다. 동시 작업 수를 CPU 수에 맞추고 앱을 한 대로 두자 4.9초가 됐습니다. 서버를 늘리는 효과는 CPU를 따로 가진 서버여야 나온다는 것이 결론입니다.
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="repo">
+  <div class="sec-head">
+    <span class="eyebrow">저장소 안내</span>
+    <h2>폴더 지도</h2>
+    <p class="muted">저장소에는 천 개가 넘는 파일이 있지만, 하는 일로 묶으면 아래 열두 덩어리입니다. 작은 글씨는 폴더 이름입니다.</p>
+  </div>
+  <div class="map">
+    <div class="card"><h3>서버 프로그램 <i class="tech">src</i></h3><p>줄 서기, 좌석, 결제, 소식, 알림, 회원, 행동 기록, 의심 점수, 취소, 녹화, 출입증, 관리자, 챗봇 등 18개 업무 꾸러미와 메모판용 원자 처리 스크립트. 자동 테스트도 여기 있습니다.</p></div>
+    <div class="card"><h3>화면 <i class="tech">frontend</i></h3><p>손님 화면과 관리자 화면. 완성된 화면은 서버 프로그램 안에 함께 묶여 한 번에 배포됩니다.</p></div>
+    <div class="card"><h3>데이터베이스 설계도 <i class="tech">docs/erd</i></h3><p>65개 테이블을 그림으로 보고 고칠 수 있는 편집기. 이 파일 하나가 설계의 원본이고, 여기서 데이터베이스 생성 명령이 자동으로 만들어집니다.</p></div>
+    <div class="card"><h3>동시성 절차서 <i class="tech">docs/concurrency.md</i></h3><p>“무엇을 어떤 순서로 잠그고 적는가”의 원본. 설계도와 함께 두 개의 원천 문서입니다.</p></div>
+    <div class="card"><h3>설계 문서 <i class="tech">docs</i></h3><p>기능 설계서, 데이터베이스 설계서, 화면 설계, 과거 명세 기록. 팀원별 폴더에는 기여 정리, 개발일지, 기능 설명, 문제 해결 기록이 있습니다.</p></div>
+    <div class="card"><h3>기초 데이터와 변경분 <i class="tech">db</i></h3><p>공공데이터로 만든 역·노선·열차 기초 데이터, 그리고 이미 돌고 있는 데이터베이스에 적용할 변경분.</p></div>
+    <div class="card"><h3>개발용 서버 묶음 <i class="tech">compose.yaml · docker</i></h3><p>명령 한 줄로 저장소 넷과 모니터링 도구를 각자 PC에 띄우는 설정. 처음 켤 때 설계도와 기초 데이터가 자동으로 들어갑니다.</p></div>
+    <div class="card"><h3>부하 시험 <i class="tech">loadtest · k6 · bench</i></h3><p>정상 손님과 봇 시나리오, 줄 서기 전용 시험, 좌석 경쟁 방식 비교 측정.</p></div>
+    <div class="card"><h3>서버 운영 <i class="tech">deploy</i></h3><p>공용 서버 설치, 보안 연결, 자동 배포 타이머, 경보, 정합성 점검.</p></div>
+    <div class="card"><h3>AI 모델과 도구 <i class="tech">tools · data</i></h3><p>봇 탐지 모델 학습과 결과, 설계도 검사기, 공공데이터 적재 도구.</p></div>
+    <div class="card"><h3>봇 대회 <i class="tech">bot</i></h3><p>규칙을 모르는 사람이 봇을 만들어 볼 수 있게 나눠 준 꾸러미.</p></div>
+    <div class="card"><h3>문서 사이트 <i class="tech">site</i></h3><p>팀원 문서를 웹에서 읽고 고칠 수 있는 사이트(jejari.pages.dev).</p></div>
+  </div>
+  <div class="story">
+    <b>설계도는 “덮어쓰지 않고 덧붙인다”</b>
+    다섯 명이 각자 브라우저에서 설계도를 열어 보기 때문에, 이미 나눠 준 내용을 고치면 사람마다 설계도가 달라집니다. 그래서 바꿀 내용은 항상 새 변경분으로 끝에 덧붙이고, 검사기가 오류 0건을 확인해야 저장소에 올릴 수 있습니다. 팀원이 설계도를 고치고 싶으면 편집기에서 내보낸 파일을 올리고, 설계도 담당자가 이를 변경분으로 바꿔 반영합니다.
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="words">
+  <div class="sec-head">
+    <span class="eyebrow">용어 풀이</span>
+    <h2>문서에서 자주 보는 말</h2>
+    <p class="muted">팀 문서를 읽다 막히는 단어를 쉬운 말로 풀었습니다.</p>
+  </div>
+  <div class="gl-tools">
+    <input id="glq" type="search" placeholder="단어 찾기 (예: 멱등, 사가)" aria-label="용어 찾기">
+    <span class="muted" id="glcount" style="font-size:.85rem"></span>
+  </div>
+  <dl class="gl" id="gl">
+    <div><dt>대기열 <small>queue</small></dt><dd>서버가 감당할 만큼만 들여보내려고 세우는 줄. 제자리에서는 빠른 메모판에 순서가 있는 목록으로 만듭니다.</dd></div>
+    <div><dt>선점 <small>HOLD</small></dt><dd>결제 전까지 좌석을 잠시 내 것으로 잡아 두는 것. 결제 마감까지만 유효합니다.</dd></div>
+    <div><dt>동시성</dt><dd>여러 요청이 같은 시각에 같은 데이터를 건드리는 상황. 같은 좌석 동시 클릭이 대표적입니다.</dd></div>
+    <div><dt>락 <small>lock</small></dt><dd>내가 쓰는 동안 다른 사람이 못 쓰게 잠그는 것. 안전하지만 기다리는 사람이 많아지면 느려집니다.</dd></div>
+    <div><dt>원자적 처리</dt><dd>여러 단계를 중간에 끼어들 틈 없이 한 덩어리로 처리하는 것. 전부 되거나 전부 안 됩니다.</dd></div>
+    <div><dt>트랜잭션</dt><dd>장부에 여러 줄을 한 번에 적는 묶음. 중간에 실패하면 적은 것을 모두 없던 일로 돌립니다.</dd></div>
+    <div><dt>멱등성</dt><dd>같은 요청을 여러 번 보내도 결과가 한 번 보낸 것과 같은 성질. 결제 연타를 막는 핵심입니다.</dd></div>
+    <div><dt>아웃박스 <small>outbox</small></dt><dd>“보낼 소식”을 업무 기록과 같은 순간에 장부에 적어 두고, 우체부가 나중에 꺼내 보내는 방식.</dd></div>
+    <div><dt>인박스 <small>inbox</small></dt><dd>받는 쪽이 처리한 소식마다 도장을 찍어 두는 것. 같은 소식이 두 번 와도 한 번만 처리합니다.</dd></div>
+    <div><dt>사가 <small>saga</small></dt><dd>좌석 확보 → 결제 → 확정처럼 여러 단계로 된 일을 단계별로 기록하며 진행하고, 중간에 실패하면 앞 단계를 되돌리는 방식.</dd></div>
+    <div><dt>보상 처리</dt><dd>사가에서 실패했을 때 앞 단계를 되돌리는 작업. 좌석 반납, 매수 한도 되돌리기, 환불 같은 것입니다.</dd></div>
+    <div><dt>격리 보관함 <small>DLQ</small></dt><dd>계속 처리에 실패하는 소식을 버리지 않고 따로 모아 두는 곳. 원인을 고친 뒤 다시 넣습니다.</dd></div>
+    <div><dt>TTL</dt><dd>데이터의 유효 기간. 기간이 지나면 저절로 사라집니다. 좌석 찜 표시, 입장권, 오래된 행동 기록에 씁니다.</dd></div>
+    <div><dt>해시 <small>hash</small></dt><dd>원래 값을 알아볼 수 없는 고정 길이 값으로 바꾸는 것. 같은 입력은 항상 같은 값이 나와 “같은 사람인지”만 알 수 있습니다.</dd></div>
+    <div><dt>암호화</dt><dd>열쇠로 잠가 두었다가 열쇠가 있으면 원래 값으로 되돌릴 수 있게 하는 것. 다시 볼 필요가 있는 휴대폰 번호에만 씁니다.</dd></div>
+    <div><dt>JWT</dt><dd>서버가 서명한 디지털 출입증. 서명만 확인하면 되므로 요청마다 장부를 볼 필요가 없습니다.</dd></div>
+    <div><dt>리프레시 토큰</dt><dd>짧은 출입증이 만료되면 새로 받을 때 쓰는 열쇠. 쓸 때마다 새 열쇠로 바뀌고, 옛 열쇠가 다시 쓰이면 도난으로 보고 전부 폐기합니다.</dd></div>
+    <div><dt>p95</dt><dd>응답 시간을 빠른 순으로 줄 세웠을 때 95번째 지점. “느린 쪽 5%를 빼면 이 시간 안에 끝난다”는 뜻입니다.</dd></div>
+    <div><dt>TPS</dt><dd>1초에 처리한 요청 수.</dd></div>
+    <div><dt>오탐</dt><dd>사람을 봇으로 잘못 판단하는 것. 탐지율만큼 중요하게 봤습니다.</dd></div>
+    <div><dt>벌크헤드</dt><dd>배의 칸막이처럼, 한 기능이 막혀도 다른 기능까지 번지지 않게 일꾼을 따로 나눠 두는 방법.</dd></div>
+    <div><dt>정합성</dt><dd>여러 곳에 나뉜 데이터가 서로 맞는 상태. 메모판의 판매 표시와 장부의 판매 기록이 같아야 합니다.</dd></div>
+    <div><dt>ERD</dt><dd>데이터베이스 설계도. 어떤 표(테이블)에 어떤 칸이 있고 표끼리 어떻게 이어지는지 그린 그림.</dd></div>
+    <div><dt>배포</dt><dd>새 버전의 프로그램을 실제 서버에 올려 바꾸는 것.</dd></div>
+  </dl>
+</section>
+
+<!-- 11 -->
+<section id="limits">
+  <div class="sec-head">
+    <span class="eyebrow">솔직한 메모</span>
+    <h2>아직 남은 한계</h2>
+    <p class="muted">팀이 스스로 문서에 적어 둔 한계입니다.</p>
+  </div>
+  <div class="card prose" style="padding:6px 20px">
+    <div class="rule"><div class="n">—</div><div><b>처리량 숫자는 “그 환경의” 숫자</b><span>많은 측정이 시험 도구와 서버가 같은 컴퓨터에서 돈 결과라, 서버 자체의 한계로 보기는 어렵습니다.</span></div></div>
+    <div class="rule"><div class="n">—</div><div><b>의심 점수는 줄을 서는 순간에만 반영</b><span>줄에 선 뒤 점수가 바뀌어도 순번은 그대로이고, 줄이 비어 있으면 벌칙도 의미가 없습니다.</span></div></div>
+    <div class="rule"><div class="n">—</div><div><b>메모판이 멈추면 경쟁이 장부로 몰림</b><span>중복 판매는 막히지만, 1차로 걸러 주던 역할이 사라져 장부가 바빠집니다.</span></div></div>
+    <div class="rule"><div class="n">—</div><div><b>소식 한 칸이 막히면 그 칸 소식은 멈춤</b><span>보낼 소식은 16칸으로 나눠 순서대로 보냅니다. 한 칸이 실패로 멈추면 그 칸의 다른 예약 소식도 기다립니다. 나머지 15칸은 계속 갑니다.</span></div></div>
+    <div class="rule"><div class="n">—</div><div><b>진짜 사람 오탐은 측정 중</b><span>처음 보는 봇과 실제 사람을 섞은 시험은 대회 형태로 계속 진행하고 있습니다.</span></div></div>
+    <div class="rule"><div class="n">—</div><div><b>로그아웃 후 최대 15분</b><span>이미 받은 출입증은 만료까지 살아 있습니다. 즉시 막아야 하면 차단 목록을 추가하는 것이 다음 단계입니다.</span></div></div>
+  </div>
+</section>
+
+<footer>
+  제자리 팀 저장소(설계도, 동시성 절차서, 팀원별 기여 문서와 개발일지, 기존 학습 가이드)를 바탕으로 2026-12-01에 정리했습니다. 수치는 팀원 문서에 적힌 측정값이며 이 페이지를 만들며 다시 재지는 않았습니다. 실제 운영 기관과는 관계없는 학습용 프로젝트입니다.
+</footer>
+</div>
+
+<script>
+(function(){
+  // 용어 찾기
+  var q=document.getElementById('glq'), items=[].slice.call(document.querySelectorAll('#gl > div')), cnt=document.getElementById('glcount');
+  function filt(){
+    var v=(q.value||'').trim().toLowerCase(), n=0;
+    items.forEach(function(d){ var hit=!v||d.textContent.toLowerCase().indexOf(v)>-1; d.hidden=!hit; if(hit)n++; });
+    cnt.textContent=v?(n+'개 찾음'):(items.length+'개 용어');
+  }
+  q.addEventListener('input',filt); filt();
+
+  // 목차 현재 위치 표시
+  var links=[].slice.call(document.querySelectorAll('#chips a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
+  function mark(){
+    var y=window.scrollY+90, cur=-1;
+    secs.forEach(function(s,i){ if(s && s.offsetTop<=y) cur=i; });
+    links.forEach(function(a,i){ a.classList.toggle('on', i===cur); });
+    if(cur>-1){ var a=links[cur], box=a.parentNode; var l=a.offsetLeft-box.offsetLeft; if(l<box.scrollLeft||l+a.offsetWidth>box.scrollLeft+box.clientWidth){ box.scrollLeft=l-16; } }
+  }
+  window.addEventListener('scroll',mark,{passive:true}); mark();
+})();
+</script>
