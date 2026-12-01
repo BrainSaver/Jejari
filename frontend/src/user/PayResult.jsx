@@ -100,7 +100,7 @@ export default function PayResult() {
           </section>
         )}
         {s && state !== 'fail' && (
-          <article className={'ticket' + (state === 'ok' ? ' slammed' : '')}>
+          <article className={'ticket rail' + (state === 'ok' ? ' slammed' : '')}>
             <div className="row">
               <span className="tno grow"><b>{s.trainNo}</b> 열차<span className="dd">{shortDate(s.runDate)}</span></span>
               {state === 'ok' ? <span className="st go">확정</span> : <span className="st amber">확인 중</span>}
@@ -115,7 +115,7 @@ export default function PayResult() {
               {ticketNo ? <span className="code">{ticketNo}</span> : <span className="faint">확정되면 나와요</span>}
             </div>
             {/* 확정 도장이 위에서 쾅 찍힌다 */}
-            {state === 'ok' && <span className="stamp slam" style={{ position: 'absolute', left: '46%', top: 108, fontSize: 20 }}>확정</span>}
+            {state === 'ok' && <span className="stamp slam" style={{ position: 'absolute', left: '46%', top: 138, fontSize: 20 }}>확정</span>}
           </article>
         )}
         {guest && s && state !== 'fail' && (
