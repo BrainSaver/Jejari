@@ -12,7 +12,7 @@
 // - 임의 명령을 받지 않는다. 숫자·태그는 정해진 범위·형식만, 실행하는 것은 server_perf.sh의 accounts·run 두 가지뿐
 // - 한 번에 하나만 돈다
 //
-// 환경 변수: DEMO_AGENT_PORT(8099) · DEMO_ORIGINS(쉼표, 추가로 허락할 화면 주소) · DEMO_BASH(bash 경로) ·
+// 환경 변수: DEMO_AGENT_PORT(8097) · DEMO_ORIGINS(쉼표, 추가로 허락할 화면 주소) · DEMO_BASH(bash 경로) ·
 //            DEMO_BASE_URL(개발 화면 localhost에서 눌렀을 때 k6가 쏠 서버, 기본 https://jejari.duckdns.org)
 // 의존성 없음 (Node 기본 모듈만)
 'use strict';
@@ -21,7 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 
-const PORT = Number(process.env.DEMO_AGENT_PORT || 8099);
+const PORT = Number(process.env.DEMO_AGENT_PORT || 8097);
 const ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT = 'loadtest/tools/server_perf.sh';
 const DEV_BASE = (process.env.DEMO_BASE_URL || 'https://jejari.duckdns.org').replace(/\/+$/, '');
@@ -66,6 +66,10 @@ function push(line) {
   // 예: "running (12.0s), 287/300 VUs, 41 complete and 0 interrupted iterations" (1분 넘으면 "1m02.0s")
   const m = s.match(/running \((?:(\d+)m)?([\d.]+)s\), (\d+)\/(\d+) VUs, (\d+) complete/);
   if (m) job.progress = { sec: Number(m[1] || 0) * 60 + Number(m[2]), active: Number(m[3]), vus: Number(m[4]), done: Number(m[5]) };
+  // k6 스크립트 오류 (사전 점검 실패·가입 제한 등). server_perf.sh는 끝까지 0으로 끝나므로 여기서 실패를 잡는다
+  const err = s.match(/level=error msg="(?:Error: )?(.+?)(?:\\n|")/);
+  // "thresholds … crossed"는 기준 미달일 뿐 결과는 유효 (server_perf.sh: 종료 코드 99) — 실패로 치지 않는다
+  if (err && !job.failed && !/^thresholds on metrics/.test(err[1])) job.failed = err[1].trim().slice(0, 200);
   // server_perf.sh summary 표 "| 항목 | 값 |"
   const row = s.match(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$/);
   if (row && row[1] !== '항목' && !/^-+$/.test(row[1])) job.summary.push([row[1], row[2]]);

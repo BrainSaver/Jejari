@@ -155,6 +155,7 @@ export function jobText(job) {
     const p = job.progress;
     return job.step === 'run' && p ? `${job.desc} · ${p.active}명 접속 중 · ${p.done}명 끝 · ${sec}초` : `${job.desc} · ${sec}초째`;
   }
+  if (job.failed) return `${job.desc} · 실패: ${job.failed}`;
   return `${job.desc} · ${job.code === 0 ? '끝남' : `멈춤 (코드 ${job.code ?? '?'})`} · ${sec}초 걸림`;
 }
 
