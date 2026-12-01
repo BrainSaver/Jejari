@@ -15,7 +15,7 @@ import { useMember } from './useMember.js';
  */
 const MESSAGES = {
   RUN_NOT_ON_SALE: '아직 예매가 열리지 않았어요.',
-  QUEUE_DUPLICATED: '이미 다른 열차 줄에 서 있거나 그 열차 좌석 화면에 들어가 있어요. 한 번에 한 열차 줄에만 설 수 있어요. 옮기면 기다리던 줄에서 빠지고 이 열차 맨 뒤에 서요.',
+  QUEUE_DUPLICATED: '다른 열차를 예매하는 중이에요. 옮기면 이 열차 줄 맨 뒤에 서요.',
 };
 
 export default function Queue() {
