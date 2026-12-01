@@ -29,6 +29,8 @@ export default function ReplayPlayer({ caseId, markers }) {
       .then((s) => {
         setSessions(s);
         if (s.length) setSid(s[0].sessionId);
+        // 주소가 #replay면 (화면 매크로 패널의 [녹화 다시 보기]) 재생 칸으로 내려 준다
+        if (window.location.hash === '#replay') setTimeout(() => document.getElementById('replay')?.scrollIntoView({ block: 'start' }), 300);
       })
       .catch(setError);
   }, [caseId]);
