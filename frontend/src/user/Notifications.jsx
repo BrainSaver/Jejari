@@ -14,13 +14,14 @@ import { LIVE_EVENT } from './liveNotifications.jsx';
  * 붙여 준다. 문구는 화면이 종류별로 만들고, 표 요약이 있으면 그 표가 무엇인지 한 줄로 보여 준다.
  * 알림은 Kafka 이벤트를 소비자가 받아 쓰는 것이라(Outbox → Kafka → 알림 소비자) 몇 초 늦게 생길 수 있다.
  */
+/** tone: 알림 카드(NoticeCard)와 같은 색. 초록 = 완료·취소표, 노랑 = 결제 기한 임박(서둘러야 함), mute = 지난 일 안내 */
 const KIND = {
-  CONFIRMED: { icon: 'ticket', bg: 'var(--go-t)', fg: 'var(--go-d)', title: '예매가 완료됐어요', body: '결제가 끝나 좌석이 확정됐어요.', goto: '예매 내역 보기' },
-  WAITLIST_OFFER: { icon: 'ticket', bg: 'var(--amber-t)', fg: 'var(--amber-d)', title: '취소표가 나왔어요', body: '좌석을 잡아 뒀어요. 기한 안에 결제하면 확정돼요.' },
-  PAY_REMINDER: { icon: 'clock', bg: 'var(--stop-t)', fg: 'var(--stop)', title: '결제 기한이 얼마 안 남았어요', body: '잡아 둔 좌석의 결제 기한이 곧 끝나요.' },
-  EXPIRED: { icon: 'info', bg: 'var(--sky-t)', fg: 'var(--ink)', title: '예약이 만료됐어요', body: '결제 기한이 지나 좌석이 풀렸어요.' },
-  WAITLIST_SKIPPED: { icon: 'info', bg: 'var(--sky-t)', fg: 'var(--ink)', title: '취소표 차례가 넘어갔어요', body: '제안 기한 안에 결제하지 않아 다음 분께 넘어갔어요.' },
-  REFUNDED: { icon: 'card', bg: 'var(--go-t)', fg: 'var(--go-d)', title: '환불이 끝났어요', body: '취소한 표의 금액을 돌려드렸어요.' },
+  CONFIRMED: { icon: 'ticket', tone: '', title: '예매가 완료됐어요', body: '결제가 끝나 좌석이 확정됐어요.', goto: '예매 내역' },
+  WAITLIST_OFFER: { icon: 'train', tone: '', wave: true, title: '취소표가 나왔어요', body: '좌석을 잡아 뒀어요. 기한 안에 결제하면 확정돼요.', goto: '결제하기' },
+  PAY_REMINDER: { icon: 'clock', tone: 'amber', wave: true, title: '결제 기한이 얼마 안 남았어요', body: '잡아 둔 좌석의 결제 기한이 곧 끝나요.', goto: '결제하기' },
+  EXPIRED: { icon: 'info', tone: 'mute', title: '예약이 만료됐어요', body: '결제 기한이 지나 좌석이 풀렸어요.' },
+  WAITLIST_SKIPPED: { icon: 'info', tone: 'mute', title: '취소표 차례가 넘어갔어요', body: '제안 기한 안에 결제하지 않아 다음 분께 넘어갔어요.' },
+  REFUNDED: { icon: 'card', tone: '', title: '환불이 끝났어요', body: '취소한 표의 금액을 돌려드렸어요.' },
 };
 
 export default function Notifications() {
@@ -64,23 +65,23 @@ export default function Notifications() {
 
   const group = (title, list) => list.length > 0 && (
     <>
-      <div className="sec" style={{ margin: '12px 16px 8px' }}>{title}</div>
-      <div>
+      <div className="sec">{title}</div>
+      <div className="stack" style={{ gap: 10 }}>
         {list.map((n) => {
-          const k = KIND[n.type] || { icon: 'bell', bg: 'var(--line2)', fg: 'var(--ink)', title: n.type, body: '' };
+          const k = KIND[n.type] || { icon: 'bell', tone: 'mute', title: n.type, body: '' };
           return (
-            <button key={n.notificationId} type="button" className="row" onClick={() => open(n)}
-              style={{ width: '100%', textAlign: 'left', font: 'inherit', color: 'inherit', cursor: 'pointer', border: 0, borderBottom: '1px solid var(--line)', alignItems: 'flex-start', gap: 12, padding: '14px 16px', background: n.readAt ? 'transparent' : 'var(--card)' }}>
-              <span style={{ width: 38, height: 38, borderRadius: 8, display: 'grid', placeItems: 'center', flex: 'none', background: k.bg, color: k.fg }}><Icon name={k.icon} /></span>
-              <span className="grow">
-                <b style={{ fontSize: 15 }}>{k.title}</b><br />
-                <span className="mut" style={{ fontSize: 13.5 }}>{k.body}{n.refType === 'RESERVATION' && !n.trip ? ` (예약 ${n.refId})` : ''}</span>
-                {n.trip && <><br /><span style={{ fontSize: 14, fontWeight: 600 }}>{tripText(n.trip)}</span></>}
-                {k.goto && <><br /><span className="btn sm soft" style={{ display: 'inline-flex', marginTop: 8, pointerEvents: 'none' }}>{k.goto} →</span></>}
+            <button key={n.notificationId} type="button" onClick={() => open(n)}
+              className={'notice item' + (k.tone ? ' ' + k.tone : '') + (n.readAt ? ' read' : '')}>
+              <span className={'notice-ic' + (k.wave ? ' wave' : '')} aria-hidden="true"><Icon name={k.icon} /></span>
+              <span className="notice-tx">
+                <b className="notice-t">{k.title}</b>
+                <span className="notice-s">{k.body}{n.refType === 'RESERVATION' && !n.trip ? ` (예약 ${n.refId})` : ''}</span>
+                {n.trip && <span className="notice-trip">{tripText(n.trip)}</span>}
+                {k.goto && <span className="notice-btn sm">{k.goto} ›</span>}
               </span>
-              <span className="faint" style={{ fontSize: 12, whiteSpace: 'nowrap', textAlign: 'right' }}>
+              <span className="notice-when">
                 {ago(n.createdAt)}
-                {!n.readAt && <><br /><span className="unread-dot" style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: 'var(--stop)', marginTop: 6 }} aria-label="안 읽음" /></>}
+                {!n.readAt && <span className="unread-dot" aria-label="안 읽음" />}
               </span>
             </button>
           );
@@ -92,12 +93,12 @@ export default function Notifications() {
   return (
     <>
       <header className="top narrow"><h1>알림 {page?.unreadCount ? <span className="st stop" style={{ verticalAlign: 'middle' }}>{page.unreadCount}</span> : null}</h1></header>
-      <main className="body narrow" style={{ paddingLeft: 0, paddingRight: 0, gap: 0 }}>
-        <p className="guide" style={{ margin: '0 16px' }}><Icon name="info" /><span>알림을 누르면 그 표가 있는 화면으로 가요.</span></p>
+      <main className="body narrow">
+        <p className="guide"><Icon name="info" /><span>알림을 누르면 그 표가 있는 화면으로 가요.</span></p>
         {page && !items.length && <p className="mut" style={{ textAlign: 'center', marginTop: 24 }}>받은 알림이 없어요.</p>}
         {group('오늘', items.filter(isToday))}
         {group('이전', items.filter((n) => !isToday(n)))}
-        {page?.nextBefore && <button type="button" className="btn ghost" style={{ margin: 16, width: 'auto' }} onClick={loadMore}>더 보기</button>}
+        {page?.nextBefore && <button type="button" className="btn ghost" onClick={loadMore}>더 보기</button>}
       </main>
     </>
   );

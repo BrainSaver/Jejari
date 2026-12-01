@@ -29,13 +29,22 @@ bash tools/ml/export_labels.sh "$W/labels.jsonl" || fail "판정 꺼내기 실�
 
 # CPU 2개까지만 (일요일 새벽이라 1개보다 넉넉히, 그래도 앱 몫은 남김). 유닛의 Nice는 컨테이너에 닿지 않는다. 바꾸려면 ML_CPUS
 ml() { docker run --rm --cpus "${ML_CPUS:-2}" --user "$(id -u):$(id -g)" -e HOME=/tmp -e ML_PICK_FLOOR="$FLOOR" -v "$PWD:/w" jejari-ml bash -c "$1"; }
+# 특징 플래그는 model-refresh.sh와 같게 (12-01: ML_STAGE만 켜서 지금 모델이 쓰는 RUNS·HOLD·LINK 특징이 빠져 재학습 실패)
 ml "set -e
 for s in 7 8 9; do python -I tools/ml/generate.py --members 6000 --seed \$s --out $W/g\$s >/dev/null; done
 python -I tools/ml/generate.py --members 3000 --seed 99 --out $W/g99 >/dev/null
-for d in g7 g8 g9 g99 real; do ML_STAGE=1 python -I tools/ml/features.py $W/\$d >/dev/null; done
+for d in g7 g8 g9 g99 real; do ML_STAGE=1 ML_RUNS=1 ML_HOLD=1 ML_LINK=1 python -I tools/ml/features.py $W/\$d >/dev/null; done
 python tools/ml/retrain.py --base $BASE_DIR --real $W/real --labels $W/labels.jsonl \
   --gen $W/g7 $W/g8 $W/g9 --gen-test $W/g99 --out $OUT" > /tmp/jejari-model-retrain.log 2>&1 \
-  || { tail -20 /tmp/jejari-model-retrain.log; rm -rf "$OUT"; fail "재학습 실패: /tmp/jejari-model-retrain.log"; }
+  || { tail -20 /tmp/jejari-model-retrain.log; rm -rf "$OUT"
+       # 실제 계정이 기준(recalibrate.py MIN_ACCOUNTS)보다 적으면 고장이 아니라 데이터 부족 → 건너뜀 (model-refresh.sh의 "행동 로그 없음"과 같게)
+       # 12-01: 실사용자가 없는 공용 서버에서 매주 "실패"로 남아 경보가 4시간마다 울렸다
+       if grep -q '사용자가 더 쌓인 뒤 다시' /tmp/jejari-model-retrain.log; then
+         echo "데이터 부족으로 이번 주 재학습 건너뜀 (최근 ${DAYS}일 실제 계정 부족)"
+         model_push jejari_model_retrain jejari_model_retrain_last_run_timestamp_seconds "$(date +%s)" jejari_model_retrain_last_success 1 jejari_model_retrain_last_passed 0
+         exit 0
+       fi
+       fail "재학습 실패: /tmp/jejari-model-retrain.log"; }
 cat /tmp/jejari-model-retrain.log | tail -8
 
 # gate.json → 등록할 값 (python 대신 컨테이너 밖 python3 -I: 표준 라이브러리만)

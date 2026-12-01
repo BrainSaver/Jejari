@@ -15,7 +15,7 @@ import { useMember } from './useMember.js';
  */
 const MESSAGES = {
   RUN_NOT_ON_SALE: '아직 예매가 열리지 않았어요.',
-  QUEUE_DUPLICATED: '이미 다른 열차 줄에 서 있거나 그 열차 좌석 화면에 들어가 있어요. 한 번에 한 열차 줄에만 설 수 있어요.',
+  QUEUE_DUPLICATED: '다른 열차를 예매하는 중이에요. 옮기면 이 열차 줄 맨 뒤에 서요.',
 };
 
 export default function Queue() {
@@ -141,7 +141,7 @@ export default function Queue() {
             <span className="grow">{MESSAGES[error.code] || error.message}</span>
             {error.code === 'QUEUE_DUPLICATED' && (
               <button type="button" className="btn sm" disabled={switching} onClick={switchHere} style={{ marginLeft: 28 }}>
-                {switching ? '그만두는 중…' : '기다리던 줄 그만두고 이 열차 줄 서기'}
+                {switching ? '옮기는 중…' : '열차 옮기기'}
               </button>
             )}
             <Link className="btn sm ghost" to="/" state={{ q: { from, to, date: run?.runDate || '' } }} style={{ marginLeft: 28 }}>열차 다시 찾기</Link>

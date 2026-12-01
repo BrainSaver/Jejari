@@ -118,7 +118,7 @@ function ResCard({ r, i, open, onToggle, onCancel, onChanged }) {
   const noCancel = d?.cancel?.cancelable === false;
 
   return (
-    <article id={'res-' + r.reservationId} className="ticket h" style={{ '--i': i, ...(hold ? { boxShadow: '0 0 0 2px var(--amber) inset' } : {}), ...(dim ? { opacity: 0.7 } : {}) }}>
+    <article id={'res-' + r.reservationId} className={'ticket h rail' + (hold ? ' hold' : '') + (dim || used ? ' past' : '')} style={{ '--i': i, ...(dim ? { opacity: 0.7 } : {}) }}>
       <div>
         <div className="row">
           <span className="tno grow"><b>{r.trainNo}</b> 열차<span className="dd">{shortDate(r.runDate)}</span></span>

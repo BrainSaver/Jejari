@@ -14,6 +14,7 @@
 //   안 그러면 30종이 한 IP에서 가입해 IP당 가입 제한에 전부 막힘 — 그 자체가 방어가 동작한 것)
 // 환경 변수: BASE_URL(기본 http://localhost:8080) · RUN_ID(필수) · TAG(필수, 영문 소문자·숫자 7자)
 //            ACCOUNTS(프로필당 명의, 기본 3, 최대 6) · HUMANS(합성 사람 수, 기본 12) · FROM · TO (기본 서울 → 부산)
+//            PARTY(고른 봇이 한 번에 잡을 좌석 수 1~9로 덮어쓰기, 사재기 시연용)
 // 평가: loadtest/tools/eval_contest.sh <TAG> <RUN_ID>  (종류 이름이 그대로 봇 이름. human = 합성 사람)
 //
 // 주의: "합성 사람"은 사람처럼 쉬고 둘러보게 만든 스크립트다. 진짜 사람의 오탐은 대회의 사람 참가자로만 잴 수 있다.
@@ -40,6 +41,9 @@ if (!RUN_ID || !/^[a-z0-9]{1,7}$/.test(TAG)) {
 
 // ── 시간 ───────────────────────────────────────────────────
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+// VERBOSE=1: 선점·결제·막힘을 한 줄씩 (시연용 매크로가 켬. 평소 연습 실행은 표만)
+const VERBOSE = process.env.VERBOSE === '1';
+const say = (ctx, msg) => { if (VERBOSE) console.log(`[${ctx.p.kind} #${ctx.n}] ${msg}`); };
 const rand = (a, b) => a + Math.random() * (b - a);
 const logn = (medMs, sigma) => medMs * Math.exp(sigma * gauss()); // 사람 반응 시간은 로그정규에 가깝다
 function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
@@ -389,7 +393,7 @@ async function buyOne(ctx, runDate) {
     const h = await hold(ctx, pass, seats);
     if (h.status === 201 || h.status === 200) {
       const rid = h.data?.reservationId;
-      if (p.holdNoPay) { ctx.seats += 0; loops = 0; break; }
+      if (p.holdNoPay) { say(ctx, `${seats.length}석 선점 — 결제하지 않고 묶어 둠 (결제 기한까지 남이 못 삼)`); ctx.seats += 0; loops = 0; break; }
       if (p.holdCancelLoops && loops > 1) { await sleep(burstThink()); await cancel(ctx, rid); loops--; empty = await seatMap(ctx, pass); continue; }
       await sleep(burstThink());
       if (p.step) await sleep(rand(...p.step)); // 선점 → 결제
@@ -405,6 +409,7 @@ async function buyOne(ctx, runDate) {
       const r = await pay(ctx, rid);
       if (r.status === 200 || r.status === 201) {
         ctx.seats += seats.length;
+        say(ctx, `${seats.length}석 결제 (누적 ${ctx.seats}석)`);
         if (p.cancelAfterPayMs) { await sleep(rand(...p.cancelAfterPayMs)); await cancel(ctx, rid); }
       } else ctx.errors.push(`결제 ${r.status} ${r.data?.code || ''}`);
       loops--;
@@ -413,6 +418,7 @@ async function buyOne(ctx, runDate) {
     }
     const code = h.data?.code || '';
     if (code.startsWith('LIMIT') || code.includes('LIMIT')) {
+      say(ctx, `${seats.length}석 선점 → 막힘 ${code} (${h.data?.message || '매수 제한'})${p.limitProbe && k > 1 ? ` → ${k - 1}석으로 줄여 다시` : ''}`);
       if (p.limitProbe && k > 1) { k--; continue; }
       ctx.errors.push(code); break;
     }
@@ -511,8 +517,9 @@ const want = (process.env.PROFILES || '').split(',').map((s) => s.trim()).filter
 // GEN: 1(기본, 1단계 30종) · 2(2단계) · 3(녹화 꾸미기) · h(사람 변형, 오탐 시험) · all. PROFILES로 이름을 주면 단계와 상관없이 그 봇만
 const GEN = process.env.GEN || '1';
 const pool = PROFILES.concat(GEN2, GEN3, GENH, GENM);
-const chosen = want.length ? pool.filter((p) => want.includes(p.kind))
-  : pool.filter((p) => GEN === 'all' || String(p.gen) === GEN);
+const PARTY = Number(process.env.PARTY) ? Math.min(9, Math.max(1, Number(process.env.PARTY))) : null;
+const chosen = (want.length ? pool.filter((p) => want.includes(p.kind))
+  : pool.filter((p) => GEN === 'all' || String(p.gen) === GEN)).map((p) => (PARTY ? { ...p, party: PARTY } : p));
 const probe = { token: null, ua: 'practice', deviceFor: () => null };
 const run = await call(probe, 'GET', `/api/v1/runs/${RUN_ID}?from=${FROM}&to=${TO}`);
 const runDate = run.data?.runDate;

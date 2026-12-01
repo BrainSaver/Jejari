@@ -1,0 +1,359 @@
+// 시연용 매크로 실행기 — 사용자 화면(위쪽 도우미 줄)의 [매크로] 버튼이 부른다.
+//
+// 봇(botb·botc·botrotate·사재기)은 Node·Playwright 프로그램이라 브라우저나 앱(Spring) 안에서는 못 돈다. 그래서 이 실행기가
+// 봇 하나를 골라 띄우고, 화면은 "시작·상태·로그·중지"만 묻는다. 두 곳에서 돈다.
+//
+//   PC     봇 대회 진행 서버(server.js)에 붙어 127.0.0.1:8098. 인증 없음, 이 PC·사설망 출처만 (CORS)
+//   서버   macro-server.js (compose.server.yaml 프로필 demo — 발표 때만 켬). Caddy가 /api/macro만 넘김.
+//          관리자 SUPERVISOR 토큰이 있어야 실행 (requireAdmin). 봇은 가벼운 것만 (allowedBots: 사재기·botrotate)
+//
+//   GET  /api/macro              봇 목록·지금 실행 상태 (화면은 이 응답이 와야 버튼을 보인다)
+//   POST /api/macro/start        {bot, style, runId, from, to, accounts, seats, mode, tag, fast, show, relax}
+//   POST /api/macro/ticket       서버 모드: 로그 보기 표 (EventSource는 헤더를 못 붙여서)
+//   GET  /api/macro/events       실시간 로그 (SSE). 서버 모드는 ?ticket=
+//   POST /api/macro/stop
+//   POST /api/macro/holiday-run  사재기 시연용 명절 행사 운행 하나 만들기 (1회 4석·열차당 4석 한도가 걸리는 운행)
+//
+// 지키는 것
+// - 봇은 한 번에 하나, 봇 대회가 돌고 있으면 시작하지 않는다
+// - 공격 대상은 실행기의 BASE_URL 하나 (화면이 주소를 바꿀 수 없음)
+// - 관리자 비밀번호는 화면·로그에 내보내지 않는다. 서버 모드는 비밀번호를 아예 쓰지 않고 누른 사람의 관리자 토큰으로 한다
+'use strict';
+const { spawn } = require('child_process');
+const crypto = require('crypto');
+const path = require('path');
+
+// 사재기 봇: 폴더 봇이 아니라 연습 봇 실행기(practice/run.mjs)의 사재기 유형을 돌린다
+const PRACTICE = path.resolve(__dirname, '../practice');
+const HOARD = {
+  big: { profile: 'botlimit', title: '한 번에 많이', what: '한 번에 좌석을 많이 잡다가 매수 제한에 걸리면 한 석씩 줄여 가며 다시 시도합니다.' },
+  hold: { profile: 'bothoarder', title: '결제 없이 묶어 두기', what: '좌석을 잔뜩 선점만 하고 결제하지 않아, 결제 기한 동안 다른 사람이 못 사게 묶어 둡니다.' },
+  sweep: { profile: 'botbigparty', title: '여러 명의로 쓸어 담기', what: '명의마다 매번 여러 석을 붙여 잡아 한 열차를 쓸어 담습니다.' },
+};
+
+const MACROS = {
+  botb: {
+    title: '흔한 예매 매크로',
+    what: '브라우저 화면을 일정한 간격으로 빠르게 누릅니다. 판매가 열리는 순간 새로고침하고, 매수 제한에 걸리면 인원을 줄여 다시 시도합니다.',
+    expect: '빠르고 일정한 간격 · 사람 손으로 불가능한 단계 속도',
+    env: (o) => ({ COUNT: o.accounts, PARTY: o.seats, HEADLESS: o.show ? 'no' : 'yes' }),
+  },
+  botc: {
+    title: '규칙을 아는 봇',
+    what: '진짜 브라우저로 마우스 궤적을 그리고, 사람처럼 쉬며, 매수 제한을 한 번도 건드리지 않게 움직입니다.',
+    expect: '조회 없이 줄 서기 · 결제 직전 확인 (잘 숨는 편)',
+    env: (o) => ({ ACCOUNTS: o.accounts, SEATS: o.seats, SPREAD_MIN: o.fast ? 0 : 3, HEADLESS: o.show ? '0' : '1' }),
+  },
+  botrotate: {
+    title: '명의 돌려막기 조직',
+    what: '명의·카드·기기를 여러 벌 갖고 한 번에 한 벌씩만 꺼내 씁니다. 계정 사이에 1~2분 간격을 둬 한 무리로 안 보이게 합니다.',
+    expect: '개별 규칙으로는 잘 안 걸림 — 묶음으로 봐야 보임 (가장 숨기 쉬움)',
+    env: (o) => ({ ACCOUNTS: o.accounts, SEATS: o.seats, TIME_SCALE: o.fast ? '0.1' : '1' }),
+  },
+  hoard: {
+    title: '표 쓸어 담기',
+    what: '표를 한꺼번에 많이 사서 쌓아 두려는 봇입니다. 방식: 한 번에 많이 · 결제 없이 묶어 두기 · 여러 명의로 쓸어 담기.',
+    expect: '매수 제한(1회·열차당·명의) · 대량 구매 · 선점만 하고 결제 안 함',
+    styles: Object.fromEntries(Object.entries(HOARD).map(([k, v]) => [k, { title: v.title, what: v.what }])),
+  },
+};
+
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/;
+const MODES = ['all', 'signup', 'buy'];
+const MAX_LINES = 400;
+const TOKEN_CACHE_MS = 60_000;
+const TICKET_MS = 2 * 3600_000;
+
+/** 서울 날짜 YYYY-MM-DD (+n일) · 서울 지금 LocalDateTime */
+const kstDate = (n = 0) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
+const kstNow = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 19);
+
+function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BASE_URL, WIN, requireAdmin = false, allowedBots = null }) {
+  let current = null; // {bot, title, tag, runId, mode, accounts, seats, startedAt, endedAt, code, stopped}
+  let child = null;
+  let starting = false; // 한도 해제를 기다리는 사이 두 번 눌러 두 개가 뜨지 않게
+  let making = false;
+  const lines = [];
+  const clients = new Set();
+  const verified = new Map(); // 토큰 해시 → {role, until}
+  const tickets = new Map();  // 로그 보기 표 → 만료 시각
+
+  const allowed = (name) => !allowedBots || allowedBots.includes(name);
+
+  function emit(ev) {
+    const data = `data: ${JSON.stringify(ev)}\n\n`;
+    for (const c of clients) c.write(data);
+  }
+  function say(line) {
+    const text = String(line).replace(/\r/g, '');
+    if (!text.trim()) return;
+    lines.push(text);
+    if (lines.length > MAX_LINES) lines.shift();
+    emit({ type: 'log', line: text });
+  }
+  function state() {
+    const bots = discoverBots().filter((b) => MACROS[b.name] && allowed(b.name)).map((b) => ({
+      name: b.name, owner: b.owner, ok: b.ok, problem: b.problem, needs: b.needs, ...MACROS[b.name], env: undefined,
+    }));
+    if (allowed('hoard')) bots.push({ name: 'hoard', owner: '연습 봇', ok: true, problem: '', needs: [], ...MACROS.hoard, maxSeats: 9 });
+    return { baseUrl: BASE_URL, bots, running: !!child || starting, current, contestRunning: contestRunning(), needLogin: requireAdmin };
+  }
+
+  // ── 관리자 ──────────────────────────────────────────────────────
+  /** 서버 모드: 앱에 그 토큰으로 관리자 API를 불러 보고(서명·만료는 앱이 확인), 역할이 SUPERVISOR인지 본다 */
+  async function verify(token) {
+    if (!token) return false;
+    const key = crypto.createHash('sha256').update(token).digest('hex');
+    const hit = verified.get(key);
+    if (hit && hit.until > Date.now()) return hit.role === 'SUPERVISOR';
+    let role = null;
+    try {
+      const r = await fetch(`${BASE_URL}/api/v1/admin/policies`, { headers: { Authorization: `Bearer ${token}` } });
+      if (r.ok) {
+        const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+        role = claims.adm || null;
+      }
+    } catch { /* 앱이 응답하지 않으면 실패 */ }
+    verified.set(key, { role, until: Date.now() + TOKEN_CACHE_MS });
+    return role === 'SUPERVISOR';
+  }
+
+  /** 관리자 API를 부를 토큰: 누른 사람의 토큰, 없으면(PC 모드) .env의 처음 관리자 계정으로 로그인 */
+  async function adminToken(given) {
+    if (given) return given;
+    const env = readEnv();
+    const id = env.JEJARI_ADMIN_BOOTSTRAP_ID || process.env.JEJARI_ADMIN_BOOTSTRAP_ID;
+    const pw = env.JEJARI_ADMIN_BOOTSTRAP_PASSWORD || process.env.JEJARI_ADMIN_BOOTSTRAP_PASSWORD;
+    if (!id || !pw) throw new Error('.env에 관리자 계정(JEJARI_ADMIN_BOOTSTRAP_ID/_PASSWORD)이 없습니다');
+    const l = await fetch(`${BASE_URL}/api/v1/admin/auth/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ loginId: id, password: pw }),
+    });
+    if (!l.ok) throw new Error(`관리자 로그인 ${l.status}`);
+    return (await l.json()).accessToken;
+  }
+
+  async function admin(token, method, p, body) {
+    const r = await fetch(BASE_URL + p, {
+      method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const t = await r.text();
+    let j = null;
+    try { j = t ? JSON.parse(t) : null; } catch { /* 본문 없음 */ }
+    if (!r.ok) throw new Error(`${method} ${p} → ${r.status} ${j?.message || ''}`.trim());
+    return j;
+  }
+
+  /** 가입·로그인 한도를 봇이 들어오는 주소만 1시간 풀기 (day.sh relax_start와 같음). 실패해도 매크로는 시작한다 */
+  async function relax(given) {
+    try {
+      const token = await adminToken(given);
+      const local = /:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(BASE_URL);
+      for (const ip of local ? ['', '127.0.0.1', '0:0:0:0:0:0:0:1'] : ['']) {
+        await admin(token, 'POST', '/api/v1/admin/auth-relax', { hours: 1, reason: 'demo macro, auto off in 1h', ip });
+      }
+      say('가입·로그인 한도를 봇 주소만 1시간 풀었습니다 (시간이 지나면 저절로 평소 한도)');
+    } catch (e) {
+      say(`한도 해제 건너뜀: ${e.message}`);
+    }
+  }
+
+  /**
+   * 사재기 시연용 명절 행사 운행. 일반 운행은 상시 한도(1회 9석·열차당 10석)라 사재기가 잘 안 막힌다.
+   * 봇 대회의 setup.sh와 같은 순서(행사 → 운행 → 판매 열기)를 관리자 API로 바로 한다. 열차 1, 오늘 + 70일부터 빈 날
+   */
+  async function holidayRun(given) {
+    if (making) throw new Error('명절 운행을 만드는 중입니다');
+    making = true;
+    try {
+      const token = await adminToken(given);
+      say('사재기 시연용 명절 행사 운행 만드는 중…');
+      const TRAIN = 1;
+      let days = 70;
+      let date = kstDate(days);
+      for (let i = 0; i < 30; i++) {
+        const exist = await admin(token, 'GET', `/api/v1/admin/runs?from=${date}&to=${date}&trainId=${TRAIN}`);
+        if (!exist?.length) break;
+        days += 1;
+        date = kstDate(days);
+      }
+      const stamp = new Date().toISOString().replace(/\D/g, '').slice(2, 12);
+      const ev = await admin(token, 'POST', '/api/v1/admin/sale-events',
+        { name: `demo-hoard-${stamp}`, holidayFrom: date, holidayTo: date, saleOpenAt: kstNow(), status: 'OPEN' });
+      const bulk = await admin(token, 'POST', '/api/v1/admin/runs', { trainId: TRAIN, from: date, to: date, saleEventId: ev.saleEventId });
+      const runId = bulk?.created?.[0];
+      if (!runId) throw new Error(`운행이 만들어지지 않았습니다 (${date})`);
+      let run = await admin(token, 'GET', `/api/v1/admin/runs/${runId}`);
+      if (run.status === 'SCHEDULED') run = await admin(token, 'POST', `/api/v1/admin/runs/${runId}/open`, {});
+      if (run.status !== 'ON_SALE') throw new Error(`판매 중이 아닙니다 (${run.status})`);
+      say(`명절 행사 운행 ${runId} (행사 ${ev.saleEventId}, ${date}) — 1회 4석 · 열차당 4석 · 명절 8석 한도`);
+      return { runId, saleEventId: ev.saleEventId, runDate: date };
+    } catch (e) {
+      say(`명절 운행을 만들지 못했습니다: ${e.message}`);
+      throw e;
+    } finally {
+      making = false;
+    }
+  }
+
+  // ── 실행 ────────────────────────────────────────────────────────
+  async function start(b, token) {
+    if (child || starting) throw new Error('매크로가 이미 돌고 있습니다. 먼저 멈추세요');
+    if (contestRunning()) throw new Error('봇 대회가 진행 중이라 매크로를 시작하지 않습니다');
+    if (!allowed(b.bot)) throw new Error(`이 서버에서는 ${b.bot}를 돌리지 않습니다`);
+    const hoard = b.bot === 'hoard' ? HOARD[b.style] || HOARD.big : null;
+    const bot = hoard
+      ? { name: 'hoard', ok: true, dir: PRACTICE, cmd: ['node', 'run.mjs'], env: {} }
+      : discoverBots().find((x) => x.name === b.bot && MACROS[x.name]);
+    if (!bot) throw new Error('botb · botc · botrotate · 사재기 중에서 고르세요');
+    if (!bot.ok) throw new Error(`${bot.name}를 돌릴 수 없습니다: ${bot.problem}`);
+    const mode = MODES.includes(b.mode) ? b.mode : 'all';
+    const runId = Number(b.runId);
+    if (mode !== 'signup' && !(Number.isInteger(runId) && runId > 0)) throw new Error('열차(운행)를 고르세요');
+    const tag = String(b.tag || '').trim();
+    if (!/^[a-z0-9]{1,7}$/.test(tag)) throw new Error('태그는 영문 소문자·숫자 1~7자');
+    const station = (s, d) => (/^[0-9A-Za-z]{1,20}$/.test(String(s || '')) ? String(s) : d);
+    const o = {
+      accounts: Math.min(6, Math.max(1, Number(b.accounts) || 3)),
+      seats: Math.min(hoard ? 9 : 4, Math.max(1, Number(b.seats) || 2)),
+      fast: b.fast !== false, show: !!b.show && !requireAdmin, // 서버에는 화면이 없다
+    };
+    lines.length = 0;
+    current = { bot: bot.name, title: MACROS[bot.name].title + (hoard ? ` · ${hoard.title}` : ''), tag, runId: runId || null, mode,
+      accounts: o.accounts, seats: o.seats, startedAt: new Date().toISOString(), endedAt: null, code: null, stopped: false };
+    emit({ type: 'state', state: state() });
+    say(`${bot.name} (${current.title}) 시작 — 태그 ${tag} · 운행 ${runId || '-'} · 명의 ${o.accounts} × ${o.seats}석 · ${mode}${o.fast ? ' · 시연용 빠르게' : ''}`);
+    starting = true;
+    try {
+      if (b.relax) await relax(token);
+    } finally {
+      starting = false;
+    }
+
+    const env = {
+      ...process.env, ...bot.env,
+      ...(hoard ? { PROFILES: hoard.profile, ACCOUNTS: o.accounts, PARTY: o.seats, HUMANS: 0, VERBOSE: 1 } : MACROS[bot.name].env(o)),
+      BASE_URL, RUN_ID: runId ? String(runId) : '', TAG: tag, MODE: mode,
+      FROM: station(b.from, '3900023'), TO: station(b.to, '3900114'),
+      NODE_PATH: nodePath(discoverBots()), MSYS_NO_PATHCONV: '1',
+    };
+    for (const k of Object.keys(env)) env[k] = String(env[k]);
+    const [cmd, ...args] = bot.cmd;
+    child = spawn(cmd, args, { cwd: bot.dir, env, detached: !WIN, windowsHide: true });
+    let buf = '';
+    const onData = (chunk) => {
+      buf += chunk.toString('utf8');
+      const parts = buf.split('\n');
+      buf = parts.pop();
+      for (const l of parts) say(l);
+    };
+    child.stdout.on('data', onData);
+    child.stderr.on('data', onData);
+    child.on('error', (e) => say(`실행 실패: ${e.message}`));
+    const limit = setTimeout(() => { say('30분이 지나 멈춥니다'); killTree(child); }, 30 * 60000);
+    child.on('close', (code) => {
+      clearTimeout(limit);
+      if (buf.trim()) say(buf);
+      current.endedAt = new Date().toISOString();
+      current.code = code ?? -1;
+      say(current.stopped ? '멈췄습니다' : code === 0 ? '끝났습니다' : `끝났습니다 (종료 코드 ${code})`);
+      say(`결과 보기: 관리자 화면 위험 사용자(A-05)·케이스(A-06), 또는 loadtest/tools/eval_contest.sh ${tag} ${current.runId || '<운행>'}`);
+      child = null;
+      emit({ type: 'state', state: state() });
+    });
+  }
+
+  function stop() {
+    if (!child) return;
+    current.stopped = true;
+    say('멈추는 중…');
+    killTree(child);
+  }
+
+  // ── HTTP ───────────────────────────────────────────────────────
+  function cors(req, res) {
+    if (requireAdmin) return true; // 서버 모드는 같은 주소(Caddy 뒤)에서만 부른다. CORS 헤더를 내보내지 않는다
+    const origin = req.headers.origin;
+    if (origin && LOCAL_ORIGIN.test(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      // 같은 와이파이의 사설 IP 화면에서 부를 때 Chrome의 사설망 접근 사전 확인에 답한다
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+      return true;
+    }
+    return !origin; // 출처 없는 요청(curl 등)은 그대로 둔다
+  }
+
+  /** /api/macro… 요청이면 처리하고 true */
+  async function handle(req, res, url, body, json) {
+    if (!url.pathname.startsWith('/api/macro')) return false;
+    const allowedOrigin = cors(req, res);
+    if (req.method === 'OPTIONS') {
+      res.writeHead(allowedOrigin ? 204 : 403);
+      res.end();
+      return true;
+    }
+    if (!allowedOrigin) {
+      json(res, 403, { error: '이 PC·사설망 주소의 화면에서만 부를 수 있습니다' });
+      return true;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/macro') {
+      json(res, 200, state());
+      return true;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/macro/events') {
+      if (requireAdmin) {
+        const until = tickets.get(String(url.searchParams.get('ticket') || ''));
+        if (!until || until < Date.now()) {
+          json(res, 401, { error: '로그 보기 표가 없거나 지났습니다' });
+          return true;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+      res.write(`data: ${JSON.stringify({ type: 'state', state: state() })}\n\n`);
+      for (const l of lines) res.write(`data: ${JSON.stringify({ type: 'log', line: l })}\n\n`);
+      clients.add(res);
+      const ping = setInterval(() => res.write(': ping\n\n'), 15000);
+      req.on('close', () => { clearInterval(ping); clients.delete(res); });
+      return true;
+    }
+    if (req.method !== 'POST') {
+      json(res, 404, { error: '없는 주소' });
+      return true;
+    }
+    // 여기부터는 무언가를 바꾸는 요청. 서버 모드는 관리자(SUPERVISOR)만
+    const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || null;
+    if (requireAdmin && !(await verify(token))) {
+      json(res, 401, { error: '관리자(SUPERVISOR) 로그인이 필요합니다' });
+      return true;
+    }
+    const given = requireAdmin ? token : null;
+    try {
+      if (url.pathname === '/api/macro/ticket') {
+        const t = crypto.randomBytes(18).toString('base64url');
+        tickets.set(t, Date.now() + TICKET_MS);
+        for (const [k, until] of tickets) if (until < Date.now()) tickets.delete(k);
+        json(res, 200, { ticket: t });
+      } else if (url.pathname === '/api/macro/start') {
+        await start(await body(req), given);
+        json(res, 200, { ok: true, state: state() });
+      } else if (url.pathname === '/api/macro/holiday-run') {
+        json(res, 200, await holidayRun(given));
+      } else if (url.pathname === '/api/macro/stop') {
+        stop();
+        json(res, 200, { ok: true });
+      } else {
+        json(res, 404, { error: '없는 주소' });
+      }
+    } catch (e) {
+      json(res, 400, { error: e.message });
+    }
+    return true;
+  }
+
+  return { handle, stop, running: () => !!child };
+}
+
+module.exports = { create, MACROS };
