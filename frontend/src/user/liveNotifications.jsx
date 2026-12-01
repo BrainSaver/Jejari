@@ -119,7 +119,7 @@ export function UrgentBanner({ urgent, onClose }) {
 export function NoticeCard({ icon = 'train', tone, title, body, onClose, urgent = false, style, children }) {
   return (
     <section className={'notice' + (tone ? ' ' + tone : '')} style={style} {...(urgent ? { role: 'alert', 'aria-live': 'assertive' } : { 'aria-label': title })}>
-      <span className="notice-ic" aria-hidden="true"><Icon name={icon} /></span>
+      <span className="notice-ic wave" aria-hidden="true"><Icon name={icon} /></span>
       <div className="notice-tx">
         <b className="notice-t">{title}</b>
         <p className="notice-s">{body}</p>
