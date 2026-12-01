@@ -127,6 +127,8 @@
 | 예매 안내 챗봇 (Groq 도구 호출로 열차·운임·잔여석 조회, 안내·조회만) | [예매-안내-챗봇](features/예매-안내-챗봇.md) |
 | 로컬 침투 테스트 보안 점검, 정지 회원 차단·User-Agent 정리 | [보고서](security/20261125-로컬-침투테스트-보안점검.md), [정지-회원-차단과-요청-입력-정리](features/정지-회원-차단과-요청-입력-정리.md) |
 | 대기열 k6 시나리오 4종 (처리량·차단율·순번 조정·진입 한계) | `k6/queue/README.md` |
+| 사용자 화면 디자인 통일: 승차권 카드·알림 카드·안내 줄 (12-01) | [승차권-카드와-알림-카드](features/승차권-카드와-알림-카드.md) |
+| 트래픽 관제: 바뀐 순간만 움직이는 표시, 왼쪽 색 띠 정리 (12-01) | [트래픽-관제-바뀐-순간-표시](features/트래픽-관제-바뀐-순간-표시.md) |
 
 테스트: 처음(11-16) 인프라 없이 도는 39개(대기열 웹·좌석 토큰 인터셉터·개발 모드 보안·Redis 장애 처리·HMAC 19개)와 Redis 통합 57개(`./gradlew infraTest`, 실제 Redis 필요). 이후 `SeatRateLimiterInfraTest`, `GuestInfraTest`(13개), `SecurityAuditInfraTest`, `UserAgentsTest`, 동시성 T41·T42·T44, `ChatServiceTest`를 더함.
 
