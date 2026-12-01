@@ -533,3 +533,30 @@
 /* 예매 내역 결제 대기 표: [결제하기]·[선점 취소]를 같은 크기로 나란히 */
 .user .res-acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .user .res-acts>.btn{width:100%;min-height:50px;padding:8px 10px;font-size:16px}
+
+/* 시연용 화면 매크로 (ScreenMacro.jsx): 빨간 커서 + 왼쪽 아래 진행 패널. 틀 바깥(body)에 붙어 .user로 감싸지 않는다 */
+.dlg.macro .mc-where{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:12px 0 4px}
+.dlg.macro .mc-where label{display:flex;flex-direction:column;gap:2px;border:2px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;font-size:13.5px;line-height:1.45;color:var(--mut)}
+.dlg.macro .mc-where label b{font-size:15px;color:var(--ink)}
+.dlg.macro .mc-where label.on{border-color:var(--stop);background:rgba(200,40,40,.06)}
+.dlg.macro .mc-where label.off{opacity:.55;cursor:not-allowed}
+.dlg.macro .mc-where input{position:absolute;opacity:0;pointer-events:none}
+.dlg.macro .mc-where label:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.dlg.macro .mc-red{color:var(--stop)}
+#__screen_macro_cursor{position:fixed;left:0;top:0;z-index:2147483646;pointer-events:none;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;
+  background:rgba(225,29,46,.85);border:3px solid #fff;box-shadow:0 0 0 2px rgba(225,29,46,.55),0 4px 14px rgba(0,0,0,.35);transition:width .12s,height .12s,margin .12s}
+#__screen_macro_cursor span{position:absolute;left:20px;top:14px;background:#e11d2e;color:#fff;font:900 11px/1 system-ui,sans-serif;letter-spacing:.04em;padding:3px 6px;border-radius:6px;white-space:nowrap}
+#__screen_macro_cursor.down{width:14px;height:14px;margin:-7px 0 0 -7px;box-shadow:0 0 0 10px rgba(225,29,46,.25),0 4px 14px rgba(0,0,0,.35)}
+.sm-panel{position:fixed;left:16px;bottom:16px;z-index:2147483640;width:min(380px,calc(100vw - 32px));background:#101b29;color:#e3ecf8;border-radius:14px;
+  box-shadow:0 12px 36px rgba(0,0,0,.35);border:2px solid #e11d2e;padding:12px 14px;font-size:13px;line-height:1.5}
+.sm-panel .sm-head{display:flex;align-items:center;gap:8px}
+.sm-panel .sm-head b{font-size:14.5px}
+.sm-panel .sm-step{flex:1;color:#ffb4bb;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sm-panel button{background:#fff;color:#101b29;border:0;border-radius:8px;padding:5px 12px;font:inherit;font-weight:900;cursor:pointer}
+.sm-panel .sm-final{margin:10px 0 4px;background:#e11d2e;color:#fff;border-radius:10px;padding:10px 12px;font-size:16px;font-weight:900;line-height:1.4}
+.sm-panel.done .sm-final,.sm-panel.stopped .sm-final{background:#3a4a60}
+.sm-panel .sm-blocks{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.sm-panel .sm-blocks li{background:rgba(225,29,46,.18);border-left:4px solid #e11d2e;border-radius:6px;padding:4px 8px;font-weight:700;color:#ffd5d9}
+.sm-panel .sm-log{margin:8px 0 0;padding:0 0 0 18px;color:#b8c7dc;font-size:12px;max-height:150px;overflow:hidden}
+@media (max-width:600px){.sm-panel{left:8px;right:8px;bottom:8px;width:auto;font-size:12px}.sm-panel .sm-log{max-height:84px}}
+@media (prefers-reduced-motion:reduce){#__screen_macro_cursor{transition:none}}
