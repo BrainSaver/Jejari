@@ -2,7 +2,7 @@
 
 명절 열차 공정 예매 시스템의 전체 데이터 구조입니다. 짧은 시간에 몰리는 예매 트래픽을 대기열로 제어하고, 좌석을 중복 없이 공정한 순서로 판매하며, 되팔이·반복 취소가 의심되는 이용자를 행동 데이터로 찾아 대기 순번을 뒤로 미루고 CCTV처럼 되돌아볼 수 있게 하는 데 필요한 테이블을 모았습니다.
 
-> 스키마 v45 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-12-01
+> 스키마 v46 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-12-01
 > 이 문서는 편집기에서 자동 생성됩니다. 내용을 바꾸려면 편집기 HTML을 고친 뒤 `node tools/erd-md.js`로 다시 만드세요.
 > 예매·결제·취소·이벤트 발행의 트랜잭션 순서와 SQL은 [동시성 절차](concurrency.md)에 있습니다. 비고의 `§` 번호가 그 문서의 절입니다.
 
@@ -635,6 +635,7 @@ Oracle
 | fare.senior_discount_rate | 0.3 | 1 | NUMBER | 경로 할인율 (어른 운임에서 뺄 비율, 0~0.7). 할인 운임은 100원 미만 버림. 코레일 KTX 기준 30% |
 | payment.captcha_enabled | N | 1 | STRING | Y면 결제 전 캡챠(Cloudflare Turnstile) 사용, N이면 끔. .env에 Turnstile 키가 있어야 실제로 켜짐 (concurrency.md §7.5-8) |
 | risk.rule.instant_step_window_sec | 3600 | 1 | NUMBER | 사람 손으로 불가능한 단계 속도를 그 자리에서 셀 때 명의별 횟수를 들고 있는 시간(초, 60~86400). 기준은 risk.rule.inhuman_step_ms·inhuman_step.t1 |
+| demo.macro_button | N | 1 | STRING | Y면 사용자 화면의 [매크로 바로 실행] 버튼이 모든 방문자에게 보임(발표·리허설 동안만), N이면 ?demo=1로 연 브라우저만 |
 
 <a id="common-code"></a>
 #### `common_code` 공통 코드 (확장)
@@ -2628,6 +2629,7 @@ Oracle
 | v43 | 걸린 사람 처리 흐름 Redis 키 3개 (길동현 요청): risk:pause:{memberId}(멈춘 케이스 ID SET, TTL 없음)·risk:pass:{memberId}(본인 재확인 통과, 15분)·risk:selfcheck:{memberId}:{yyyyMMdd}(오늘 재확인 횟수, 2일). Oracle 변경 없음 — 서버 DB 패치 필요 없음 |
 | v44 | 결제 전 캡챠: app_policy payment.captcha_enabled(Y/N, 기본 N) · Redis captcha:fail·captcha:pending (길동현 요청). 테이블 변경 없음. 기존 DB는 db/patch/v44.sql |
 | v45 | 사람 손으로 불가능한 단계 속도를 그 자리에서 (강동균): Redis risk:seatview:{memberId}:{runId}(좌석표 본 시각, 30분)·risk:fast:{ciHash}(1초 미만 단계 횟수), app_policy risk.rule.instant_step_window_sec 3600. 좌석표→선점·선점→결제가 1초 미만인 두 번째에 선점·결제를 바로 막음 (concurrency.md §2.1, §7.5). DB는 db/patch/v45.sql |
+| v46 | 발표 시연 버튼 스위치 (강동균, 팀장 요청): app_policy demo.macro_button(Y/N, 기본 N) — Y면 [매크로 바로 실행]이 모든 방문자에게. 테이블 변경 없음. 기존 DB는 db/patch/v46.sql |
 
 ## 참고 자료
 
