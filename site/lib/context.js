@@ -76,7 +76,7 @@ export function buildBrief(files, uiList) {
   return [
     '[프로젝트 지도]',
     `제자리(Jejari): ${overview || '명절 열차 공정 예매 시스템. 5명이 3주 동안 만드는 팀 프로젝트.'}`,
-    '기술: Spring Boot, Spring Data JPA, Kafka, Oracle(예약·결제), MongoDB(행동 로그), Redis(대기열·좌석 선점·캐시), Python, k6, Docker Compose.',
+    '기술: Spring Boot, Spring Data JPA, Kafka, Oracle(예약·결제), MongoDB(행동 로그), Redis(대기열·좌석 선점·캐시), Python(위험 점수 모델 Isolation Forest), React·Vite 화면(회원·관리자 Ant Design), SSE(취소표 알림 실시간), Cloudflare Turnstile(결제 전 캡챠), Prometheus·Grafana(관제·경보), Caddy, k6, Playwright E2E, Docker Compose 공용 서버.',
     roles.length ? '역할:\n' + roles.join('\n') : '',
     '문서와 목차:',
     `- 기획서 (README.md): ${readmeToc}`,

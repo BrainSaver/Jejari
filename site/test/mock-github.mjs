@@ -29,8 +29,9 @@ function putCommit({ tree, parents, message, author }) {
 
 // 시드: 레포 문서 파일
 const seed = {};
-const add = (rel) => { const p = path.join(ROOT, rel); if (fs.existsSync(p)) seed[rel] = fs.readFileSync(p, 'utf8'); };
-['README.md', 'docs/기능설계서.md', 'docs/DB설계서.md', 'docs/concurrency.md', 'docs/erd/jejari-erd.html'].forEach(add);
+const IMG = /\.(png|jpe?g|gif|webp)$/i; // 사진은 바이트 그대로 (나머지는 글)
+const add = (rel) => { const p = path.join(ROOT, rel); if (fs.existsSync(p)) seed[rel] = IMG.test(rel) ? fs.readFileSync(p) : fs.readFileSync(p, 'utf8'); };
+['README.md', 'docs/기능설계서.md', 'docs/DB설계서.md', 'docs/concurrency.md', 'docs/erd/jejari-erd.html', 'docs/Jejari_ERD.md'].forEach(add);
 const uiDir = path.join(ROOT, 'docs/ui');
 if (fs.existsSync(uiDir)) fs.readdirSync(uiDir).forEach((f) => add('docs/ui/' + f));
 // 팀원 폴더와 문서 틀
@@ -60,7 +61,8 @@ function diffTrees(t1, t2) {
   for (const k of [...keys].sort()) {
     const a = (t1 || {})[k], b = (t2 || {})[k];
     if (a === b) continue;
-    const A = a ? blobs.get(a).split('\n') : [], B = b ? blobs.get(b).split('\n') : [];
+    const txt = (x) => String(blobs.get(x)).split('\n'); // 사진(Buffer)도 글처럼 비교
+    const A = a ? txt(a) : [], B = b ? txt(b) : [];
     const patch = ['@@ -1 +1 @@', ...A.filter((l) => !B.includes(l)).slice(0, 50).map((l) => '-' + l), ...B.filter((l) => !A.includes(l)).slice(0, 50).map((l) => '+' + l)].join('\n');
     files.push({ filename: k, status: !a ? 'added' : !b ? 'removed' : 'modified', additions: B.filter((l) => !A.includes(l)).length, deletions: A.filter((l) => !B.includes(l)).length, patch, sha: b });
   }
@@ -133,9 +135,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && (r = m(/^\/contents\/(.*)$/))) {
       const c = resolve(q.get('ref') || 'main'); if (!c) return send(res, 404, { message: 'No ref' });
       const t = treeOf(c); const fp = r[1];
+      if (t[fp] && /vnd\.github\.raw/.test(req.headers.accept || '')) { res.writeHead(200, { 'Content-Type': 'application/octet-stream' }); res.end(Buffer.from(blobs.get(t[fp]))); return; }
       if (t[fp]) return send(res, 200, { type: 'file', path: fp, sha: t[fp], content: Buffer.from(blobs.get(t[fp])).toString('base64'), encoding: 'base64' });
       const kids = Object.keys(t).filter((k) => k.startsWith(fp + '/') && !k.slice(fp.length + 1).includes('/'));
-      if (kids.length) return send(res, 200, kids.map((k) => ({ type: 'file', name: k.split('/').pop(), path: k, sha: t[k] })));
+      const dirs = [...new Set(Object.keys(t).filter((k) => k.startsWith(fp + '/') && k.slice(fp.length + 1).includes('/')).map((k) => k.slice(fp.length + 1).split('/')[0]))];
+      if (kids.length || dirs.length) return send(res, 200, [...dirs.map((d) => ({ type: 'dir', name: d, path: `${fp}/${d}`, sha: sha1('dir:' + fp + d) })), ...kids.map((k) => ({ type: 'file', name: k.split('/').pop(), path: k, sha: t[k] }))]);
       return send(res, 404, { message: 'Not Found' });
     }
     if (req.method === 'PUT' && (r = m(/^\/contents\/(.*)$/))) {

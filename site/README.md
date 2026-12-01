@@ -49,6 +49,10 @@ site/
 | DB설계 · ERD | `docs/DB설계서.md`, `docs/erd/jejari-erd.html` (편집기), 저장은 `docs/erd/exports/{이름}-{날짜}.json` |
 | 화면설계 | `docs/ui/index.json` (목록), `docs/ui/{화면ID}.md` (설명), `docs/ui/{화면ID}.html` (시안) |
 | 동시성 | `docs/concurrency.md` |
+| DB설계 · 종합 ERD 문서 | `docs/Jejari_ERD.md` (읽기 전용, `tools/erd-md.js`가 생성) |
+| 팀원 문서 | `docs/{이름}/` 아래 개발일지·기능 문서·트러블슈팅·기여 정리, **기타 문서**(폴더 바로 아래 글과 `security/` 같은 하위 폴더 한 단계 안의 글) |
+
+팀원 문서 속 사진(`![](img/a.png)`처럼 상대 경로)은 화면이 문서 위치 기준으로 풀어 `/api/img?path=…`로 부릅니다. 서버는 팀원 폴더 안의 png·jpg·gif·webp만 내주고, 로그인하지 않으면 main만 봅니다.
 
 ## 처음 설정 (한 번)
 
