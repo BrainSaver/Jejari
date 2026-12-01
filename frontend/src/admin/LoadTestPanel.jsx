@@ -40,6 +40,7 @@ const LABELS = {
 // 게이지 아래 눈금 (실측한 값)
 const MARKS = { USERS: [[VERIFIED.journey, '200명 예매 200/200'], [VERIFIED.users, '300명 오류 0%']] };
 
+const LOCAL_PAGE = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
 const seoulBusan = (r) => (r.origin?.includes('서울') && r.dest?.includes('부산') ? 1 : 0);
 
 function todayTag() {
@@ -101,15 +102,22 @@ export function useLoadTest({ agent, relax, onRelaxChanged }) {
   ];
 
   const relaxNow = async () => {
-    await post('/api/v1/admin/auth-relax', {
-      ip: null, // 이 화면을 연 PC = k6를 돌릴 PC
-      hours: Number(hours),
-      reason: `빅데이터 시연 k6 시나리오 11 ${v.USERS}명 운행 ${runId} 태그 ${tag}`,
-      signupPerHour: signupSet,
-      loginPerMin: loginSet,
-    });
+    // 이 화면을 연 PC = k6를 돌릴 PC (ip: null = 서버가 본 내 주소). 공용 서버에서는 화면과 k6가 같은 공인 IP 하나.
+    // 이 PC에서 띄운 개발 화면이면 화면(vite 프록시)은 ::1, k6는 127.0.0.1로 붙을 수 있어 둘 다 푼다 (macro.js와 같은 이유)
+    const ips = LOCAL_PAGE ? [null, '127.0.0.1', '0:0:0:0:0:0:0:1'] : [null];
+    for (const ip of ips) {
+      await post('/api/v1/admin/auth-relax', {
+        ip,
+        hours: Number(hours),
+        reason: `빅데이터 시연 k6 시나리오 11 ${v.USERS}명 운행 ${runId} 태그 ${tag}`,
+        signupPerHour: signupSet,
+        loginPerMin: loginSet,
+      });
+    }
     setMade({ at: new Date() });
     onRelaxChanged?.();
+    // 서버는 인증 정책을 1초 캐시한다 (AuthPolicy). 바로 k6를 시작하면 첫 가입이 옛 한도로 429가 나서 기다렸다 시작 (12-01 로컬 확인)
+    await new Promise((r) => setTimeout(r, 2000));
   };
   // 이미 이 값 이상으로 풀려 있으면 다시 풀지 않는다
   const relaxEnough = relax?.active && (relax.signupPerHour ?? 0) >= signupSet && (relax.loginPerMin ?? 0) >= loginSet;

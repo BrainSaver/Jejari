@@ -113,7 +113,8 @@ public class AuthRelaxService {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST, "사유를 " + MIN_REASON + "자 이상 적어 주세요.");
 		}
 
-		List<String> hashes = new ArrayList<>(auth.relaxActive() ? auth.relaxIpHashes() : Set.of());
+		// 캐시(1초)가 아닌 지금 저장된 목록에 더한다. 연달아 풀 때 앞의 IP가 지워지지 않게
+		List<String> hashes = new ArrayList<>(auth.relaxIpHashesFresh());
 		String mine = pseudonymizer.ip(ip);
 		hashes.remove(mine);
 		hashes.add(mine);
