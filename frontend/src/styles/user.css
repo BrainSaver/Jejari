@@ -414,3 +414,55 @@
 }
 .user .grp-chk.wrap{white-space:normal;align-items:flex-start;line-height:1.5}
 .user .grp-list li{font-size:14.5px}
+
+/* ── 승차권 모양 카드 (검색 결과·예매 내역: .ticket.h.rail) ─────────────────────────────
+   위 색 띠(상태 색) + 점선 절취선 + 절취선 양끝 반원 홈 + 오른쪽 그루터기 아래 바코드 + 흐린 열차 그림.
+   홈이 테두리를 끊어 보이도록 테두리는 border 대신 안쪽 그림자로 그린다 (자식이 안쪽 그림자 위에 그려짐) */
+.user .ticket.rail{--band:var(--ink);--band-fg:#fff;--notch:var(--paper);border:0;padding:48px 18px 18px;box-shadow:inset 0 0 0 2px var(--line),0 6px 16px rgba(92,75,51,.08)}
+.user .ticket.rail:has(.st.go:not([hidden])){--band:var(--go)}
+.user .ticket.rail:has(.st.stop:not([hidden])){--band:var(--stop)}
+.user .ticket.rail:has(.st.amber:not([hidden])){--band:var(--amber);--band-fg:var(--ink)}
+.user .ticket.rail.past{--band:var(--faint)}
+.user .ticket.rail.hold{box-shadow:inset 0 0 0 2px var(--amber),0 6px 16px rgba(92,75,51,.08)}
+.user .ticket.rail::before{right:0;bottom:auto;width:auto;height:30px;background:var(--band)!important;color:var(--band-fg);content:"JEJARI · RAILWAY TICKET";content:"JEJARI · RAILWAY TICKET" / "";font:800 11px/30px var(--sans);letter-spacing:.16em;text-align:right;padding:0 18px}
+.user .ticket.rail>.perf{position:relative;margin:16px -18px;border-top:2px dashed var(--line)}
+.user .ticket.rail>.perf::before,.user .ticket.rail>.perf::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:var(--notch);box-shadow:inset 0 0 0 2px var(--line)}
+.user .ticket.rail>.perf::before{left:-11px}
+.user .ticket.rail>.perf::after{right:-11px}
+.user .ticket.rail>.perf+div::after{content:"";display:block;height:20px;width:min(150px,100%);margin:14px 0 0 auto;opacity:.5;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 4px,var(--ink) 4px 5px,transparent 5px 7px,var(--ink) 7px 10px,transparent 10px 11px,var(--ink) 11px 12px,transparent 12px 15px)}
+@media (min-width:960px){
+  .user .ticket.rail.h{padding:48px 28px 22px 30px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 90' fill='none' stroke='%23D5CBB8' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 70H236c26 0 52-8 56-20-14-16-46-29-86-30H30C16 20 8 28 8 40Z'/%3E%3Cpath d='M206 20c14 9 40 22 86 30M30 36h150M30 50h150M70 36v14M110 36v14M150 36v14M196 36l24 3v11h-24ZM0 82h300'/%3E%3Ccircle cx='52' cy='72' r='6'/%3E%3Ccircle cx='92' cy='72' r='6'/%3E%3Ccircle cx='182' cy='72' r='6'/%3E%3Ccircle cx='222' cy='72' r='6'/%3E%3C/svg%3E") no-repeat 300px calc(100% - 8px)/240px auto}
+  .user .ticket.rail.h>.perf{margin:-48px 0 -22px;border-top:0;border-left:2px dashed var(--line)}
+  .user .ticket.rail.h>.perf::before,.user .ticket.rail.h>.perf::after{left:-12px;right:auto}
+  .user .ticket.rail.h>.perf::before{top:-11px}
+  .user .ticket.rail.h>.perf::after{top:auto;bottom:-11px}
+  .user .ticket.rail.h>div:first-child{position:relative}
+}
+
+/* ── 알림 안내 카드 (NoticeCard): 둥근 열차 아이콘 + 종 배지, 굵은 제목, 둥근 버튼, 닫기 ── */
+.user .notice{position:relative;display:flex;align-items:center;gap:18px;padding:18px 52px 18px 22px;border-radius:16px;overflow:hidden;background:linear-gradient(100deg,var(--card) 35%,var(--sign-t) 100%);box-shadow:inset 6px 0 0 var(--ink),inset 0 0 0 1px var(--line),0 6px 18px rgba(22,36,54,.08)}
+.user .notice::after{content:"";position:absolute;right:-24px;bottom:-12px;width:220px;height:70px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 90' fill='none' stroke='%23D5CBB8' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 70H236c26 0 52-8 56-20-14-16-46-29-86-30H30C16 20 8 28 8 40Z'/%3E%3Cpath d='M206 20c14 9 40 22 86 30M30 36h150M30 50h150M70 36v14M110 36v14M150 36v14M196 36l24 3v11h-24ZM0 82h300'/%3E%3Ccircle cx='52' cy='72' r='6'/%3E%3Ccircle cx='92' cy='72' r='6'/%3E%3Ccircle cx='182' cy='72' r='6'/%3E%3Ccircle cx='222' cy='72' r='6'/%3E%3C/svg%3E") no-repeat center/contain;opacity:.55;pointer-events:none}
+.user .notice>*{position:relative;z-index:1}
+.user .notice-ic{flex:none;width:58px;height:58px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center}
+.user .notice-ic>.ic{width:30px;height:30px}
+.user .notice-ic i{position:absolute;top:-3px;right:-5px;width:24px;height:24px;border-radius:50%;background:var(--sign);color:var(--ink);display:grid;place-items:center;box-shadow:0 0 0 3px var(--card)}
+.user .notice-ic i .ic{width:14px;height:14px;stroke-width:2.4}
+.user .notice-tx{flex:1;min-width:0}
+.user .notice-t{display:block;font-size:18px;line-height:1.4;font-weight:900;color:var(--ink)}
+.user .notice-s{margin:3px 0 0;font-size:14.5px;line-height:1.55;color:var(--mut);font-weight:500}
+.user .notice-btn{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:50px;padding:0 18px 0 20px;border:0;border-radius:999px;background:var(--ink);color:#fff;font-weight:900;font-size:16px;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.2);white-space:nowrap}
+.user .notice-btn:hover{background:#0A1B36}
+.user .notice-btn .ic{width:19px;height:19px;color:var(--sign)}
+.user .notice-btn .chev{font-size:22px;line-height:1;margin-left:2px}
+.user .notice-x{position:absolute;z-index:2;top:8px;right:8px;width:36px;height:36px;border:0;border-radius:50%;background:none;color:var(--faint);font-size:24px;line-height:1;cursor:pointer}
+.user .notice-x:hover{background:var(--line2);color:var(--ink)}
+@media (max-width:599px){
+  .user .notice{flex-wrap:wrap;gap:12px 14px;padding:16px 44px 16px 18px}
+  .user .notice-ic{width:48px;height:48px}
+  .user .notice-ic>.ic{width:25px;height:25px}
+  .user .notice-tx{flex:1 1 calc(100% - 64px)}
+  .user .notice-t{font-size:16.5px}
+  .user .notice-s{font-size:13.5px}
+  .user .notice-btn{width:100%;justify-content:center;margin-right:-26px}
+  .user .notice::after{right:-30px;width:170px}
+}

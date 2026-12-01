@@ -6,7 +6,7 @@ import { ConfirmButton } from '../admin/ui.jsx';
 import { GRADE, hm, shortDate } from './fmt.js';
 import RouteLine from './RouteLine.jsx';
 import { useMember } from './useMember.js';
-import { LIVE_EVENT, canAskBrowserNotification } from './liveNotifications.jsx';
+import { LIVE_EVENT, NoticeCard, canAskBrowserNotification } from './liveNotifications.jsx';
 
 /**
  * U-10 취소표 대기 신청·목록 (WL-01·02·03).
@@ -54,7 +54,7 @@ export default function Waitlist() {
     window.addEventListener(LIVE_EVENT, on);
     return () => window.removeEventListener(LIVE_EVENT, on);
   }, []);
-  const [ask, setAsk] = useState(canAskBrowserNotification());
+  const [ask, setAsk] = useState(canAskBrowserNotification() && !closedBefore());
 
   if (checking) return null;
   if (!member) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
@@ -67,11 +67,13 @@ export default function Waitlist() {
       <main className="body">
         <p className="guide"><Icon name="info" /><span>매진된 열차는 여기서 대기를 신청해요. 표가 나오면 이 화면을 켜 둔 채 바로 알려 드려요.</span></p>
         {ask && (
-          <div className="alert sky" style={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Icon name="bell" />
-            <span className="grow">다른 탭을 보고 있어도 취소표가 나오면 바로 알 수 있게 브라우저 알림을 켤까요? 제안은 정해진 시간 안에 결제해야 해요.</span>
-            <button type="button" className="btn sm" onClick={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}>브라우저 알림 켜기</button>
-          </div>
+          <NoticeCard
+            title="취소표가 나오면 바로 알려 드릴게요"
+            body="다른 탭을 보고 있어도 브라우저 알림을 켜 두면 놓치지 않아요. 제안은 정해진 시간 안에 결제해야 해요."
+            action="알림 켜기"
+            onAction={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}
+            onClose={() => { rememberClosed(); setAsk(false); }}
+          />
         )}
         {error && <div className="alert stop" role="alert"><Icon name="info" /><span>{MESSAGES[error.code] || error.message}</span></div>}
         <div className="lay">
@@ -211,4 +213,13 @@ function WaitCard({ w, onChanged }) {
       {msg && <p style={{ color: 'var(--stop)', fontWeight: 700, fontSize: 13.5, margin: '6px 0 0' }}>{msg}</p>}
     </article>
   );
+}
+
+/** 알림 안내 카드를 [×]로 닫았으면 다음에 와도 다시 띄우지 않는다 (이 브라우저에서만) */
+const NOTICE_KEY = 'jejari.waitlist.notice.closed';
+function closedBefore() {
+  try { return localStorage.getItem(NOTICE_KEY) === '1'; } catch { return false; }
+}
+function rememberClosed() {
+  try { localStorage.setItem(NOTICE_KEY, '1'); } catch { /* 저장이 막힌 브라우저는 이번 방문만 닫음 */ }
 }

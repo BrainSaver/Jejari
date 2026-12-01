@@ -106,3 +106,21 @@ export function UrgentBanner({ urgent, onClose }) {
     </div>
   );
 }
+
+/**
+ * 알림 안내 카드: 둥근 열차 아이콘(종 배지) + 굵은 제목·설명 + 둥근 버튼 + 닫기.
+ * 지금은 취소표 대기 화면의 "브라우저 알림 켜기" 안내에 쓴다.
+ */
+export function NoticeCard({ title, body, action, onAction, onClose }) {
+  return (
+    <section className="notice" aria-label={title}>
+      <span className="notice-ic" aria-hidden="true"><Icon name="train" /><i><Icon name="bell" /></i></span>
+      <div className="notice-tx">
+        <b className="notice-t">{title}</b>
+        <p className="notice-s">{body}</p>
+      </div>
+      <button type="button" className="notice-btn" onClick={onAction}><Icon name="bell" />{action}<span aria-hidden="true" className="chev">›</span></button>
+      {onClose && <button type="button" className="notice-x" aria-label="안내 닫기" onClick={onClose}>×</button>}
+    </section>
+  );
+}
