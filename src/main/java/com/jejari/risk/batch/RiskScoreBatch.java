@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -194,6 +195,25 @@ public class RiskScoreBatch {
 			}
 		}
 		return new Result(scored, written, opened, failed, dirty.pending());
+	}
+
+	/**
+	 * 배치를 기다리지 않고 지금 계산한다 (결제 직전, {@link RiskScoreNow}, concurrency.md §7.5-10).
+	 * 배치 락을 잡지 않는다: 같은 대상을 배치와 동시에 계산해도 같은 증거로 같은 값을 쓰고, 케이스는 열린 케이스 유니크 인덱스로
+	 * 하나만 열린다 ({@link SuspiciousCaseOpener#open}). 대상 목록(risk:dirty)에서는 빼지 않는다 — 다음 배치가 다시 봐도
+	 * 바뀐 게 없으면 저장하지 않는다 ({@link #shouldWrite}).
+	 *
+	 * @return 케이스를 연 대상 수
+	 */
+	public int scoreNow(Collection<RiskSubject> subjects) {
+		RiskEngine engine = new RiskEngine(policies.current());
+		int opened = 0;
+		for (RiskSubject s : subjects) {
+			if (score(engine, s, clock.instant()) == Outcome.OPENED) {
+				opened++;
+			}
+		}
+		return opened;
 	}
 
 	/**

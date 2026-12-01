@@ -145,6 +145,10 @@ jejari:
     purchase-window: 30d        # 구매·취소 집계 기간
     decay-refresh-after: 1d     # 새 신호가 없어도 이만큼 지난 점수는 감쇠를 반영해 다시 계산
     signal-listener-enabled: true  # 예약 확정·취소 이벤트 소비 (risk-signal)
+    # 결제 직전 즉시 계산 (RiskScoreNow, concurrency.md §7.5-10): 새 신호가 있는 회원만 배치를 기다리지 않고 그 자리에서
+    score-now: true
+    score-now-cooldown: 10s     # 같은 회원은 이 안에 다시 계산하지 않음
+    score-now-timeout: 1500ms   # 넘으면 기다리지 않고 지금 점수로 판정 (계산은 뒤에서 마저)
   # 공용 서버 수동 배포 버튼 (관리자 화면 A-08, DeployAdminService). 서버 .env에서만 켭니다.
   # 버튼은 서버의 자동 배포 장치(jejari-autodeploy)를 지금 한 번 실행시킬 뿐이라 CI·ERD 확인은 그대로입니다
   ops:

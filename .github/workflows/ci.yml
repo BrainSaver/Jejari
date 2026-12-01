@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   build:
+    # 아래 세 작업 이름(name:)은 서버 자동 배포가 기다리는 검사 목록이다 (deploy/auto-deploy.sh DEPLOY_CHECKS). 바꾸면 거기도 같이
     name: Gradle build (JDK 21)
     runs-on: ubuntu-latest
     timeout-minutes: 20

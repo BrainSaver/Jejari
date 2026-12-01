@@ -179,6 +179,17 @@ for (const q of ['/branches', '/commits', '/graph']) { r = await anon(q + '?fres
 console.log('팀원 문서');
 r = await anon('/list?dir=' + encodeURIComponent('docs/조영준/features') + '&ref=main'); ok(r.status === 200 && r.data.some((f) => f.name.endsWith('.md')), '로그인 없이 팀원 폴더 목록');
 r = await anon('/file?path=' + encodeURIComponent('docs/길동현/contribution.md') + '&ref=main&fresh=8'); ok(r.status === 200, '로그인 없이 기여 정리 보기');
+r = await anon('/list?dir=' + encodeURIComponent('docs/강동균') + '&ref=main'); ok(r.status === 200 && r.data.some((f) => f.name === '보완할-일.md') && r.data.some((f) => f.type === 'dir' && f.name === 'features'), '팀원 폴더 바로 아래 목록 (기타 문서)');
+r = await anon('/file?path=' + encodeURIComponent('docs/강동균/보완할-일.md') + '&ref=main'); ok(r.status === 200, '로그인 없이 기타 문서 보기');
+r = await anon('/file?path=' + encodeURIComponent('docs/김성원/security/20261125-로컬-침투테스트-보안점검.md') + '&ref=main'); ok(r.status === 200, '팀원 하위 폴더(security) 문서 보기');
+r = await anon('/file?path=' + encodeURIComponent('docs/Jejari_ERD.md') + '&ref=main'); ok(r.status === 200 && r.data.content.includes('#'), '로그인 없이 종합 ERD 문서 보기');
+{
+  const res = await fetch(BASE + '/api/img?path=' + encodeURIComponent('docs/강동균/features/img/u03-운행검색.png') + '&ref=main');
+  const buf = new Uint8Array(await res.arrayBuffer());
+  ok(res.status === 200 && res.headers.get('content-type') === 'image/png' && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47, '팀원 문서 사진 (PNG 바이트 그대로)');
+}
+r = await anon('/img?path=' + encodeURIComponent('docs/강동균/../README.png') + '&ref=main'); ok(r.status === 400, '사진 경로 탈출 거부');
+r = await anon('/img?path=' + encodeURIComponent('docs/erd/x.png') + '&ref=main'); ok(r.status === 400, '팀원 폴더 밖 사진 거부');
 r = await anon('/file?path=' + encodeURIComponent('docs/templates/devlog.md') + '&ref=main&fresh=8'); ok(r.status === 200, '개발일지 틀 읽기');
 const DL = 'docs/길동현/devlog/20261116-테스트-일지.md';
 r = await dh('/save', { path: DL, mode: 'file', oldText: null, newText: '# 2026-11-16 · 테스트 일지\n\n## 한 일\n\n- **굵게**\n', message: 'docs(개발일지): 테스트 일지' });

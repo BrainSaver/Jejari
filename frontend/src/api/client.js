@@ -148,10 +148,23 @@ export async function logout() {
  */
 const DEVICE_KEY = 'jejari.device';
 let deviceId = null;
+const fresh = () =>
+  (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+
+/**
+ * 시연용 화면 매크로가 실행마다 <b>새 기기</b>로 돌게 이 탭이 보내는 기기 ID만 바꾼다. 브라우저 저장값은 그대로라
+ * 새로고침하면 원래 기기로 돌아온다. 이렇게 하지 않으면 실행마다 새 계정·새 명의여도 기기가 같아서, 그 기기의 위험 점수
+ * (연결 계정 수·이전 점수의 반감기)가 계속 쌓여 다음 실행이 처음부터 막힌다.
+ * @returns 바꾸기 전 기기 ID
+ */
+export function switchToFreshDevice() {
+  const prev = device();
+  deviceId = fresh();
+  return prev;
+}
+
 function device() {
   if (deviceId) return deviceId;
-  const fresh = () =>
-    (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
   try {
     deviceId = localStorage.getItem(DEVICE_KEY);
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(deviceId || '')) {

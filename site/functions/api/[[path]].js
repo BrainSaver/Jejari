@@ -1,7 +1,7 @@
 // 문서 사이트 API. 읽기는 누구나, 쓰기는 이름+PIN 로그인 후 자기 이름 브랜치에만.
-import { MEMBERS, NAMES, MAIN, REFS, EDITABLE, READABLE, PERSON_FILE, PERSON_DIR, ownerOk, adminOf, repoOf } from '../../lib/config.js';
+import { MEMBERS, NAMES, MAIN, REFS, EDITABLE, READABLE, PERSON_FILE, PERSON_DIR, PERSON_IMG, ownerOk, adminOf, repoOf } from '../../lib/config.js';
 import {
-  gh, GhError, getFile, listDir, putFile, syncMain, compare, conflictFiles, listCommits, slimCommit,
+  gh, GhError, getFile, getRaw, listDir, putFile, syncMain, compare, conflictFiles, listCommits, slimCommit,
 } from '../../lib/github.js';
 import { pinStatus, currentUser, login, logout, resetPin, sessionCookie, clearCookie } from '../../lib/auth.js';
 import { commitMessage, validMessage, askDoc } from '../../lib/groq.js';
@@ -17,7 +17,7 @@ const fail = (status, error, message, extra = {}) => json({ error, message, ...e
 const okPath = (p, list) => typeof p === 'string' && !p.includes('..') && list.some((re) => re.test(p));
 const okRef = (r) => REFS.includes(r);
 // 로그인 안 한 사람은 main의 기획서·기능설계서·DB설계서(ERD 포함)·화면설계·동시성 문서만 볼 수 있다
-const PUBLIC = [/^README\.md$/, /^docs\/concurrency\.md$/, /^docs\/기능설계서\.md$/, /^docs\/DB설계서\.md$/, /^docs\/ui\/[UA]-\d{2}\.(md|html)$/, /^docs\/ui\/index\.json$/, /^docs\/erd\/jejari-erd\.html$/, PERSON_FILE, /^docs\/templates\/[^/]+\.md$/];
+const PUBLIC = [/^README\.md$/, /^docs\/concurrency\.md$/, /^docs\/기능설계서\.md$/, /^docs\/DB설계서\.md$/, /^docs\/ui\/[UA]-\d{2}\.(md|html)$/, /^docs\/ui\/index\.json$/, /^docs\/erd\/jejari-erd\.html$/, /^docs\/Jejari_ERD\.md$/, PERSON_FILE, /^docs\/templates\/[^/]+\.md$/];
 const LOGIN_FIRST = () => fail(401, 'LOGIN', '로그인하면 볼 수 있어요.');
 const authorOf = (name) => ({ name, email: `${name}@users.noreply.jejari.pages.dev` });
 
@@ -357,6 +357,19 @@ export async function onRequest(ctx) {
         return cached(req, 10, async () => {
           const f = await getFile(env, path, ref);
           return f ? json(f, 200) : fail(404, 'NOT_FOUND', '파일이 없어요.');
+        }, gate);
+      }
+      // 팀원 문서 속 사진 (기능 문서의 img/ 등). 마크다운의 상대 경로 사진을 화면이 이 주소로 바꿔 부른다
+      case 'GET /img': {
+        const path = q.get('path') || ''; const ref = q.get('ref') || MAIN;
+        if (!PERSON_IMG.test(path) || path.split('/').includes('..') || !okRef(ref)) return fail(400, 'BAD_PATH', '볼 수 없는 사진이에요.');
+        if (!me && ref !== MAIN) return LOGIN_FIRST();
+        return cached(req, 300, async () => {
+          const buf = await getRaw(env, path, ref);
+          if (!buf) return fail(404, 'NOT_FOUND', '사진이 없어요.');
+          const ext = path.split('.').pop().toLowerCase();
+          const type = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext];
+          return new Response(buf, { status: 200, headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'" } });
         }, gate);
       }
       case 'GET /list': {

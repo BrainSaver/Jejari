@@ -139,7 +139,7 @@ function MacroDialog({ runnerOk, onClose }) {
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
       tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10,
-      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 12 }; // 화면 매크로
+      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 20, device: 'new', refund: true, screenHumans: 10 }; // 화면 매크로 (평시 열차: 1회 9 → 열차당 10 → 하루 20에서 막히기까지 약 9회차)
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
@@ -277,10 +277,30 @@ function MacroDialog({ runnerOk, onClose }) {
     }
   };
   const cur = st?.current;
-  // 화면 매크로: 창을 닫고 이 탭에서 시작 (ScreenMacro가 받음)
-  const startScreen = () => {
+  // 화면 매크로와 같이 예매할 일반 사람: 실행기(이 PC 진행 서버·공용 서버 demo 컨테이너)가 사람 무리를 같은 열차에 띄운다.
+  // 실행기가 없으면 못 씀. 공용 서버는 관리자(SUPERVISOR) 로그인이 있어야
+  const screenHumans = runnerOk && st ? f.screenHumans : 0;
+  const [startingScreen, setStartingScreen] = useState(false);
+  // 화면 매크로: (고르면) 일반 사람을 먼저 띄우고, 창을 닫고 이 탭에서 시작 (ScreenMacro가 받음)
+  const startScreen = async () => {
+    if (screenHumans && needLogin && !token) {
+      setWantAdmin(true);
+      return;
+    }
+    setError(null);
+    setStartingScreen(true);
+    try {
+      if (screenHumans) {
+        await runner('/api/macro/humans', { runId: Number(f.runId), from: f.from, to: f.to, humans: screenHumans }, token);
+      }
+    } catch (e) {
+      setError(e);
+      setStartingScreen(false);
+      return;
+    }
     window.dispatchEvent(new CustomEvent(SCREEN_MACRO_EVENT, { detail: {
-      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds,
+      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds, device: f.device, refund: f.refund,
+      humans: screenHumans, runner: RUNNER, runnerToken: token,
     } }));
     onClose();
   };
@@ -351,7 +371,7 @@ function MacroDialog({ runnerOk, onClose }) {
 
         {((where === 'server' && needLogin) || (where === 'screen' && wantAdmin)) && !token && (
           <form className="mc-login" onSubmit={doLogin}>
-            <p>{where === 'screen' ? <>명절 운행은 <b>관리자(SUPERVISOR)</b>가 만들어요.</> : <>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요.</>} 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
+            <p>{where === 'screen' ? <>명절 운행 만들기와 일반 사람 동시 예매는 <b>관리자(SUPERVISOR)</b>만 할 수 있어요.</> : <>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요.</>} 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
             <div className="mc-grid">
               <label>관리자 ID<input autoComplete="username" value={login.id} onChange={(e) => setLogin({ ...login, id: e.target.value })} required /></label>
               <label>비밀번호<input type="password" autoComplete="current-password" value={login.pw} onChange={(e) => setLogin({ ...login, pw: e.target.value })} required /></label>
@@ -385,10 +405,29 @@ function MacroDialog({ runnerOk, onClose }) {
               <label>최대 회차<select value={f.rounds} onChange={(e) => set('rounds', Number(e.target.value))}>
                 {[6, 12, 20].map((n) => <option key={n} value={n}>{n}회</option>)}
               </select></label>
+              <label>기기<select value={f.device} onChange={(e) => set('device', e.target.value)}>
+                <option value="new">실행마다 새 기기 (따로 시험)</option>
+                <option value="same">이 브라우저 기기 그대로 (다계정 봇 흉내)</option>
+              </select></label>
+              <label>끝나면<select value={f.refund ? 'yes' : 'no'} onChange={(e) => set('refund', e.target.value === 'yes')}>
+                <option value="yes">산 표 돌려주기 (좌석 반환, 녹화는 남음)</option>
+                <option value="no">산 표 그대로 두기</option>
+              </select></label>
+              <label>같이 예매할 일반 사람<select value={screenHumans} disabled={!runnerOk || !st} onChange={(e) => set('screenHumans', Number(e.target.value))}>
+                {[0, 5, 10, 20].map((n) => <option key={n} value={n}>{n ? `${n}명 (같은 열차를 동시에)` : '없음 (매크로만)'}</option>)}
+              </select></label>
             </div>
+            <p className="mut" style={{ fontSize: 13 }}>
+              {runnerOk && st
+                ? <>일반 사람은 실행기가 처음 고른 열차에 띄워요. 사람처럼 둘러보고 쉬면서 사서 매크로보다 늦게 끝나요. 사람이 산 표는 돌려주지 않아요.
+                  {needLogin && !token && <> 시작하면 관리자 로그인을 먼저 물어요.</>}</>
+                : <>매크로 실행기가 꺼져 있어 일반 사람 동시 예매는 못 써요 (이 PC는 진행 서버, 공용 서버는 demo 컨테이너).</>}
+            </p>
             <footer>
               <button type="button" className="pill" onClick={onClose}>닫기</button>
-              <button type="button" className="pill on" disabled={!f.runId || !f.from || !f.to} onClick={startScreen}>화면 매크로 시작</button>
+              <button type="button" className="pill on" disabled={!f.runId || !f.from || !f.to || startingScreen || (!!screenHumans && running)} onClick={startScreen}>
+                {startingScreen ? '일반 사람 띄우는 중…' : screenHumans && running ? '실행기가 다른 실행 중' : '화면 매크로 시작'}
+              </button>
             </footer>
           </>
         )}
@@ -468,16 +507,18 @@ function MacroDialog({ runnerOk, onClose }) {
               <span className={'st ' + (running ? 'amber' : cur.code === 0 ? 'go' : 'stop')}>{running ? '실행 중' : cur.stopped ? '멈춤' : cur.code === 0 ? '끝남' : `끝남(${cur.code})`}</span>
             </div>
             <div className="mut" style={{ fontSize: 13.5 }}>태그 {cur.tag} · 운행 {cur.runId || '-'} · 명의 {cur.accounts} × {cur.seats}석{cur.humans ? ` · 일반 사람 ${cur.humans}명 동시에` : ''}</div>
-            {cur.compare && (cur.compare.humans || cur.compare.macro.seats != null) && (
+            {cur.compare && (cur.compare.humans || cur.compare.macro?.seats != null) && (
               <table className="mc-compare">
                 <thead><tr><th /><th>노린 좌석</th><th>산 좌석</th><th>표를 받은 사람</th></tr></thead>
                 <tbody>
-                  <tr className="bot">
-                    <th>매크로 · {cur.compare.macro.title}</th>
-                    <td>{cur.compare.macro.tried}석 (명의 {cur.compare.macro.accounts})</td>
-                    <td><b>{cur.compare.macro.seats ?? '?'}석</b></td>
-                    <td>—</td>
-                  </tr>
+                  {cur.compare.macro && (
+                    <tr className="bot">
+                      <th>매크로 · {cur.compare.macro.title}</th>
+                      <td>{cur.compare.macro.tried}석 (명의 {cur.compare.macro.accounts})</td>
+                      <td><b>{cur.compare.macro.seats ?? '?'}석</b></td>
+                      <td>—</td>
+                    </tr>
+                  )}
                   {cur.compare.humans && (
                     <tr className="human">
                       <th>일반 사람 {cur.compare.humans.people}명</th>

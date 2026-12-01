@@ -108,7 +108,7 @@ marked.use({ gfm: true });
 // 문서 안의 HTML은 안전한 태그·속성만 남긴다 (README의 details·summary·a id 등)
 const SAFE_TAGS = new Set(['A','B','STRONG','I','EM','U','S','DEL','INS','MARK','SMALL','SUB','SUP','KBD','CODE','PRE','BR','HR','P','DIV','SPAN','DETAILS','SUMMARY','BLOCKQUOTE','UL','OL','LI','TABLE','THEAD','TBODY','TR','TH','TD','IMG','H1','H2','H3','H4','H5','H6','DL','DT','DD','INPUT','CENTER']);
 const DROP_TAGS = new Set(['SCRIPT','STYLE','IFRAME','OBJECT','EMBED','FORM','TEXTAREA','SELECT','BUTTON','LINK','META','BASE','SVG','MATH','TEMPLATE','NOSCRIPT']);
-const SAFE_ATTR = { '*': ['align','title','colspan','rowspan'], A: ['href','id','name'], IMG: ['src','alt','width','height'], DETAILS: ['open'], OL: ['start'], INPUT: ['type','checked','disabled'] };
+const SAFE_ATTR = { '*': ['align','title','colspan','rowspan'], A: ['href','id','name'], IMG: ['src','alt','width','height','loading'], DETAILS: ['open'], OL: ['start'], INPUT: ['type','checked','disabled'] };
 function sanitize(root) {
   const walk = (node) => {
     [...node.children].forEach((el) => {
@@ -119,7 +119,7 @@ function sanitize(root) {
       const href = el.getAttribute('href');
       if (el.tagName === 'A' && href != null && !/^(https?:|#|mailto:)/i.test(href.trim())) el.removeAttribute('href');
       if (el.tagName === 'A' && href && /^https?:/i.test(href)) { el.target = '_blank'; el.rel = 'noopener'; }
-      if (el.tagName === 'IMG' && !/^https:/i.test(el.getAttribute('src') || '')) el.removeAttribute('src');
+      if (el.tagName === 'IMG' && !/^(https:|\/api\/img\?)/i.test(el.getAttribute('src') || '')) el.removeAttribute('src');
       if (el.tagName === 'INPUT' && el.getAttribute('type') !== 'checkbox') { el.remove(); return; }
       if (el.tagName === 'INPUT') el.setAttribute('disabled', '');
       ['id', 'name'].forEach((k) => { if (el.hasAttribute(k)) el.setAttribute(k, 'h-' + el.getAttribute(k)); });
@@ -129,11 +129,20 @@ function sanitize(root) {
   walk(root);
 }
 const slug = (s) => String(s).trim().toLowerCase().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
-function renderMd(text) {
+// 문서 속 상대 경로 사진(img/a.png)을 그 문서 위치 기준으로 풀어 /api/img로 부른다 (팀원 폴더 안 사진만 서버가 내준다)
+function imgUrl(base, src, ref) {
+  if (!base || !src || /^([a-z]+:|\/|#)/i.test(src)) return null;
+  let rel; try { rel = decodeURIComponent(src.split(/[?#]/)[0]); } catch { return null; }
+  const parts = base.split('/').slice(0, -1);
+  for (const seg of rel.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
+  return '/api/img' + qs({ path: parts.join('/'), ref: ref || 'main' });
+}
+function renderMd(text, { base, ref } = {}) {
   const div = document.createElement('div');
   div.className = 'md';
   const tpl = document.createElement('template');
   tpl.innerHTML = marked.parse(text || '');
+  if (base) $$('img', tpl.content).forEach((im) => { const u = imgUrl(base, im.getAttribute('src'), ref); if (u) { im.setAttribute('src', u); im.setAttribute('loading', 'lazy'); } });
   sanitize(tpl.content);
   div.appendChild(tpl.content);
   $$('h1,h2,h3,h4', div).forEach((h) => { h.id = 'h-' + slug(h.textContent); });
@@ -392,14 +401,14 @@ async function syncFromMain() {
   } finally { btns.forEach((b) => { b.disabled = false; }); }
 }
 
-async function docView(root, path, { title, sub, compact, withToc } = {}) {
+async function docView(root, path, { title, sub, compact, withToc, readOnly } = {}) {
   const ref = S.ref;
   root.innerHTML = '<p class="loading">불러오는 중…</p>';
   const [file, base] = await Promise.all([fetchFile(path, ref), ref !== 'main' ? fetchFile(path, 'main') : null]);
   if (!file) { root.innerHTML = `<p class="empty">${esc(ref)} 브랜치에 <code>${esc(path)}</code> 파일이 없어요.</p>`; return; }
   const secs = splitSections(file.content);
   const baseMap = new Map(); if (base) splitSections(base.content).forEach((s) => baseMap.set(headOf(s), s.text));
-  const canEdit = !!S.me && (ref === 'main' || ref === S.me);
+  const canEdit = !readOnly && !!S.me && (ref === 'main' || ref === S.me);
   const gh = `https://github.com/brainsaver/jejari/blob/${encodeURIComponent(ref)}/${path.split('/').map(encodeURIComponent).join('/')}`;
   root.innerHTML = `${compact ? '' : `<h1 class="page">${esc(title)}</h1><p class="page-sub">${esc(sub || '')} · <code>${esc(path)}</code> · <a href="${gh}" target="_blank" rel="noopener">GitHub</a> · <button class="linkish" data-copyall title="문서 전체를 ChatGPT·Claude 등에 붙여 넣기 좋은 형태로 복사">LLM용 전체 복사</button></p>`}
     ${branchBanner(ref)}
@@ -421,7 +430,7 @@ async function docView(root, path, { title, sub, compact, withToc } = {}) {
     tools.innerHTML += '<button class="btn sm plain" data-copysec title="이 섹션을 LLM에 붙여 넣기 좋은 형태로 복사">LLM 복사</button>';
     if (canEdit) tools.innerHTML += '<button class="btn sm plain" data-edit>수정</button>';
     el._md = s.text; el._head = headOf(s);
-    el.appendChild(tools); el.appendChild(renderMd(s.text));
+    el.appendChild(tools); el.appendChild(renderMd(s.text, { base: path, ref }));
     $('[data-copysec]', tools).addEventListener('click', () => copyText(llmBlock(meta, el._head, el._md), '이 섹션을 LLM용으로 복사했어요.'));
     body.appendChild(el);
     const ed = $('[data-edit]', tools); if (ed) ed.addEventListener('click', () => editSection(el, path, s, secs, i));
@@ -571,13 +580,17 @@ async function pageDb(tab) {
   tab = tab || 'doc';
   if (!S.me && tab === 'exp') return pageLocked();
   main.innerHTML = `<div class="wide"><h1 class="page">DB설계 · ERD</h1>
-    <p class="page-sub">저장소별 역할과 테이블 정의는 DB설계서, 테이블 관계 그림과 스키마 원본은 ERD예요.</p>
-    <div class="tabs"><button data-t="doc">DB설계서</button><button data-t="erd">ERD</button>${S.me ? '<button data-t="exp">ERD 수정 내보내기</button>' : ''}</div>
+    <p class="page-sub">저장소별 역할과 테이블 정의는 DB설계서, 테이블 관계 그림과 스키마 원본은 ERD, ERD 최신판 전체 명세는 종합 ERD 문서예요.</p>
+    <div class="tabs"><button data-t="doc">DB설계서</button><button data-t="erd">ERD</button><button data-t="full">종합 ERD 문서</button>${S.me ? '<button data-t="exp">ERD 수정 내보내기</button>' : ''}</div>
     <div id="tab"></div></div>`;
   $$('.tabs button', main).forEach((b) => { b.classList.toggle('on', b.dataset.t === tab); b.addEventListener('click', () => { location.hash = '#/db/' + b.dataset.t; }); });
   const root = $('#tab');
   if (tab === 'doc') return docView(root, DOCS.db.path, { ...DOCS.db, compact: true, withToc: true });
   if (tab === 'erd') return erdTab(root);
+  if (tab === 'full') {
+    root.innerHTML = '<p class="muted" style="margin:0 0 8px">ERD 편집기에서 <code>tools/erd-md.js</code>로 만든 문서라 여기서 고치지 않아요. 스키마는 ERD 편집기(HTML)가 원본이에요.</p><div id="fullErd"></div>';
+    return docView($('#fullErd'), 'docs/Jejari_ERD.md', { title: '종합 ERD 문서', compact: true, withToc: true, readOnly: true });
+  }
   return exportsTab(root);
 }
 // ERD 편집기는 sandbox iframe(사이트와 다른 출처)에서 돌린다. 편집기 HTML 속 스크립트가 로그인 쿠키로 API를 부를 수 없게.
@@ -1479,8 +1492,19 @@ const PKINDS = [
   ['devlog', '개발일지', '한 일, 어떻게 했나, 왜 그렇게 했나', 'docs/templates/devlog.md'],
   ['features', '기능 문서', '내가 만든 기능을 1~2분 안에 이해하게', 'docs/templates/feature-note.md'],
   ['troubleshooting', '트러블슈팅', '문제 → 원인 → 해결 → 수치', 'docs/templates/troubleshooting.md'],
+  ['etc', '기타 문서', '보완할 일, 공부 정리, 요청·답장처럼 폴더 바로 아래 둔 문서', null],
   ['contribution', '기여 정리', '담당 범위, 핵심 수치, 설계 결정', null],
 ];
+const PSTD = new Set(['devlog', 'features', 'troubleshooting']);
+// 기타 문서: docs/{이름}/ 바로 아래 글(contribution.md 빼고)과 표준이 아닌 하위 폴더(security 등) 한 단계 안의 글
+async function etcList(name, ref) {
+  const top = await api('/list' + qs({ dir: personDir(name), ref }));
+  const files = top.filter((f) => f.type === 'file' && isPersonDoc(f.name) && f.name !== 'contribution.md').map((f) => ({ ...f, rel: f.name }));
+  const dirs = top.filter((f) => f.type === 'dir' && !PSTD.has(f.name) && /^[A-Za-z0-9_-]+$/.test(f.name));
+  const subs = await Promise.all(dirs.map((d) => api('/list' + qs({ dir: d.path, ref })).catch(() => [])));
+  subs.forEach((l, i) => l.filter((f) => f.type === 'file' && isPersonDoc(f.name)).forEach((f) => files.push({ ...f, rel: `${dirs[i].name}/${f.name}` })));
+  return files;
+}
 const personDir = (name) => `docs/${S.members[name]}`;
 const todayKst = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 const docTitle = (md, fallback) => { const m = /^#\s+(.+)$/m.exec(md || ''); return m ? m[1].trim() : fallback; };
@@ -1498,9 +1522,10 @@ async function pagePeople() {
   bindBanner(main);
   await Promise.all(names.map(async (n) => {
     const counts = await Promise.all(['devlog', 'features', 'troubleshooting'].map((k) => api('/list' + qs({ dir: `${personDir(n)}/${k}`, ref: S.ref })).then((l) => l.filter((f) => isPersonDoc(f.name))).catch(() => [])));
+    const etc = await etcList(n, S.ref).catch(() => []);
     const el = $(`.pc-stat[data-n="${n}"]`); if (!el) return;
     const last = counts[0].map((f) => f.name).sort().pop();
-    el.textContent = `개발일지 ${counts[0].length} · 기능 문서 ${counts[1].length} · 트러블슈팅 ${counts[2].length}${last && /^\d{8}/.test(last) ? ` · 최근 일지 ${last.slice(0, 4)}-${last.slice(4, 6)}-${last.slice(6, 8)}` : ''}`;
+    el.textContent = `개발일지 ${counts[0].length} · 기능 문서 ${counts[1].length} · 트러블슈팅 ${counts[2].length}${etc.length ? ` · 기타 ${etc.length}` : ''}${last && /^\d{8}/.test(last) ? ` · 최근 일지 ${last.slice(0, 4)}-${last.slice(4, 6)}-${last.slice(6, 8)}` : ''}`;
   }));
 }
 
@@ -1517,25 +1542,25 @@ async function pagePerson(name, kind, file) {
   const root = $('#pBody');
   if (kind === 'contribution') return docView(root, `${personDir(name)}/contribution.md`, { compact: true, withToc: true });
   if (file) {
-    const path = `${personDir(name)}/${kind}/${file}`;
+    const path = kind === 'etc' ? `${personDir(name)}/${file}` : `${personDir(name)}/${kind}/${file}`;
     root.innerHTML = `<p style="margin:0 0 8px"><a href="#/people/${name}/${kind}">← ${kd[1]} 목록</a></p><div id="pDoc"></div>`;
     if (isHtml(file)) return htmlView($('#pDoc'), path, { owner: name, back: `#/people/${name}/${kind}` });
     return docView($('#pDoc'), path, { compact: true, withToc: true });
   }
   root.innerHTML = `${branchBanner(S.ref)}<div class="row" style="justify-content:space-between;margin:0 0 12px;align-items:center">
-    <span class="muted">${esc(kd[2])} · <code>${esc(personDir(name))}/${kind}/</code></span>
-    ${mine ? `<span class="row" style="gap:6px"><button class="btn plain" id="pHtml" title="보고서·시연 페이지 같은 HTML 파일을 올려요">+ HTML</button><button class="btn" id="pNew">+ 새 ${kd[1]}</button></span>` : (S.me && S.me !== name ? '' : (!S.me ? '<span class="muted">로그인하면 내 폴더에 쓸 수 있어요</span>' : ''))}</div>
+    <span class="muted">${esc(kd[2])} · <code>${esc(personDir(name))}/${kind === 'etc' ? '' : kind + '/'}</code></span>
+    ${mine && kind !== 'etc' ? `<span class="row" style="gap:6px"><button class="btn plain" id="pHtml" title="보고서·시연 페이지 같은 HTML 파일을 올려요">+ HTML</button><button class="btn" id="pNew">+ 새 ${kd[1]}</button></span>` : (S.me && S.me !== name ? '' : (!S.me ? '<span class="muted">로그인하면 내 폴더에 쓸 수 있어요</span>' : ''))}</div>
     <div id="pList" class="loading">불러오는 중…</div>`;
   bindBanner(root);
   const nb = $('#pNew'); if (nb) nb.addEventListener('click', () => newPersonDoc(name, kind));
   const hb = $('#pHtml'); if (hb) hb.addEventListener('click', () => editHtml({ dir: `${personDir(name)}/${kind}`, back: `#/people/${name}/${kind}`, dated: kind !== 'features' }));
   let list = [];
   const box = $('#pList');
-  try { list = (await api('/list' + qs({ dir: `${personDir(name)}/${kind}`, ref: S.ref }))).filter((f) => f.type === 'file' && isPersonDoc(f.name)); } catch (x) { if (box.isConnected) box.outerHTML = `<p class="empty">${esc(x.message)}</p>`; return; }
+  try { list = kind === 'etc' ? await etcList(name, S.ref) : (await api('/list' + qs({ dir: `${personDir(name)}/${kind}`, ref: S.ref }))).filter((f) => f.type === 'file' && isPersonDoc(f.name)); } catch (x) { if (box.isConnected) box.outerHTML = `<p class="empty">${esc(x.message)}</p>`; return; }
   if (!box.isConnected) return;
   list.sort((a, b) => (kind === 'devlog' || kind === 'troubleshooting' ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name)));
   if (!list.length) { box.outerHTML = `<p class="empty">아직 ${kd[1]}가 없어요.${mine ? ' 오른쪽 위 버튼으로 첫 글을 써 보세요.' : ''}</p>`; return; }
-  box.outerHTML = `<div class="plist">${list.map((f) => `<a class="pitem" href="#/people/${name}/${kind}/${encodeURIComponent(f.name)}"><b>${esc(fileLabel(f))}${isHtml(f.name) ? ' <span class="badge">HTML</span>' : ''}</b><span class="muted">${esc(f.name)}</span></a>`).join('')}</div>`;
+  box.outerHTML = `<div class="plist">${list.map((f) => `<a class="pitem" href="#/people/${name}/${kind}/${encodeURIComponent(f.rel || f.name)}"><b>${esc(fileLabel(f))}${isHtml(f.name) ? ' <span class="badge">HTML</span>' : ''}</b><span class="muted">${esc(f.rel || f.name)}</span></a>`).join('')}</div>`;
 }
 
 // HTML 문서: 사이트와 분리된 iframe(sandbox, 같은 출처 아님)에 그대로 그린다. 스크립트는 돌지만 사이트 쿠키·API에는 닿지 못한다.
@@ -2519,7 +2544,7 @@ async function searchIndex() {
     ['로드맵 · 보드', '#/roadmap/board', '카드 체크 기능 영역'], ['로드맵 · 파트별 할 일·받은 말', '#/roadmap/parts', '받은 말 메시지 파트 A B C D E'], ['로드맵 · 받은 말함', '#/roadmap/inbox', '받은 말 확인한 말 메시지 알림 inbox'],
     ['로드맵 · 의존 관계', '#/roadmap/deps', '선행 작업 기다림 표'], ['로드맵 · 최근 변경', '#/roadmap/log', '기록 로그 히스토리'],
     ['기획서', '#/doc/plan', 'README 프로젝트 개요 역할'], ['기능설계', '#/doc/func', '기능설계서 API 상태 전이'],
-    ['DB설계 · DB설계서', '#/db/doc', '테이블 저장소'], ['DB설계 · ERD', '#/db/erd', 'ERD 편집기 스키마 테이블 관계'],
+    ['DB설계 · DB설계서', '#/db/doc', '테이블 저장소'], ['DB설계 · ERD', '#/db/erd', 'ERD 편집기 스키마 테이블 관계'], ['DB설계 · 종합 ERD 문서', '#/db/full', 'ERD 최신 명세 전체 테이블 컬럼 Jejari_ERD'],
     ['화면설계', '#/ui', 'UI 화면 시안'], ['동시성', '#/doc/conc', 'concurrency 트랜잭션 락 Redis Lua'], ['팀원 문서', '#/people', '개발일지 기능 문서 트러블슈팅 devlog'],
     ...(S.me ? [['DB설계 · ERD 수정 내보내기', '#/db/exp', 'export json'], ['수정 기록', '#/history', '커밋 히스토리'], ['소스트리', '#/tree', '브랜치 그래프 git']] : []),
   ];
