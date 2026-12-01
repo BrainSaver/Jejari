@@ -34,6 +34,7 @@ import com.jejari.risk.SubjectType;
 import com.jejari.risk.batch.RiskInputReader.StoredScore;
 import com.jejari.risk.cache.RiskJobRunner;
 import com.jejari.risk.check.RiskAutoPause;
+import com.jejari.risk.check.RiskTicketRecall;
 import com.jejari.risk.store.RiskScoreStore;
 
 /**
@@ -100,6 +101,14 @@ public class RiskScoreBatch {
 	@Autowired
 	void setAutoPause(ObjectProvider<RiskAutoPause> autoPause) {
 		this.autoPause = autoPause;
+	}
+
+	/** 걸린 이용자의 표 회수 (§7.5-11). 없으면 건너뜀 */
+	private ObjectProvider<RiskTicketRecall> recall;
+
+	@Autowired
+	void setRecall(ObjectProvider<RiskTicketRecall> recall) {
+		this.recall = recall;
 	}
 
 	public RiskScoreBatch(RiskDirtyQueue dirty, RiskInputReader reader, RiskPolicySource policies, RiskScoreStore store,
@@ -270,6 +279,11 @@ public class RiskScoreBatch {
 			RiskAutoPause pause = autoPause == null ? null : autoPause.getIfAvailable();
 			if (pause != null) {
 				pause.onCaseOpened(caseId, s.type(), s.hash());
+			}
+			// §7.5-11 걸린 이용자의 표 회수: 수상한 시간대에 이미 결제한 표를 바로 취소 (전액 환불)
+			RiskTicketRecall recall = this.recall == null ? null : this.recall.getIfAvailable();
+			if (recall != null) {
+				recall.onCaseOpened(caseId, s.type(), s.hash());
 			}
 		}
 		return caseId == null ? Outcome.WRITTEN : Outcome.OPENED;

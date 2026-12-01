@@ -470,6 +470,12 @@ Redis가 죽어 있는 동안 결제 시작(§4)은 멱등 키(§1)에서 503이
    - **시간 한도:** `jejari.risk.score-now-timeout`(1.5초) 안에 안 끝나면 기다리지 않고 저장된 점수로 판정합니다. 계산은 뒤에서 마저 끝나 다음 결제부터 반영됩니다.
    - **모르면 통과:** 회원·Redis·DB를 못 읽거나 계산이 실패하면 건너뛰고 저장된 점수로 판정합니다. 결제는 막지 않습니다.
    - **한계:** 방금 한 행동은 Kafka 적재(행동 로그 수 초, 화면 녹화 5초 묶음) 뒤에야 보이므로, 보통 첫 구매가 아니라 그다음 구매에서 걸립니다. 끄기 `jejari.risk.score-now=false`, 지표 `jejari_risk_score_now_total{result=scored|opened|fresh|cooldown|timeout|busy|error|off}`.
+11. **걸린 이용자의 표 회수 (12-01, `RiskTicketRecall`, 팀 결정 "걸리자마자 바로 취소"):** 위험 점수가 케이스를 열고 커밋한 뒤(자동 멈춤 6번 다음, 1분 배치·10번 즉시 계산 둘 다), 그 대상에 묶인 계정(§7.5-6과 같은 연결)이 **수상한 행동 시간대**에 결제한 표를 바로 취소합니다. 결제 단계 차단은 앞으로의 결제만 막아서, 걸리기 전에 매크로가 이미 산 표가 그대로 남았기 때문입니다.
+   - **시간대:** 케이스의 `window_from` ~ max(`window_to`, `opened_at`), 앞뒤로 `jejari.risk.recall-margin`(30분). `window_from`이 없으면 열린 시각 1시간 전부터.
+   - **대상 표:** 그 시간대에 `confirmed_at`이 있는 `CONFIRMED` 예약, 출발 전, 단체(`source = 'GROUP'`) 제외 — 대표 한 명 때문에 같이 탄 사람들의 표까지 사라지지 않게. 케이스당 최대 20건.
+   - **취소:** §8.1을 관리자 강제 취소와 같은 계산으로 실행합니다 — `cancel_type = 'ADMIN'`(위험 점수의 사용자 취소로 세지 않음), 수수료 0·결제 금액 전액 환불. 다른 점은 `admin_action`을 남기지 않고 `reservation_history.actor_type = 'SYSTEM'`, outbox payload `reason = RISK_RECALL`·`caseId`. 좌석은 §8.2대로 취소표 대기자에게 먼저 갑니다. 표 하나가 실패해도(그 사이 사용자 취소 등) 로그만 남기고 다음 표로, 케이스·멈춤은 그대로입니다.
+   - **알림:** 이용자 화면이 들어올 때 `GET /api/v1/me/risk-recalls`(최근 7일, 시스템이 확정 예약을 취소한 것 = 표 회수뿐)로 읽어 창을 띄웁니다. 화면을 옮길 때 다시 보되 30초에 한 번까지, 한 번 확인한 예약은 브라우저에 기억합니다 (서버에 읽음 표시 없음 — 새 테이블·키 없이).
+   - **되돌리지 않음:** 관리자가 오탐으로 해제(CLEAR)해도 취소한 표는 돌아오지 않습니다(환불이 이미 나감). 끄기 `jejari.risk.recall=false`, 지표 `jejari_risk_recall_total{result=canceled|skipped|failed}`.
 
 ---
 
@@ -940,6 +946,7 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | T50 | 결제 전 캡챠를 켜고(시험 키) 가입 7일 이내·점수 낮은 회원이 결제: 토큰 없음 / 틀린 토큰 3번 / 맞는 토큰 | 토큰 없음은 `PAYMENT_CAPTCHA_REQUIRED`, 좌석 HOLD 그대로. 틀린 토큰 1·2번째 `PAYMENT_CAPTCHA_FAILED`(HOLD 그대로), 3번째 `PAYMENT_CAPTCHA_RELEASED`(예약 CANCELED). 맞는 토큰은 APPROVED → CONFIRMED. Cloudflare가 응답 없으면 통과 | §7.5-8 |
 | T51 | 결제 전 캡챠를 켜고 토큰 없이 결제한 뒤 아무것도 안 보냄 (캡챠 상자를 두고 버팀) / 그 사이 관리자가 `payment.captcha_enabled = N` | 요구한 지 `solve-timeout-sec`(120초) + 확인 주기(10초) 안에 예약 CANCELED, 좌석 반환 (지표 `timeout`). 토큰 없이 다시 보내도 마감은 처음 시각 그대로. 끄면 좌석을 풀지 않고 다음 결제는 캡챠 없이 진행 | §7.5-8 |
 | T52 | 새 계정·새 기기로 화면 매크로(직선 마우스)가 같은 날 여러 번 구매, 점수 배치는 멈춤 | 화면 녹화가 적재된 뒤의 결제에서 케이스가 열리고 `PAYMENT_CHECK_REQUIRED`(좌석 HOLD 그대로). 같은 회원 10초 안 두 번째 결제는 다시 계산하지 않음. 계산이 1.5초를 넘기면 결제는 지금 점수로 진행 | §7.5-10 |
+| T53 | 화면 매크로가 같은 날 3번 결제한 뒤 케이스가 열림 (그중 1건은 단체, 1건은 이미 출발) | 남은 1건만 CANCELED, `cancellation.cancel_type = 'ADMIN'`·수수료 0·전액 환불, 이력 `SYSTEM`, `admin_action` 없음, 좌석은 대기자 제안(`REOFFER`). 그 계정 다음 접속 때 `GET /api/v1/me/risk-recalls`에 1건 | §7.5-11 |
 
 ---
 

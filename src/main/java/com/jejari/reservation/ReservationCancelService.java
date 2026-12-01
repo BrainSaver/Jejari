@@ -182,8 +182,21 @@ public class ReservationCancelService {
 	public record AdminCancelResponse(CancelResponse cancel, long actionId) {
 	}
 
-	/** 관리자 정보 (§8.1 ADMIN). admin_action에 누가·왜를 남긴다 */
-	private record AdminActor(long adminId, String memo, boolean waiveFee) {
+	/**
+	 * 관리자 정보 (§8.1 ADMIN). admin_action에 누가·왜를 남긴다.
+	 * adminId가 null이면 사람이 아닌 시스템 취소(§7.5-11 걸린 이용자의 표 회수, riskCaseId) — admin_action 없이 이력은 SYSTEM
+	 */
+	private record AdminActor(Long adminId, String memo, boolean waiveFee, Long riskCaseId) {
+	}
+
+	/**
+	 * §7.5-11 걸린 이용자의 표 회수: 위험 점수 케이스가 열리면 그 수상한 행동 시간대에 결제한 확정 예약을 바로 취소한다.
+	 * 관리자 강제 취소와 같은 계산(수수료 0·전액 환불, cancel_type ADMIN이라 위험 점수의 사용자 취소로 세지 않음)이고,
+	 * 다른 점은 admin_action을 남기지 않고 이력 actor가 SYSTEM, 이벤트 reason이 RISK_RECALL(caseId 포함)이라는 것.
+	 * 좌석은 취소표 대기자에게 먼저 간다 (§8.2). 이미 취소됐으면 RESERVATION_NOT_CONFIRMED
+	 */
+	public CancelResponse cancelForRisk(long memberId, long reservationId, long caseId) {
+		return cancelConfirmed(memberId, reservationId, new AdminActor(null, null, true, caseId)).cancel();
 	}
 
 	/**
@@ -210,13 +223,15 @@ public class ReservationCancelService {
 		if (owner.isEmpty()) {
 			throw new BusinessException(SeatErrorCode.RESERVATION_NOT_FOUND);
 		}
-		AdminActor actor = new AdminActor(adminId, reason, waiveFee);
+		AdminActor actor = new AdminActor(adminId, reason, waiveFee, null);
 		return cancelConfirmed(owner.get(0), reservationId, actor);
 	}
 
 	/** @param admin null이면 사용자 취소(USER), 아니면 관리자 강제 취소(ADMIN) */
 	private AdminCancelResponse cancelConfirmed(long memberId, long reservationId, AdminActor admin) {
 		String actorType = admin == null ? "USER" : "ADMIN";
+		boolean system = admin != null && admin.adminId() == null; // §7.5-11 표 회수
+		String historyActor = system ? "SYSTEM" : actorType;
 		Done done = tx.execute(st -> {
 			List<Timestamp> locked = jdbc.queryForList("""
 					SELECT confirmed_at FROM reservation
@@ -246,7 +261,7 @@ public class ReservationCancelService {
 					reservationId);
 
 			Instant now = clock.instant();
-			long actionId = admin == null ? 0 : adminAction(admin, memberId, reservationId, now);
+			long actionId = admin == null || system ? 0 : adminAction(admin, memberId, reservationId, now);
 			Timestamp confirmedAt = locked.get(0);
 			long minutesAfterPurchase = confirmedAt == null ? 0
 					: Math.max(0, Duration.between(confirmedAt.toInstant(), now).toMinutes());
@@ -260,7 +275,10 @@ public class ReservationCancelService {
 
 			Map<String, Object> payload = returned != null ? returned.eventPayload()
 					: new LinkedHashMap<>(Map.of("reservationId", (Object) reservationId));
-			payload.put("reason", actorType);
+			payload.put("reason", system ? "RISK_RECALL" : actorType);
+			if (system) {
+				payload.put("caseId", admin.riskCaseId());
+			}
 			payload.put("cancelFee", q.fee());
 			if (admin != null) {
 				payload.put("feeWaived", waived);
@@ -272,7 +290,7 @@ public class ReservationCancelService {
 			jdbc.update("""
 					INSERT INTO reservation_history (history_id, reservation_id, from_status, to_status, event_id, actor_type, changed_at)
 					VALUES (reservation_history_seq.NEXTVAL, ?, 'CONFIRMED', 'CANCELED', ?, ?, SYSTIMESTAMP)""",
-					reservationId, eventId, actorType);
+					reservationId, eventId, historyActor);
 
 			List<Map<String, Object>> pay = jdbc.queryForList("""
 					SELECT payment_id, pg_tx_id FROM payment WHERE reservation_id = ? AND status = 'APPROVED'""",
