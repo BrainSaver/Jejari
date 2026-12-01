@@ -18,7 +18,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-import com.jejari.common.hmac.Pseudonymizer;
+import com.jejari.admin.member.AdminMemberSearch;
 import com.jejari.common.pii.PiiCipher;
 import com.jejari.risk.PreviousScore.ReviewStatus;
 import com.jejari.risk.RiskGrade;
@@ -60,11 +60,11 @@ public class RiskAdminService {
 	private final JsonMapper json;
 	private final ModelOpinionService models;
 	private final RiskPolicySource policies;
-	private final ObjectProvider<Pseudonymizer> hmac;
+	private final AdminMemberSearch members;
 
 	public RiskAdminService(JdbcTemplate jdbc, ObjectProvider<PiiCipher> cipher, JsonMapper json,
-			ModelOpinionService models, RiskPolicySource policies, ObjectProvider<Pseudonymizer> hmac) {
-		this.hmac = hmac;
+			ModelOpinionService models, RiskPolicySource policies, AdminMemberSearch members) {
+		this.members = members;
 		this.jdbc = jdbc;
 		this.cipher = cipher;
 		this.json = json;
@@ -85,7 +85,6 @@ public class RiskAdminService {
 	}
 
 	public static final int MAX_QUERY = 100;
-	private static final Pattern DIGITS = Pattern.compile("^\\d{1,18}$");
 	private static final Pattern HEX = Pattern.compile("^[0-9a-f]{4,64}$");
 
 	/** 화면에 보여 줄 대표 계정 (가리지 않은 값). memberId로 화면이 같은 계정의 명의·기기·결제수단 줄을 묶는다 */
@@ -147,92 +146,18 @@ public class RiskAdminService {
 		return new Page(out, f.page(), hasNext, opinions.model());
 	}
 
-	/** 검색으로 찾을 회원 수 상한. 이름처럼 흔한 검색어가 회원 수만큼 대상을 끌어오지 않게 */
-	static final int MAX_SEARCH_MEMBERS = 200;
-	/** 검색으로 모은 대상 키 상한 (Oracle IN 목록 1000개 아래) */
-	static final int MAX_SEARCH_KEYS = 900;
-	/** 휴대폰 번호처럼 보이는 검색어: 01로 시작하는 10~11자리 (하이픈·공백 허용) */
-	private static final Pattern PHONE = Pattern.compile("^01[0-9][- ]?\\d{3,4}[- ]?\\d{4}$");
-
-	/** 회원 검색 조건 (member m). 값은 자리표시자로만 */
-	record MemberMatch(String where, List<Object> args) {
-	}
-
 	/**
-	 * 검색어 → 회원 조건. 휴대폰 번호면 phone_hash(HMAC, 원문은 암호문이라 직접 비교 불가), 숫자면 회원 번호,
-	 * 이메일이면 이메일만, 그 밖의 글자는 이메일·이름 (대소문자 무시, LIKE 특수문자 이스케이프).
-	 *
-	 * @param phoneHash 검색어가 휴대폰 번호일 때 그 HMAC (키가 없으면 null → 번호 검색 없음)
-	 */
-	static MemberMatch memberMatch(String q, String phoneHash) {
-		List<String> or = new ArrayList<>();
-		List<Object> args = new ArrayList<>();
-		if (phoneHash != null) {
-			or.add("m.phone_hash = ?");
-			args.add(phoneHash);
-		}
-		String digits = q.replaceAll("[- ]", "");
-		if (DIGITS.matcher(q).matches()) {
-			or.add("m.member_id = ?");
-			args.add(Long.parseLong(q));
-		} else if (phoneHash == null || !DIGITS.matcher(digits).matches()) {
-			String like = "%" + q.toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-			or.add("LOWER(m.email) LIKE ? ESCAPE '\\'");
-			args.add(like);
-			if (!q.contains("@")) {
-				or.add("LOWER(m.name) LIKE ? ESCAPE '\\'");
-				args.add(like);
-			}
-		}
-		return new MemberMatch(String.join(" OR ", or), args);
-	}
-
-	/** 검색어가 휴대폰 번호 모양이면 숫자만 (아니면 null) */
-	static String phoneLike(String q) {
-		return PHONE.matcher(q).matches() ? q.replaceAll("[- ]", "") : null;
-	}
-
-	/**
-	 * 검색어 조건. 예전에는 위험 점수 행마다 회원 표를 LIKE로 다시 훑어서(상관 하위 쿼리) 회원·점수가 많으면 몇 분씩 걸렸다.
-	 * 이제는 ① 회원을 한 번만 찾고(최대 {@value #MAX_SEARCH_MEMBERS}명) ② 그 회원의 명의(ci_hash)·기기(member_device)·
-	 * 결제 수단(payment_method)을 인덱스로 모은 뒤 ③ risk_score를 PK(subject_type, subject_hash)로 바로 찾는다.
-	 * 숫자 4자리는 카드 끝자리로도, 16진수는 대상 해시 앞부분으로도 찾는다. 찾은 것이 없으면 결과 없음
+	 * 검색어 조건. 회원을 한 번만 찾고({@link AdminMemberSearch}) 그 회원의 명의·기기·결제 수단 해시로 risk_score를
+	 * PK(subject_type, subject_hash)로 바로 찾는다. 16진수는 대상 해시 앞부분으로도 찾는다. 찾은 것이 없으면 결과 없음
 	 */
 	void search(StringBuilder sql, List<Object> args, String raw) {
-		String q = raw == null ? "" : raw.strip();
-		if (q.isEmpty()) {
+		String q = AdminMemberSearch.clean(raw);
+		if (q == null) {
 			return;
 		}
-		String phone = phoneLike(q);
-		String phoneHash = null;
-		if (phone != null) {
-			Pseudonymizer p = hmac.getIfAvailable();
-			phoneHash = p == null ? null : p.phone(phone);
-		}
-		MemberMatch mm = memberMatch(q, phoneHash);
-		Set<String> keys = new LinkedHashSet<>(); // "TYPE|hash"
-		List<Long> ids = new ArrayList<>();
-		if (!mm.where().isEmpty()) {
-			jdbc.query("SELECT m.member_id, m.ci_hash FROM member m WHERE " + mm.where() + " FETCH FIRST "
-					+ MAX_SEARCH_MEMBERS + " ROWS ONLY", rs -> {
-						ids.add(rs.getLong(1));
-						keys.add("CI|" + rs.getString(2));
-					}, mm.args().toArray());
-		}
-		if (!ids.isEmpty()) {
-			String in = String.join(", ", Collections.nCopies(ids.size(), "?"));
-			jdbc.query("SELECT device_hash FROM member_device WHERE member_id IN (" + in + ")",
-					rs -> { keys.add("DEVICE|" + rs.getString(1)); }, ids.toArray());
-			jdbc.query("SELECT method_hash FROM payment_method WHERE member_id IN (" + in + ") AND method_hash IS NOT NULL",
-					rs -> { keys.add("PAYMENT|" + rs.getString(1)); }, ids.toArray());
-		}
-		if (q.length() == 4 && DIGITS.matcher(q).matches()) {
-			jdbc.query("SELECT method_hash FROM payment_method WHERE card_last4 = ? AND method_hash IS NOT NULL FETCH FIRST "
-					+ MAX_SEARCH_MEMBERS + " ROWS ONLY", rs -> { keys.add("PAYMENT|" + rs.getString(1)); }, q);
-		}
+		List<String> keys = members.subjectKeys(members.members(q), q);
 		String hex = q.toLowerCase(Locale.ROOT);
-		subjectFilter(sql, args, keys.stream().limit(MAX_SEARCH_KEYS).toList(),
-				HEX.matcher(hex).matches() ? hex : null);
+		subjectFilter(sql, args, keys, HEX.matcher(hex).matches() ? hex : null);
 	}
 
 	/** 모은 대상 키("TYPE|hash")와 해시 앞부분으로 risk_score를 거른다. 둘 다 없으면 결과 없음 */

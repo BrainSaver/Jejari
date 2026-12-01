@@ -54,3 +54,28 @@ export function RunStatus({ status }) {
   const cls = { ON_SALE: 'go', SCHEDULED: 'amber', CLOSED: '', DEPARTED: 'sky' }[status] ?? '';
   return <span className={'st ' + cls} title={status}>{ko(RUN_STATUS, status)}</span>;
 }
+
+/**
+ * 이용자 검색 칸 (위험 사용자·케이스·단체 신청 공통). 서버가 회원 번호·휴대폰 번호(하이픈 있어도 됨)·이메일·이름으로 찾는다
+ * (AdminMemberSearch). 찾기를 누를 때만 onSearch, 지우기는 onSearch('')
+ */
+export function MemberSearch({ value, onSearch, hint = '회원 번호로도 찾아요' }) {
+  const [typed, setTyped] = useState(value || '');
+  useEffect(() => setTyped(value || ''), [value]);
+  const submit = (e) => {
+    e.preventDefault();
+    onSearch(typed.trim().slice(0, 100));
+  };
+  return (
+    <form className="filters member-search" onSubmit={submit} role="search">
+      <label className="field">
+        <span className="lbl">이용자 검색</span>
+        <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={100}
+          placeholder="이메일 · 이름 · 전화번호" style={{ width: 'min(420px, 100%)' }} />
+        <span className="hint">{hint}</span>
+      </label>
+      <button type="submit" className="btn sm">찾기</button>
+      {value && <button type="button" className="btn ghost sm" onClick={() => { setTyped(''); onSearch(''); }}>검색 지우기</button>}
+    </form>
+  );
+}

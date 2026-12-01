@@ -341,3 +341,4 @@
 @media (max-width:1100px){.admin .bd-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.admin .bd-charts{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:860px){.admin .bd-mid{grid-template-columns:minmax(0,1fr)}.admin .bd-charts{grid-row:auto}}
 @media (max-width:560px){.admin .bd-kpis,.admin .bd-charts{grid-template-columns:minmax(0,1fr)}.admin .bd-stage{height:auto;min-height:0}.admin .bd-split{grid-template-rows:520px 10px auto!important}.admin .bd-bottom{overflow:visible}}
+.admin .member-search{margin-bottom:12px}.admin .member-search .btn{margin-bottom:24px}

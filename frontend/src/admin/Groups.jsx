@@ -4,7 +4,7 @@ import { get, post } from '../api/client.js';
 import { Who } from './AdminLayout.jsx';
 import RequestLog from './RequestLog.jsx';
 import { ago } from './Risk.jsx';
-import { ConfirmButton, ErrorBox } from './ui.jsx';
+import { ConfirmButton, ErrorBox, MemberSearch } from './ui.jsx';
 import { hasRole } from './useAdminAuth.js';
 import { GROUP_STATUS, RESV_STATUS, ko } from './labels.js';
 
@@ -28,11 +28,14 @@ const OUTCOME = {
 export function GroupList() {
   const claims = useOutletContext();
   const [status, setStatus] = useState('REQUESTED');
+  const [q, setQ] = useState(''); // 이용자 검색: 대표자 회원 번호·전화번호·이메일·이름, 탑승자 전화번호
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
-    get('/api/v1/admin/groups?limit=100' + (status ? `&status=${status}` : '')).then(setData).catch(setError);
-  }, [status]);
+    setData(null);
+    get('/api/v1/admin/groups?limit=100' + (status ? `&status=${status}` : '') + (q ? `&q=${encodeURIComponent(q)}` : ''))
+      .then(setData).catch(setError);
+  }, [status, q]);
   return (
     <>
       <div className="head"><h1>단체 신청</h1><span style={{ flex: 1 }} /><Who claims={claims} /></div>
@@ -46,6 +49,7 @@ export function GroupList() {
           </select>
         </h2>
         <p className="sub">경고가 붙은 신청이 위에 와요. 위험 점수 때문에 자동 승인되지 않은 신청도 '신청' 상태로 남아 있어요.</p>
+        <MemberSearch value={q} onSearch={(v) => { setQ(v); if (v) setStatus(''); }} hint="대표자를 찾아요. 전화번호는 탑승자 번호로도 찾아요" />
         <table>
           <thead><tr><th>신청</th><th>운행</th><th className="n">인원</th><th>경고</th><th>상태</th><th>예약</th><th>승인</th><th>신청 시각</th></tr></thead>
           <tbody>
@@ -61,7 +65,7 @@ export function GroupList() {
                 <td className="mut">{ago(g.createdAt)}</td>
               </tr>
             ))}
-            {data && !data.length && <tr><td colSpan={8} className="mut">신청이 없어요.</td></tr>}
+            {data && !data.length && <tr><td colSpan={8} className="mut">{q ? `"${q}"(으)로 찾은 신청이 없어요.` : '신청이 없어요.'}</td></tr>}
           </tbody>
         </table>
       </section>

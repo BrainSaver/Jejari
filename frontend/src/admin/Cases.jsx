@@ -1,6 +1,6 @@
 import ModelOpinion from './ModelOpinion.jsx';
 import ReplayPlayer from './ReplayPlayer.jsx';
-import { Badge, Button, Card, Col, Descriptions, Empty, Row, Segmented, Space, Spin, Table, Typography } from 'antd';
+import { Badge, Button, Card, Col, Descriptions, Empty, Input, Row, Segmented, Space, Spin, Table, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { get, post } from '../api/client.js';
@@ -40,6 +40,7 @@ export function CaseList() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [sel, setSel] = useState(null);
+  const [q, setQ] = useState(''); // 이용자 검색 (그 회원이 묶인 케이스)
   // ?member=회원ID: 그 회원이 묶인 케이스의 녹화 재생으로 바로 (시연 화면 매크로가 끝난 뒤 패널의 [녹화 다시 보기])
   const [sp, setSp] = useSearchParams();
   const member = sp.get('member');
@@ -54,13 +55,13 @@ export function CaseList() {
   }, [member, tries]);
   useEffect(() => {
     setData(null);
-    get(`/api/v1/admin/cases?size=${PAGE_SIZE}&page=${page}` + (status ? `&status=${status}` : ''))
+    get(`/api/v1/admin/cases?size=${PAGE_SIZE}&page=${page}` + (status ? `&status=${status}` : '') + (q ? `&q=${encodeURIComponent(q)}` : ''))
       .then((d) => {
         setData(d);
         setSel((cur) => cur ?? d.items[0]?.caseId ?? null);
       })
       .catch(setError);
-  }, [status, page]);
+  }, [status, page, q]);
 
   const columns = [
     { title: '케이스', dataIndex: 'caseId', width: 76, render: (id) => <Link to={`/admin/cases/${id}`} onClick={(e) => e.stopPropagation()}>C-{id}</Link> },
@@ -105,6 +106,18 @@ export function CaseList() {
       <Row gutter={[16, 16]} style={{ alignItems: 'stretch' }}>
         <Col flex="1 1 420px" style={{ minWidth: 0 }}>
           <Card className="adm-work">
+            {/* 이용자 검색: 회원 번호·휴대폰 번호(하이픈 있어도 됨)·이메일·이름 → 그 회원이 묶인 케이스 (서버 AdminMemberSearch) */}
+            <div style={{ marginBottom: 12 }}>
+              <Input.Search
+                placeholder="이용자 검색: 이메일 · 이름 · 전화번호 · 회원 번호"
+                allowClear
+                enterButton="찾기"
+                maxLength={100}
+                style={{ maxWidth: 460 }}
+                onSearch={(v) => { setQ(v.trim()); setPage(0); setSel(null); }}
+              />
+              {q && <Typography.Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>"{q}"(으)로 찾은 케이스</Typography.Text>}
+            </div>
             <Segmented
               style={{ marginBottom: 12, alignSelf: 'flex-start' }}
               value={status}
@@ -126,7 +139,7 @@ export function CaseList() {
               pagination={false}
               rowClassName={(c) => (c.caseId === sel ? 'ant-table-row-selected' : '')}
               onRow={(c) => ({ onClick: () => setSel(c.caseId), onDoubleClick: () => navigate(`/admin/cases/${c.caseId}`) })}
-              locale={{ emptyText: '이 상태의 케이스가 없어요' }}
+              locale={{ emptyText: q ? `"${q}"(으)로 찾은 케이스가 없어요` : '이 상태의 케이스가 없어요' }}
             />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
               <Typography.Text type="secondary" className="adm-num">
