@@ -576,3 +576,54 @@
 @media (prefers-reduced-motion:reduce){#__screen_macro_cursor{transition:none}}
 .sm-panel .sm-replay{display:block;margin:8px 0 2px;background:#fff;color:#101b29;border-radius:10px;padding:9px 12px;font-weight:900;text-decoration:none;text-align:center}
 .sm-panel .sm-replay:hover,.sm-panel .sm-replay:focus-visible{background:#ffe3e6;outline:2px solid #fff;outline-offset:2px}
+
+/* 출발·도착역 고르기 (U-03, StationPicker.jsx). 기본 <select> 대신 검색판 아래로 펼치는 역 판.
+   .od 안에 absolute로 둬 .user{zoom}(글자 크기)이 걸려도 위치가 어긋나지 않는다 */
+.user .od{position:relative}
+.user .st-pick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.user .st-pick.to{align-items:flex-end;text-align:right}
+.user .st-pick .k{font-size:12.5px;font-weight:700;color:var(--mut)}
+.user .st-pick .nm{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:40px;font-size:22px;font-weight:900;line-height:1.2;color:var(--ink);box-shadow:inset 0 -3px 0 transparent;transition:box-shadow .15s,color .15s}
+.user .st-pick .chev{flex:none;width:8px;height:8px;border-right:2.4px solid var(--sign);border-bottom:2.4px solid var(--sign);transform:rotate(45deg) translateY(-3px);transition:transform .15s}
+.user .st-pick.open .chev{transform:rotate(225deg) translate(-2px,0)}
+.user .st-pick:hover .nm,.user .st-pick.open .nm{box-shadow:inset 0 -3px 0 var(--sign)}
+.user .st-pick:focus-visible{outline:2px solid var(--sign);outline-offset:4px;border-radius:6px}
+.user .search .st-pick .k{color:#D6CEBF}
+.user .search .st-pick .nm{color:#fff}
+@media (min-width:960px){.user .st-pick .nm{font-size:28px}}
+
+.user .st-panel{position:absolute;z-index:30;top:calc(100% + 10px);left:0;width:min(420px,100%);padding:14px 14px 12px;border-radius:16px;background:var(--card);color:var(--ink);text-align:left;box-shadow:0 0 0 1px rgba(22,36,54,.06),0 18px 44px rgba(10,18,30,.32);animation:st-pop .14s ease-out}
+.user .st-panel.to{left:auto;right:0}
+/* 판이 어느 버튼에서 나왔는지 보이는 꼭지 */
+.user .st-panel::before{content:"";position:absolute;top:-6px;left:28px;width:12px;height:12px;background:var(--card);transform:rotate(45deg);border-radius:2px}
+.user .st-panel.to::before{left:auto;right:28px}
+@keyframes st-pop{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.user .st-head{display:flex;align-items:baseline;gap:8px;padding:0 2px 10px;border-bottom:1px solid var(--line2);margin-bottom:10px}
+.user .st-head b{font-size:16px;font-weight:900}
+.user .st-head span{flex:1;font-size:12.5px;font-weight:700;color:var(--mut)}
+.user .st-x{align-self:center;width:32px;height:32px;margin:-6px -4px -6px 0;border:0;border-radius:50%;background:none;color:var(--ink);font-size:24px;line-height:1;cursor:pointer}
+.user .st-x:hover{background:var(--line2)}
+.user .st-q{width:100%;min-height:42px;margin:0 0 10px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:15px;font-weight:700}
+.user .st-q:focus{outline:2px solid var(--sign);outline-offset:1px;border-color:var(--ink)}
+.user .st-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:min(300px,52vh);overflow-y:auto;padding:2px}
+.user .st-opt{position:relative;display:flex;align-items:center;justify-content:center;min-height:52px;padding:0 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-size:16px;font-weight:800;cursor:pointer;transition:border-color .12s,background .12s}
+.user .st-opt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.user .st-opt:hover{border-color:var(--ink);background:var(--paper)}
+.user .st-opt:focus-visible{outline:2px solid var(--sign);outline-offset:2px}
+.user .st-opt.on{border-color:var(--ink);background:var(--ink);color:#fff}
+.user .st-opt.other{border-style:dashed;color:var(--mut)}
+.user .st-opt .tag{position:absolute;top:-7px;right:6px;padding:1px 6px;border-radius:999px;background:var(--sign);color:var(--ink);font-size:11px;font-style:normal;font-weight:900;line-height:1.5}
+.user .st-opt .tag.mine{min-width:18px;text-align:center}
+.user .st-none{grid-column:1/-1;margin:6px 0;font-size:14px;color:var(--mut)}
+.user .st-foot{margin:10px 2px 0;font-size:12.5px;color:var(--mut)}
+@media (max-width:599px){
+  .user .st-panel{width:auto;right:0}
+  .user .st-panel.to::before{right:22px}
+  .user .st-panel::before{left:22px}
+}
+@media (max-width:360px){.user .st-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 운행일 달력: 아직 판매 전인 날짜(출발 2개월 전 오전 7시에 열림)는 회색 바탕으로, 지난 날과 구분 */
+.dlg .cal-grid .d.soon:disabled{background:var(--line2);color:var(--faint);opacity:.75}
+.dlg .cal-key{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:12.5px;color:var(--mut)}
+.dlg .cal-key i{width:14px;height:14px;border-radius:4px;background:var(--line2);border:1px solid var(--line)}
