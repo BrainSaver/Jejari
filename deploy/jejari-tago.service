@@ -1,6 +1,6 @@
 # 실제 KTX 시간표 넣기 한 번 (jejari-tago.timer가 부름). setup-server.sh가 __USER__·__HOME__을 채워 설치
 [Unit]
-Description=Jejari TAGO 실제 KTX 시간표 갱신 (앞뒤 7일)
+Description=Jejari TAGO 실제 KTX 시간표 갱신 (오늘 ~ 2개월)
 After=docker.service network-online.target
 Wants=network-online.target
 
