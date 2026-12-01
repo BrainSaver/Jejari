@@ -88,8 +88,8 @@ public class RiskAdminService {
 	private static final Pattern DIGITS = Pattern.compile("^\\d{1,18}$");
 	private static final Pattern HEX = Pattern.compile("^[0-9a-f]{4,64}$");
 
-	/** 화면에 보여 줄 대표 계정 (가리지 않은 값) */
-	public record Holder(String name, String phone, String email, String cardLast4) {
+	/** 화면에 보여 줄 대표 계정 (가리지 않은 값). memberId로 화면이 같은 계정의 명의·기기·결제수단 줄을 묶는다 */
+	public record Holder(Long memberId, String name, String phone, String email, String cardLast4) {
 	}
 
 	public record CaseRef(long caseId, String status, String triggerType, Instant openedAt) {
@@ -293,16 +293,16 @@ public class RiskAdminService {
 				SELECT m.member_id, m.name, m.phone_enc, m.enc_key_id, m.email
 				  FROM member m WHERE m.member_id IN (""" + RiskInputReader.membersOf(type) + """
 				 ) ORDER BY m.created_at, m.member_id FETCH FIRST 1 ROWS ONLY""",
-				(rs, i) -> new Holder(rs.getString(2),
+				(rs, i) -> new Holder(rs.getLong(1), rs.getString(2),
 						CaseActionService.phone(cipher.getIfAvailable(), rs.getLong(1), rs.getString(3), rs.getString(4)),
 						rs.getString(5), null),
 				hash);
-		Holder h = rows.isEmpty() ? new Holder(null, null, null, null) : rows.get(0);
+		Holder h = rows.isEmpty() ? new Holder(null, null, null, null, null) : rows.get(0);
 		if (type == SubjectType.PAYMENT) {
 			List<String> last4 = jdbc.queryForList(
 					"SELECT card_last4 FROM payment_method WHERE method_hash = ? AND card_last4 IS NOT NULL FETCH FIRST 1 ROWS ONLY",
 					String.class, hash);
-			h = new Holder(h.name(), h.phone(), h.email(), last4.isEmpty() ? null : "****" + last4.get(0));
+			h = new Holder(h.memberId(), h.name(), h.phone(), h.email(), last4.isEmpty() ? null : "****" + last4.get(0));
 		}
 		return h;
 	}
