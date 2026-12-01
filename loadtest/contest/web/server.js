@@ -1,7 +1,7 @@
 // 봇 대회 진행 화면 — 버튼 하나로 준비 → 명의 만들기 → 사람 확인 → 사람·봇 동시 예매 → 평가 → 정리.
 //
 // 실행: node loadtest/contest/web/server.js        → http://localhost:8098 (이 PC에서만 열림)
-// 시연: 켜 두면 사용자 화면(위쪽 도우미 줄)에 [매크로] 버튼이 생겨 봇 하나를 골라 돌릴 수 있다 (macro.js)
+// 시연: 켜 두고 사용자 화면을 ?demo=1로 열면 위쪽 도우미 줄에 [매크로] 버튼이 생겨 봇 하나를 골라 돌릴 수 있다 (macro.js)
 // 필요: Node 18+, Git Bash(Windows), Docker, 봇마다 bot.json의 needs (보통 Playwright)
 //
 // 봇은 loadtest/contest/<이름>/bot.json 한 장으로 꽂거나, 화면의 "+ 봇 추가"로 넣는다. 이 파일을 고칠 필요가 없다.
