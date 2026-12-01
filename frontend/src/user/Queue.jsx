@@ -141,7 +141,7 @@ export default function Queue() {
             <span className="grow">{MESSAGES[error.code] || error.message}</span>
             {error.code === 'QUEUE_DUPLICATED' && (
               <button type="button" className="btn sm" disabled={switching} onClick={switchHere} style={{ marginLeft: 28 }}>
-                {switching ? '옮기는 중…' : '이 열차로 옮기기'}
+                {switching ? '옮기는 중…' : '열차 옮기기'}
               </button>
             )}
             <Link className="btn sm ghost" to="/" state={{ q: { from, to, date: run?.runDate || '' } }} style={{ marginLeft: 28 }}>열차 다시 찾기</Link>
