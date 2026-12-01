@@ -12,7 +12,9 @@ import { hm } from './fmt.js';
  *
  * - **이 PC**: 봇 대회 진행 서버(`node loadtest/contest/web/server.js`, 127.0.0.1:8098). 이 PC·사설망 주소로 연 화면에서만
  * - **공용 서버**: 발표 때만 켜는 컨테이너(compose 프로필 demo). 같은 주소의 `/api/macro`. 꺼져 있으면 버튼이 사라진다.
- *   켜져 있어도 `?demo=1`로 한 번 연 브라우저에만 버튼이 보이고(일반 이용자에게 안 보이게), 실행은 관리자(SUPERVISOR) 로그인 뒤에만.
+ *   실행은 관리자(SUPERVISOR) 로그인 뒤에만.
+ * - 어느 쪽이든 `?demo=1`로 한 번 연 브라우저만 실행기를 찾아본다(`?demo=0`이면 끔). 일반 이용자에게 안 보이게 하고,
+ *   진행 서버가 없는 PC(팀원 로컬·E2E)에서 연결 실패가 콘솔 오류로 찍히지 않게 하려고 (2026-12-01: E2E 38건이 이것으로 실패)
  *   관리자 토큰은 이 창 안에서만 들고 있다 (사용자 화면의 회원 로그인과 섞지 않음)
  * - 공격 대상은 실행기의 BASE_URL 하나다 (화면이 주소를 바꿀 수 없음). 열차 목록은 이 앱의 공개 검색 API로 고른다
  */
@@ -21,9 +23,8 @@ const LOCAL = LOCAL_PAGE.test(location.hostname);
 const RUNNER = LOCAL ? (import.meta.env.VITE_MACRO_URL || 'http://127.0.0.1:8098').replace(/\/+$/, '') : '';
 const DEMO_KEY = 'jejari-demo';
 
-/** 공용 주소에서는 ?demo=1로 한 번 연 브라우저만 (?demo=0이면 끔). 이 PC 주소는 늘 */
+/** ?demo=1로 한 번 연 브라우저만 (?demo=0이면 끔). 이 PC 주소도 같다 — 없는 진행 서버를 찾다 콘솔 오류를 남기지 않게 */
 function demoOn() {
-  if (LOCAL) return true;
   try {
     const q = new URLSearchParams(location.search).get('demo');
     if (q === '1') localStorage.setItem(DEMO_KEY, '1');
