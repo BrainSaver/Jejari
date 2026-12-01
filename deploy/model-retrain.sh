@@ -29,10 +29,11 @@ bash tools/ml/export_labels.sh "$W/labels.jsonl" || fail "판정 꺼내기 실�
 
 # CPU 2개까지만 (일요일 새벽이라 1개보다 넉넉히, 그래도 앱 몫은 남김). 유닛의 Nice는 컨테이너에 닿지 않는다. 바꾸려면 ML_CPUS
 ml() { docker run --rm --cpus "${ML_CPUS:-2}" --user "$(id -u):$(id -g)" -e HOME=/tmp -e ML_PICK_FLOOR="$FLOOR" -v "$PWD:/w" jejari-ml bash -c "$1"; }
+# 특징 플래그는 model-refresh.sh와 같게 (12-01: ML_STAGE만 켜서 지금 모델이 쓰는 RUNS·HOLD·LINK 특징이 빠져 재학습 실패)
 ml "set -e
 for s in 7 8 9; do python -I tools/ml/generate.py --members 6000 --seed \$s --out $W/g\$s >/dev/null; done
 python -I tools/ml/generate.py --members 3000 --seed 99 --out $W/g99 >/dev/null
-for d in g7 g8 g9 g99 real; do ML_STAGE=1 python -I tools/ml/features.py $W/\$d >/dev/null; done
+for d in g7 g8 g9 g99 real; do ML_STAGE=1 ML_RUNS=1 ML_HOLD=1 ML_LINK=1 python -I tools/ml/features.py $W/\$d >/dev/null; done
 python tools/ml/retrain.py --base $BASE_DIR --real $W/real --labels $W/labels.jsonl \
   --gen $W/g7 $W/g8 $W/g9 --gen-test $W/g99 --out $OUT" > /tmp/jejari-model-retrain.log 2>&1 \
   || { tail -20 /tmp/jejari-model-retrain.log; rm -rf "$OUT"; fail "재학습 실패: /tmp/jejari-model-retrain.log"; }
