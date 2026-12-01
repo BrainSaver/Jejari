@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { logout } from '../api/client.js';
+import { logout, switchToFreshDevice } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 
 /**
@@ -190,7 +190,15 @@ async function engine(o, navigate, ctl, patch) {
     cursor();
     place(pos.x, pos.y);
 
-    // 0. 새 시험 계정 + 화면으로 로그인
+    // 0. 새 기기(기본) + 새 시험 계정 + 화면으로 로그인.
+    //    기기를 그대로 두면 실행마다 새 계정·새 명의·새 카드여도 같은 기기의 위험 점수(연결 계정 수, 반감기 30일의 이전 점수)가
+    //    이어져 새 계정이 처음부터 높은 점수로 시작한다 (회원 점수 = 명의·카드·기기 점수 중 최댓값). 새로고침하면 원래 기기로
+    if (o.device !== 'same') {
+      switchToFreshDevice();
+      log('새 기기 ID로 시작 (이 브라우저의 기기 점수와 따로 셈, 새로고침하면 원래 기기)');
+    } else {
+      log('이 브라우저 기기 그대로 — 실행마다 같은 기기에 계정이 쌓여 기기 점수가 올라감');
+    }
     step('새 시험 계정 만드는 중');
     const tag = Date.now().toString(36).slice(-6);
     const email = `screen${tag}@loadtest.example.com`;
