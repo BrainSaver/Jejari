@@ -458,8 +458,9 @@ Redis가 죽어 있는 동안 결제 시작(§4)은 멱등 키(§1)에서 503이
    - **위치:** 1-1(6번 판정) 바로 뒤, PgBulkhead·§4.1 트랜잭션·PG **전**. 토큰이 없으면 멱등 키를 지우고 **좌석은 HOLD 그대로** 403 `PAYMENT_CAPTCHA_REQUIRED`. 화면이 토큰을 받아 본문 `captchaToken`에 붙여 다시 보냅니다.
    - **확인:** 서버가 `https://challenges.cloudflare.com/turnstile/v0/siteverify`에 비밀 키와 토큰을 보냅니다 (연결 1초·응답 2초). 토큰은 1회용·몇 분 만료라 돌려쓸 수 없습니다.
    - **실패:** `INCR captcha:fail:{memberId}:{reservationId}`(TTL 1시간). `jejari.captcha.max-fails`(기본 3)번째 미만이면 멱등 키를 지우고 좌석 그대로 403 `PAYMENT_CAPTCHA_FAILED`, 도달하면 4번과 같이 좌석을 돌려주고(`releaseForRiskBlock`) 403 `PAYMENT_CAPTCHA_RELEASED`. 통과하면 키를 지웁니다.
+   - **풀이 마감 (12-01):** 처음 요구할 때 `ZADD NX captcha:pending {memberId}:{reservationId}`(점수 = 지금 + `jejari.captcha.solve-timeout-sec`, 기본 120초). NX라 토큰 없이 다시 보내도 마감이 밀리지 않습니다. 통과·응답 없음·좌석 반환 때 `ZREM`. `CaptchaTimeoutSweeper`가 `jejari.captcha.sweep-interval-ms`(기본 10초)마다 마감이 지난 항목을 `ZRANGEBYSCORE`로 읽고, `ZREM`이 1인 것만(앱이 여러 대여도 한 대만) 4번과 같이 `releaseForRiskBlock`으로 좌석을 돌려줍니다. HOLD가 아니면(그 사이 결제 시작·확정) 아무것도 하지 않습니다. 캡챠 상자를 그냥 두고 좌석만 쥐는 봇 때문입니다: 틀린 토큰을 보내지 않으니 실패 횟수로는 못 잡고, 결제 기한 10분 내내 좌석이 묶였습니다 (12-01 로컬 시험, botc).
    - **모르면 통과:** 응답 없음·5xx·`internal-error`·우리 비밀 키 오류면 결제를 막지 않습니다 (지표 `unavailable`). 캡챠 서버 장애로 예매가 멈추지 않게.
-   - **끄기:** `jejari.captcha.enabled=false`(기본) 또는 사이트 키·비밀 키 중 하나라도 비어 있음. 지표 `jejari_payment_captcha_total{result=off|not_needed|required|passed|failed|released|unavailable}`.
+   - **켜고 끄기 (12-01):** 관리자 운영 설정(A-07)의 `app_policy` `payment.captcha_enabled` = `Y`/`N`(1초 캐시, 앱 재시작 없음). 그 행이 없으면 `jejari.captcha.enabled`(기본 false). 어느 쪽이든 사이트 키·비밀 키가 둘 다 있어야 켜집니다. 끄면 스위퍼가 `DEL captcha:pending` 해서 기다리던 사람의 좌석을 풀지 않습니다. 지표 `jejari_payment_captcha_total{result=off|not_needed|required|passed|failed|released|unavailable|timeout}`.
    - 화면은 `GET /api/v1/captcha/config`(켜짐, 사이트 키)로 위젯을 그리고, 스크립트는 캡챠가 필요할 때만 불러옵니다. CSP에 `challenges.cloudflare.com`(script-src, frame-src)이 필요합니다 (`deploy/Caddyfile`).
 
 ---
@@ -929,6 +930,7 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | T48 | 케이스로 멈춘 회원이 결제 시작 → 본인 재확인을 같은 순간 두 번 | 결제는 `PAYMENT_CHECK_REQUIRED`, 좌석 HOLD 그대로. 재확인은 한 번만 통과(INCR), 두 번째는 `RISK_CHECK_LIMIT`. 통과 뒤 결제 성공, 다음 날 전까지 두 번째 차단은 좌석을 돌려줌 | §7.5 |
 | T49 | 걸린 회원이 좌석 선점: 오늘 처음 걸린 ACTIVE(점수 ≥ 기준 또는 케이스) / 오늘 재확인을 쓴 뒤 통과 시간이 지남 / RESTRICTED | 처음은 HOLD 생기고 결제에서 `PAYMENT_CHECK_REQUIRED` → 재확인 → 결제 성공. 나머지 둘은 `SEAT_RISK_BLOCKED`(403), `reservation` 행·Redis 키 없음 | §2.1-0a, §7.5 |
 | T50 | 결제 전 캡챠를 켜고(시험 키) 가입 7일 이내·점수 낮은 회원이 결제: 토큰 없음 / 틀린 토큰 3번 / 맞는 토큰 | 토큰 없음은 `PAYMENT_CAPTCHA_REQUIRED`, 좌석 HOLD 그대로. 틀린 토큰 1·2번째 `PAYMENT_CAPTCHA_FAILED`(HOLD 그대로), 3번째 `PAYMENT_CAPTCHA_RELEASED`(예약 CANCELED). 맞는 토큰은 APPROVED → CONFIRMED. Cloudflare가 응답 없으면 통과 | §7.5-8 |
+| T51 | 결제 전 캡챠를 켜고 토큰 없이 결제한 뒤 아무것도 안 보냄 (캡챠 상자를 두고 버팀) / 그 사이 관리자가 `payment.captcha_enabled = N` | 요구한 지 `solve-timeout-sec`(120초) + 확인 주기(10초) 안에 예약 CANCELED, 좌석 반환 (지표 `timeout`). 토큰 없이 다시 보내도 마감은 처음 시각 그대로. 끄면 좌석을 풀지 않고 다음 결제는 캡챠 없이 진행 | §7.5-8 |
 
 ---
 

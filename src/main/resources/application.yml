@@ -200,6 +200,8 @@ jejari:
     score-threshold: 30
     new-account-days: 7
     max-fails: 3                                  # 같은 예약에서 이만큼 틀리면 좌석 반환
+    solve-timeout-sec: 120                        # 처음 요구한 뒤 이 안에 못 풀면 좌석 반환 (캡챠를 그냥 두고 버티는 봇)
+    sweep-interval-ms: 10000                      # 위 마감을 확인하는 주기
     connect-timeout-ms: 1000
     read-timeout-ms: 2000                         # 넘으면 확인 못 함 → 결제를 막지 않음
   # 알림 (EVT-06·WL-04). 실제 푸시·메일 없이 알림함(IN_APP) + 로그
