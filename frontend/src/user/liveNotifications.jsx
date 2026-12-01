@@ -92,6 +92,7 @@ export function UrgentBanner({ urgent, onClose }) {
   return (
     <NoticeCard
       urgent
+      tone={urgent.type === 'PAY_REMINDER' ? 'amber' : undefined}
       icon={urgent.type === 'PAY_REMINDER' ? 'clock' : 'train'}
       title={u.title}
       body={u.body}
@@ -113,11 +114,11 @@ export function UrgentBanner({ urgent, onClose }) {
  * 알림 카드 (남색 바탕): 테두리 원 안의 아이콘 + 흰 굵은 제목·흐린 설명 + 하늘색 버튼 + 오른쪽 위 닫기.
  * 취소표 대기 화면의 "알림 켜기" 안내와 화면 위 결제 안내 띠(UrgentBanner)가 같이 쓴다.
  * 버튼은 children으로 받는다 (첫 번째가 주 버튼, .sub는 테두리 버튼).
- * urgent면 스크린 리더가 바로 읽도록 role="alert".
+ * urgent면 스크린 리더가 바로 읽도록 role="alert". tone="amber"는 결제 기한 임박처럼 서둘러야 하는 알림 (초록은 확정·판매 중 색이라).
  */
-export function NoticeCard({ icon = 'train', title, body, onClose, urgent = false, style, children }) {
+export function NoticeCard({ icon = 'train', tone, title, body, onClose, urgent = false, style, children }) {
   return (
-    <section className="notice" style={style} {...(urgent ? { role: 'alert', 'aria-live': 'assertive' } : { 'aria-label': title })}>
+    <section className={'notice' + (tone ? ' ' + tone : '')} style={style} {...(urgent ? { role: 'alert', 'aria-live': 'assertive' } : { 'aria-label': title })}>
       <span className="notice-ic" aria-hidden="true"><Icon name={icon} /></span>
       <div className="notice-tx">
         <b className="notice-t">{title}</b>

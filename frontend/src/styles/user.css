@@ -456,6 +456,12 @@
 .user .notice-btn.sub:hover{background:var(--go-t)}
 .user .notice-x{position:absolute;top:8px;right:8px;width:36px;height:36px;border:0;border-radius:50%;background:none;color:var(--faint);font-size:26px;line-height:1;cursor:pointer}
 .user .notice-x:hover{background:var(--line2);color:var(--ink)}
+/* 결제 기한 임박: 노랑. 노랑 바탕에 흰 글자는 대비가 낮아 버튼 글자는 먹색 */
+.user .notice.amber .notice-ic{background:var(--amber-t);color:var(--amber-d)}
+.user .notice.amber .notice-btn{background:var(--amber);color:var(--ink)}
+.user .notice.amber .notice-btn:hover{background:#DCA604}
+.user .notice.amber .notice-btn.sub{background:var(--card);color:var(--amber-d);box-shadow:inset 0 0 0 2px var(--amber)}
+.user .notice.amber .notice-btn.sub:hover{background:var(--amber-t)}
 @media (max-width:599px){
   .user .notice{flex-wrap:wrap;align-items:flex-start;gap:12px 14px;padding:16px 44px 16px 16px}
   .user .notice-ic{width:50px;height:50px}
