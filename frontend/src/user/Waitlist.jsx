@@ -70,10 +70,10 @@ export default function Waitlist() {
           <NoticeCard
             title="취소표가 나오면 바로 알려 드릴게요"
             body="다른 탭을 보고 있어도 브라우저 알림을 켜 두면 놓치지 않아요. 제안은 정해진 시간 안에 결제해야 해요."
-            action="알림 켜기"
-            onAction={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}
             onClose={() => { rememberClosed(); setAsk(false); }}
-          />
+          >
+            <button type="button" className="notice-btn" onClick={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}>알림 켜기</button>
+          </NoticeCard>
         )}
         {error && <div className="alert stop" role="alert"><Icon name="info" /><span>{MESSAGES[error.code] || error.message}</span></div>}
         <div className="lay">

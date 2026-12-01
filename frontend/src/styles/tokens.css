@@ -11,6 +11,8 @@
   --num:"Noto Sans KR",system-ui,sans-serif;
   --serif:"Noto Serif KR","Nanum Myeongjo",serif;
   --seal:#B91C1C;
+  /* 알림 카드(남색 바탕) 강조: 하늘색 버튼·아이콘 테두리. 버튼 글자는 흰색이면 대비가 낮아 먹색 */
+  --azure:#4CC2F5;--azure-h:#7AD3F8;--notice:#0F1B2D;--notice-s:#A9B6C9;
   --saek:linear-gradient(90deg,#B91C1C 0 20%,#F2B705 20% 40%,#15803D 40% 60%,#1D4ED8 60% 80%,#D97757 80% 100%);
   --salt:linear-gradient(to right,rgba(255,248,231,.06) 1px,transparent 1px) 0 0/36px 36px,linear-gradient(to bottom,rgba(255,248,231,.06) 1px,transparent 1px) 0 0/36px 36px,radial-gradient(rgba(242,183,5,.08) 2px,transparent 2px) 18px 18px/36px 36px;
   --hanji:radial-gradient(at 20% 30%,rgba(255,252,242,.8) 0px,transparent 60%),radial-gradient(at 80% 70%,rgba(235,225,203,.6) 0px,transparent 60%),url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
