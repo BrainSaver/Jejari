@@ -163,6 +163,11 @@ export function switchToFreshDevice() {
   return prev;
 }
 
+/** 화면 매크로가 끝나면 원래 기기 ID로 되돌린다 (switchToFreshDevice가 돌려준 값). 매크로 기기의 위험 점수가 원래 계정에 붙지 않게 */
+export function restoreDevice(prev) {
+  if (prev && /^[A-Za-z0-9_-]{8,128}$/.test(prev)) deviceId = prev;
+}
+
 function device() {
   if (deviceId) return deviceId;
   try {
@@ -199,10 +204,10 @@ async function send(method, path, body, { auth = true, extra } = {}) {
   }
   const ms = Math.round(performance.now() - started);
   const traceId = res.headers.get('X-Trace-Id');
-  record({ at: new Date(), method, path, status: res.status, ms, traceId });
-
   const text = await res.text();
   const data = text ? safeJson(text) : null;
+  // 실패면 오류 코드도 남긴다 (화면 매크로가 결제 위험 차단처럼 곧바로 다른 화면으로 넘어가는 막힘의 이유를 알려고)
+  record({ at: new Date(), method, path, status: res.status, ms, traceId, code: res.ok ? null : data?.code || null });
   if (!res.ok) {
     const after = Number(res.headers.get('Retry-After'));
     throw new ApiError(res.status, data, traceId, after > 0 ? after : null);

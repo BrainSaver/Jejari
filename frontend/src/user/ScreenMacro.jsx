@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { logout, post as apiPost, switchToFreshDevice, tokenClaims } from '../api/client.js';
+import { get as apiGet, logout, post as apiPost, restoreDevice, subscribeRequestLog, switchToFreshDevice, tokenClaims } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 
 /**
@@ -23,6 +23,8 @@ import { seoulToday } from '../lib/time.js';
  * 캡챠가 켜져 있으면 결제 직전에 막히므로 시연 때는 운영 설정 payment.captcha_enabled = N.
  */
 export const SCREEN_MACRO_EVENT = 'jejari:screen-macro';
+/** 화면 매크로 계정 공통 비밀번호 (src/main/java/com/jejari/risk/admin/TestAccounts.java와 같게) */
+export const MACRO_PASSWORD = 'macro1234!';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const nextDay = (iso) => {
@@ -111,6 +113,9 @@ export default function ScreenMacro() {
         <a className="sm-replay" href={`/admin/cases?member=${encodeURIComponent(run.memberId)}`} target="_blank" rel="noopener">
           ▶ 관리자 화면에서 이 매크로의 녹화 다시 보기
         </a>
+      )}
+      {run.restored && (
+        <div className="sm-back">↩ {typeof run.restored === 'string' || run.restored === 'out' ? '매크로 계정에서 나와 ' : ''}원래 기기로 돌아왔어요{typeof run.restored === 'string' && run.restored !== 'out' ? <> · <b>{run.restored}</b>로 다시 로그인하세요</> : ''}</div>
       )}
       {run.blocks.length > 0 && (
         <>
@@ -267,6 +272,7 @@ async function engine(o, navigate, ctl, patch) {
   const alertText = () => $$('[role=alert]').map((a) => a.textContent.trim()).filter(Boolean).pop();
 
   const paidIds = []; // 이 실행이 결제한 예약 번호 (끝나면 돌려줄 표)
+  const back = { email: null, device: null, switched: false }; // 끝나면 돌아갈 원래 계정·기기
   try {
     cursor();
     place(pos.x, pos.y);
@@ -274,16 +280,21 @@ async function engine(o, navigate, ctl, patch) {
     // 0. 새 기기(기본) + 새 시험 계정 + 화면으로 로그인.
     //    기기를 그대로 두면 실행마다 새 계정·새 명의·새 카드여도 같은 기기의 위험 점수(연결 계정 수, 반감기 30일의 이전 점수)가
     //    이어져 새 계정이 처음부터 높은 점수로 시작한다 (회원 점수 = 명의·카드·기기 점수 중 최댓값). 새로고침하면 원래 기기로
+    // 끝나면(막힘·끝·멈춤·오류 모두) 원래 기기·원래 계정으로 돌아가려고 미리 적어 둔다 (backToOriginal)
+    const before = tokenClaims();
+    if (before?.role === 'MEMBER') back.email = await apiGet('/api/v1/me').then((me) => me?.email || null).catch(() => null);
     if (o.device !== 'same') {
-      switchToFreshDevice();
+      back.device = switchToFreshDevice();
       log('새 기기 ID로 시작 (이 브라우저의 기기 점수와 따로 셈, 새로고침하면 원래 기기)');
     } else {
       log('이 브라우저 기기 그대로 — 실행마다 같은 기기에 계정이 쌓여 기기 점수가 올라감');
     }
     step('새 시험 계정 만드는 중');
     const tag = Date.now().toString(36).slice(-6);
-    const email = `screen${tag}@loadtest.example.com`;
-    const password = `Zq9!${tag}Mc#7vL2`;
+    // 비밀번호는 모든 매크로 계정이 같다 (관리자 화면·발표에서 바로 로그인해 보려고, 12-02). 가짜 도메인 시험 계정이라 공개해도 됨.
+    // 가입 규칙(10자 이상·4종 이상·흔한 패턴 아님·이메일 아이디 미포함)은 통과. 바꾸면 TestAccounts.java도 같이
+    const email = `macro${tag}@loadtest.example.com`;
+    const password = MACRO_PASSWORD;
     const phone = `010${String(Math.floor(10000000 + Math.random() * 89999999))}`.replace(/0000$/, '1234');
     const post = async (url, body) => {
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -298,7 +309,8 @@ async function engine(o, navigate, ctl, patch) {
     };
     const v = await post('/api/v1/auth/verify', { name: '화면매크로', phone, provider: 'MOCK_PASS' });
     await post('/api/v1/auth/signup', { verificationToken: v.verificationToken, email, password });
-    log(`계정 ${email}`);
+    log(`계정 ${email} / 비밀번호 ${password}`);
+    back.switched = true;
     await logout().catch(() => {});
     navigate('/login?next=/');
     step('로그인');
@@ -393,14 +405,41 @@ async function engine(o, navigate, ctl, patch) {
       // 결제
       step(`${label}: 결제`);
       const pay = await waitFor(() => button(/결제하기$/), 15000, '결제 화면');
+      // 결제 요청의 오류 코드 (결제 위험 차단은 안내가 뜨자마자 결과 화면으로 넘어가 화면 글자로는 놓친다)
+      const since = new Date();
+      let payCode = null;
+      const off = subscribeRequestLog((l) => {
+        const e = l.find((x) => x.at >= since && x.method === 'POST' && x.code);
+        if (e) payCode = e.code;
+      });
       await click(pay, '결제하기');
-      await waitFor(() => path().endsWith('/result') || alertText(), 30000, '결제');
+      // 결제 위험 차단(PAYMENT_RISK_BLOCKED)은 안내를 띄우자마자 결과 화면(승인 안 됨)으로 넘어가 버려 안내를 놓친다 → 본 안내를 기억
+      let seen = '';
+      try {
+        await waitFor(() => {
+          const a = alertText();
+          if (a) seen = a;
+          return path().endsWith('/result') || a;
+        }, 30000, '결제');
+      } finally {
+        setTimeout(off, 1500); // 결과 화면으로 넘어간 뒤 늦게 닿는 기록까지
+      }
       if (!path().endsWith('/result')) {
         const t = alertText();
         block(t);
         return { id, result: /이용 확인|이상 이용|제한/.test(t) ? 'risk' : 'blocked' };
       }
-      await waitFor(() => /표가 확정|확인하고 있어요/.test(document.body.textContent), 30000, '결제 결과');
+      // 결과 화면: 확정 · 확인 중 · 승인 안 됨(좌석이 다른 분께 돌아감). 승인 안 됨을 기다리지 않으면 30초 뒤 오류로 끝났다
+      await waitFor(() => /표가 확정|확인하고 있어요|승인되지 않았어요/.test(document.body.textContent), 30000, '결제 결과');
+      if (/승인되지 않았어요/.test(document.body.textContent)) {
+        await sleep(300);
+        if (payCode === 'PAYMENT_RISK_BLOCKED' || /이상 이용|제한/.test(seen)) {
+          block('이상 이용이 감지되어 결제가 제한되었어요 (PAYMENT_RISK_BLOCKED, 잡아 둔 좌석은 풀림)', 'defense');
+          return { id, result: 'risk' };
+        }
+        block(`결제가 승인되지 않았어요${seen ? ` — ${seen}` : ''}`);
+        return { id, result: 'blocked' };
+      }
       paidIds.push(path().split('/')[2]); // /pay/{예약 번호}/result
       patch((r) => ({ seats: (r.seats || 0) + need }));
       log(`✅ ${id}번 운행 ${need}석 결제`);
@@ -452,6 +491,38 @@ async function engine(o, navigate, ctl, patch) {
     }
   }
   await refund(o, paidIds, log);
+  await backToOriginal(back, navigate, ctl, patch, log, o);
+}
+
+/**
+ * 끝나면 매크로 계정에서 원래대로 (12-02 대표 요청): 매크로 계정이 로그인된 채 남거나 매크로용 새 기기 ID를 계속 쓰면,
+ * 그 탭에서 원래 계정으로 다시 로그인했을 때 막힌 매크로 기기의 위험 점수가 원래 계정에 붙어 같이 막힌다.
+ * 막힌 장면을 잠깐 보여 준 뒤 매크로 계정 로그아웃(서버 세션 폐기) → 원래 기기 ID로 → 원래 계정 로그인 화면(이메일 채움).
+ * 리프레시 쿠키는 브라우저가 감춰 두는 값이라(httpOnly) 원래 로그인 상태를 그대로 되살릴 수는 없어 비밀번호만 다시 넣는다
+ */
+async function backToOriginal(back, navigate, ctl, patch, log, o) {
+  if (!back.switched && !back.device) return;
+  const wait = ctl.stop ? 0 : (o.speed === 'show' ? 8000 : 6000);
+  if (wait) {
+    log(`${wait / 1000}초 뒤 매크로 계정에서 나가 원래 기기·계정으로 돌아가요`);
+    await sleep(wait);
+  }
+  restoreDevice(back.device);
+  removeCursor();
+  if (!back.switched) {
+    // 매크로 계정으로 바꾸기 전에 멈춤·오류 → 원래 계정은 로그인된 그대로
+    patch(() => ({ restored: true }));
+    log('원래 기기로 돌아왔어요 (원래 계정은 그대로)');
+    return;
+  }
+  // 로그인해야 보이는 화면(결제 등)에서 로그아웃하면 그 화면이 먼저 로그인 화면(next=그 화면)으로 보내 버린다 → 검색 화면으로 옮긴 뒤 로그아웃
+  navigate('/');
+  await sleep(300);
+  await logout().catch(() => {});
+  await sleep(200);
+  patch(() => ({ restored: back.email || 'out' }));
+  log(back.email ? `원래 기기로 돌아왔어요. 원래 계정(${back.email})으로 다시 로그인하세요` : '매크로 계정에서 로그아웃하고 원래 기기로 돌아왔어요');
+  navigate(back.email ? `/login?email=${encodeURIComponent(back.email)}&next=${encodeURIComponent('/')}` : '/');
 }
 
 /**
