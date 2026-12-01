@@ -16,9 +16,9 @@ import { LIVE_EVENT } from './liveNotifications.jsx';
  */
 /** tone: 알림 카드(NoticeCard)와 같은 색. 초록 = 완료·취소표, 노랑 = 결제 기한 임박(서둘러야 함), mute = 지난 일 안내 */
 const KIND = {
-  CONFIRMED: { icon: 'ticket', tone: '', title: '예매가 완료됐어요', body: '결제가 끝나 좌석이 확정됐어요.', goto: '예매 내역 보기' },
-  WAITLIST_OFFER: { icon: 'train', tone: '', wave: true, title: '취소표가 나왔어요', body: '좌석을 잡아 뒀어요. 기한 안에 결제하면 확정돼요.', goto: '결제하러 가기' },
-  PAY_REMINDER: { icon: 'clock', tone: 'amber', wave: true, title: '결제 기한이 얼마 안 남았어요', body: '잡아 둔 좌석의 결제 기한이 곧 끝나요.', goto: '결제하러 가기' },
+  CONFIRMED: { icon: 'ticket', tone: '', title: '예매가 완료됐어요', body: '결제가 끝나 좌석이 확정됐어요.', goto: '예매 내역' },
+  WAITLIST_OFFER: { icon: 'train', tone: '', wave: true, title: '취소표가 나왔어요', body: '좌석을 잡아 뒀어요. 기한 안에 결제하면 확정돼요.', goto: '결제하기' },
+  PAY_REMINDER: { icon: 'clock', tone: 'amber', wave: true, title: '결제 기한이 얼마 안 남았어요', body: '잡아 둔 좌석의 결제 기한이 곧 끝나요.', goto: '결제하기' },
   EXPIRED: { icon: 'info', tone: 'mute', title: '예약이 만료됐어요', body: '결제 기한이 지나 좌석이 풀렸어요.' },
   WAITLIST_SKIPPED: { icon: 'info', tone: 'mute', title: '취소표 차례가 넘어갔어요', body: '제안 기한 안에 결제하지 않아 다음 분께 넘어갔어요.' },
   REFUNDED: { icon: 'card', tone: '', title: '환불이 끝났어요', body: '취소한 표의 금액을 돌려드렸어요.' },

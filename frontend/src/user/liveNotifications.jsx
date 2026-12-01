@@ -99,11 +99,11 @@ export function UrgentBanner({ urgent, onClose }) {
       onClose={onClose}
       style={{ margin: '12px 16px 0' }}
     >
-      <Link className="notice-btn" to={`/pay/${urgent.refId}`} onClick={onClose}>결제하러 가기</Link>
+      <Link className="notice-btn" to={`/pay/${urgent.refId}`} onClick={onClose}>결제하기</Link>
       {ask && (
         <button type="button" className="notice-btn sub"
           onClick={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}>
-          다른 화면에서도 알림 받기
+          취소표 알림
         </button>
       )}
     </NoticeCard>

@@ -13,7 +13,7 @@ import { LIVE_EVENT, NoticeCard, canAskBrowserNotification } from './liveNotific
  *   POST   /api/v1/waitlists           신청 {runId, fromStationId, toStationId, seatGrade, seatCount} (입장 토큰 필요 없음)
  *   GET    /api/v1/waitlists           내 대기 (몇 번째인지 ahead, 제안이면 offerDeadlineAt·offeredReservationId)
  *   DELETE /api/v1/waitlists/{id}      대기 취소 (WAITING만)
- * 취소표가 나오면 서버가 신청 순서대로 좌석을 잡아(예약 HOLD) 제안한다. 제안받은 건은 "결제하러 가기"로 U-06.
+ * 취소표가 나오면 서버가 신청 순서대로 좌석을 잡아(예약 HOLD) 제안한다. 제안받은 건은 "결제하기"로 U-06.
  * 매진 운행의 [취소표 대기 신청](U-03)에서 ?run=&from=&to= 를 들고 들어오면 위쪽에 신청 카드가 나온다.
  */
 const STATUS = {
@@ -198,7 +198,7 @@ function WaitCard({ w, onChanged }) {
       {offered ? (
         <>
           <p style={{ margin: '8px 0 12px', fontSize: 14.5 }}><b>좌석을 잡아 뒀어요.</b> <span className="mut">{GRADE[w.seatGrade]} {w.seatCount}매, 기한 안에 결제하면 확정돼요.</span></p>
-          {w.offeredReservationId && <Link className="btn" to={`/pay/${w.offeredReservationId}`}>결제하러 가기</Link>}
+          {w.offeredReservationId && <Link className="btn" to={`/pay/${w.offeredReservationId}`}>결제하기</Link>}
         </>
       ) : (
         <div className="row" style={{ marginTop: 10 }}>

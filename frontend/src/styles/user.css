@@ -450,7 +450,7 @@
 .user .notice-t{display:block;font-size:18.5px;line-height:1.4;font-weight:900;color:var(--ink)}
 .user .notice-s{margin:3px 0 0;font-size:14.5px;line-height:1.55;color:var(--mut);font-weight:500}
 .user .notice-act{flex:none;display:flex;gap:8px;align-items:center}
-.user .notice-btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 24px;border:0;border-radius:12px;background:var(--go);color:#fff;font-weight:900;font-size:16px;text-decoration:none;cursor:pointer;white-space:nowrap;transition:background .15s}
+.user .notice-btn{display:inline-flex;align-items:center;justify-content:center;min-width:128px;min-height:52px;padding:0 20px;border:0;border-radius:12px;background:var(--go);color:#fff;font-weight:900;font-size:16px;text-decoration:none;cursor:pointer;white-space:nowrap;transition:background .15s}
 .user .notice-btn:hover{background:var(--go-d)}
 .user .notice-btn.sub{background:var(--card);color:var(--go-d);box-shadow:inset 0 0 0 2px var(--go)}
 .user .notice-btn.sub:hover{background:var(--go-t)}
@@ -476,7 +476,7 @@
 .user .notice.item .notice-t{font-size:16.5px}
 .user .notice.item .notice-s{display:block;margin:2px 0 0;font-size:14px}
 .user .notice-trip{display:block;margin-top:4px;font-size:14px;font-weight:700;color:var(--ink)}
-.user .notice-btn.sm{width:auto;min-height:38px;padding:0 14px;margin-top:10px;font-size:14px;border-radius:10px}
+.user .notice-btn.sm{width:auto;min-width:104px;min-height:38px;padding:0 14px;margin-top:10px;font-size:14px;border-radius:10px}
 .user .notice-when{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:8px;font-size:12.5px;color:var(--faint);white-space:nowrap}
 .user .notice-when .unread-dot{width:9px;height:9px;border-radius:50%;background:var(--stop)}
 @media (max-width:599px){
