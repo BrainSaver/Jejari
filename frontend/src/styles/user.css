@@ -576,6 +576,7 @@
 @media (prefers-reduced-motion:reduce){#__screen_macro_cursor{transition:none}}
 .sm-panel .sm-replay{display:block;margin:8px 0 2px;background:#fff;color:#101b29;border-radius:10px;padding:9px 12px;font-weight:900;text-decoration:none;text-align:center}
 .sm-panel .sm-replay:hover,.sm-panel .sm-replay:focus-visible{background:#ffe3e6;outline:2px solid #fff;outline-offset:2px}
+.sm-panel .sm-back{margin:8px 0 2px;background:#1f3a2a;color:#d9f5e3;border-left:4px solid #3fbf6f;border-radius:6px;padding:6px 9px;font-weight:700}
 
 /* 출발·도착역 고르기 (U-03, StationPicker.jsx). 기본 <select> 대신 검색판 아래로 펼치는 역 판.
    .od 안에 absolute로 둬 .user{zoom}(글자 크기)이 걸려도 위치가 어긋나지 않는다 */
