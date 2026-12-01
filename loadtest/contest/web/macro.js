@@ -9,6 +9,7 @@
 //
 //   GET  /api/macro              봇 목록·지금 실행 상태 (화면은 이 응답이 와야 버튼을 보인다)
 //   POST /api/macro/start        {bot, style, runId, from, to, accounts, seats, mode, tag, fast, show, relax}
+//   POST /api/macro/humans       {runId, from, to, humans} 일반 사람만 띄우기 (화면 매크로와 같은 열차를 동시에, 매크로 봇 없음)
 //   POST /api/macro/ticket       서버 모드: 로그 보기 표 (EventSource는 헤더를 못 붙여서)
 //   GET  /api/macro/events       실시간 로그 (SSE). 서버 모드는 ?ticket=
 //   POST /api/macro/stop
@@ -249,17 +250,46 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
     const [cmd, ...args] = bot.cmd;
     launch('macro', cmd, args, bot.dir, env, '');
 
-    // 일반 사람 무리: 연습 실행기의 사람 유형 (사람처럼 둘러보고 쉬고, 화면 녹화도 보냄). 같은 열차를 매크로와 동시에.
-    // 혼자 1석(humansolo)·가족 2~4석(humanparty)을 조금 섞고 나머지는 기본 사람(human). 태그는 매크로와 따로 (끝에 h)
-    if (o.humans) {
-      const k = Math.min(6, Math.floor(o.humans / 4));
-      const henv = {
-        ...process.env, BASE_URL, RUN_ID: String(runId), TAG: tag.slice(0, 6) + 'h', MODE: 'all',
-        FROM: env.FROM, TO: env.TO, HUMANS: String(o.humans - 2 * k), ACCOUNTS: String(Math.max(1, k)),
-        PROFILES: k ? 'human,humansolo,humanparty' : 'human', SUMMARY_JSON: '1', NODE_PATH: env.NODE_PATH, MSYS_NO_PATHCONV: '1',
-      };
-      launch('humans', 'node', ['run.mjs'], PRACTICE, henv, '[사람] ');
-    }
+    if (o.humans) launchHumans(o.humans, runId, tag, env.FROM, env.TO, env.NODE_PATH);
+    starting = false;
+    emit({ type: 'state', state: state() });
+  }
+
+  /**
+   * 일반 사람 무리: 연습 실행기의 사람 유형 (사람처럼 둘러보고 쉬고, 화면 녹화도 보냄). 같은 열차를 매크로와 동시에.
+   * 혼자 1석(humansolo)·가족 2~4석(humanparty)을 조금 섞고 나머지는 기본 사람(human). 태그는 매크로와 따로 (끝에 h)
+   */
+  function launchHumans(n, runId, tag, from, to, nodePathValue) {
+    const k = Math.min(6, Math.floor(n / 4));
+    const henv = {
+      ...process.env, BASE_URL, RUN_ID: String(runId), TAG: tag.slice(0, 6) + 'h', MODE: 'all',
+      FROM: from, TO: to, HUMANS: String(n - 2 * k), ACCOUNTS: String(Math.max(1, k)),
+      PROFILES: k ? 'human,humansolo,humanparty' : 'human', SUMMARY_JSON: '1', NODE_PATH: nodePathValue, MSYS_NO_PATHCONV: '1',
+    };
+    launch('humans', 'node', ['run.mjs'], PRACTICE, henv, '[사람] ');
+  }
+
+  /**
+   * 일반 사람만 (화면 매크로와 같이, 12-01). 화면 매크로는 이 탭이 직접 예매하므로 실행기는 사람 무리만 같은 열차에 띄운다.
+   * 사람이 산 표는 그대로 둔다 (실제 서비스처럼 사람과 매크로가 좌석을 나눠 가지는 장면)
+   */
+  async function startHumans(b, token) {
+    if (alive() || starting) throw new Error('매크로나 일반 사람이 이미 돌고 있습니다. 먼저 멈추세요');
+    if (contestRunning()) throw new Error('봇 대회가 진행 중이라 시작하지 않습니다');
+    const runId = Number(b.runId);
+    if (!(Number.isInteger(runId) && runId > 0)) throw new Error('열차(운행)를 고르세요');
+    const humans = Math.min(30, Math.max(1, Math.floor(Number(b.humans) || 0)));
+    const station = (s, d) => (/^[0-9A-Za-z]{1,20}$/.test(String(s || '')) ? String(s) : d);
+    const tag = 's' + Date.now().toString(36).slice(-6);
+    lines.length = 0;
+    current = { bot: 'humans', title: '일반 사람 (화면 매크로와 같이)', tag, runId, mode: 'all', accounts: 0, seats: 0, humans,
+      startedAt: new Date().toISOString(), endedAt: null, code: null, stopped: false, compare: null };
+    starting = true;
+    emit({ type: 'state', state: state() });
+    say(`일반 사람 ${humans}명이 운행 ${runId}을(를) 화면 매크로와 동시에 예매 — 태그 ${tag.slice(0, 6)}h`);
+    await relax(token); // 사람도 가입부터 한다 (가입 한도 IP당 시간당 10)
+    kids = [];
+    launchHumans(humans, runId, tag, station(b.from, '3900023'), station(b.to, '3900114'), nodePath(discoverBots()));
     starting = false;
     emit({ type: 'state', state: state() });
   }
@@ -309,7 +339,7 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
     const m = kids.find((k) => k.name === 'macro');
     const h = kids.find((k) => k.name === 'humans');
     current.endedAt = new Date().toISOString();
-    current.code = m ? m.code : -1;
+    current.code = m ? m.code : h ? h.code : -1;
     let humans = null;
     const hs = h && h.out.match(/^SUMMARY_PRACTICE (.*)$/m);
     if (hs) {
@@ -317,11 +347,12 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       humans = { people: rows.reduce((a, r) => a + r.accounts, 0), got: rows.reduce((a, r) => a + r.got, 0), seats: rows.reduce((a, r) => a + r.seats, 0) };
     }
     const seats = m ? macroSeats(m.out) : null;
-    current.compare = { macro: { title: current.title, accounts: current.accounts, tried: current.accounts * current.seats, seats }, humans };
+    // 사람만 띄운 실행(화면 매크로와 같이)은 매크로 줄이 없다 — 매크로 결과는 화면 매크로 패널에
+    current.compare = { macro: m ? { title: current.title, accounts: current.accounts, tried: current.accounts * current.seats, seats } : null, humans };
     say(current.stopped ? '멈췄습니다' : current.code === 0 ? '끝났습니다' : `끝났습니다 (종료 코드 ${current.code})`);
     if (humans || seats != null) {
       say('── 결과 비교 ──');
-      say(`매크로 ${current.title}: 명의 ${current.accounts}개로 ${current.accounts * current.seats}석 노림 → ${seats ?? '?'}석`);
+      if (m) say(`매크로 ${current.title}: 명의 ${current.accounts}개로 ${current.accounts * current.seats}석 노림 → ${seats ?? '?'}석`);
       if (humans) say(`일반 사람 ${humans.people}명: ${humans.got}명이 표를 받음 · ${humans.seats}석`);
     }
     say(`결과 보기: 관리자 화면 위험 사용자(A-05)·케이스(A-06), 또는 loadtest/tools/eval_contest.sh ${current.tag} ${current.runId || '<운행>'}`);
@@ -403,6 +434,9 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
         json(res, 200, { ticket: t });
       } else if (url.pathname === '/api/macro/start') {
         await start(await body(req), given);
+        json(res, 200, { ok: true, state: state() });
+      } else if (url.pathname === '/api/macro/humans') {
+        await startHumans(await body(req), given);
         json(res, 200, { ok: true, state: state() });
       } else if (url.pathname === '/api/macro/holiday-run') {
         json(res, 200, await holidayRun(given));
