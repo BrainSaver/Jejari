@@ -17,8 +17,11 @@ on:
 permissions:
   contents: read
 
+# main은 커밋마다 따로 끝까지 돈다 (취소·대기 밀어내기 없음). 서버 자동 배포는 "모든 검사가 성공한 커밋"만 배포하는데,
+# 취소된 검사를 실패로 보므로, 합치기가 연달아 올라오면 앞 커밋들이 전부 취소돼 배포가 밀렸다 (12-01, 7커밋 밀림).
+# 개인 브랜치는 새 push가 옛 실행을 취소한다 (마지막 것만 보면 됨)
 concurrency:
-  group: infra-${{ github.ref }}-${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+  group: infra-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}-${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
   cancel-in-progress: true
 
 jobs:
