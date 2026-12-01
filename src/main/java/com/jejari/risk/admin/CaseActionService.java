@@ -231,7 +231,8 @@ public class CaseActionService {
 		});
 	}
 
-	private static String phone(PiiCipher c, long memberId, String cipherText, String keyId) {
+	/** 회원 전화번호 원문 (관리자 화면용). 키 없음·복호화 실패면 "***" (원인은 로그, 값은 안 남김) */
+	static String phone(PiiCipher c, long memberId, String cipherText, String keyId) {
 		if (cipherText == null) {
 			return null;
 		}

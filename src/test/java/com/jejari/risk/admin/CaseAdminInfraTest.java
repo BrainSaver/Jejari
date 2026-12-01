@@ -150,14 +150,13 @@ class CaseAdminInfraTest {
 	}
 
 	@Test
-	void 상세는_연결_계정을_가입_순으로_가려서_보여주고_점수_이력은_시간순() throws Exception {
+	void 상세는_연결_계정을_가입_순으로_가리지_않고_보여주고_점수_이력은_시간순() throws Exception {
 		String raw = body("/api/v1/admin/cases/" + caseId);
-		assertThat(raw).doesNotContain("박민수").doesNotContain("최지은");
 		JsonNode d = json.readTree(raw);
 		assertThat(d.get("accounts")).hasSize(2);
 		assertThat(d.get("accounts").get(0).get("label").asString()).isEqualTo("계정 1");
 		assertThat(d.get("accounts").get(0).get("memberId").asLong()).isEqualTo(older);
-		assertThat(d.get("accounts").get(0).get("maskedName").asString()).isEqualTo("박*수");
+		assertThat(d.get("accounts").get(0).get("name").asString()).isEqualTo("박민수");
 		assertThat(d.get("markers").get(0).get("ruleCode").asString()).isEqualTo("MULTI_ACCOUNT_SYNC");
 		List<String> scores = new ArrayList<>();
 		d.get("scoreHistory").forEach(p -> scores.add(p.get("score").decimalValue().stripTrailingZeros().toPlainString()));

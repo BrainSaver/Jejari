@@ -28,7 +28,7 @@ import com.jejari.risk.admin.RiskAdminService.Page;
  *
  * <pre>
  * GET /api/v1/admin/risks?minScore=80&amp;maxScore=100&amp;status=PENDING,CONFIRMED&amp;type=CI&amp;q=screen&amp;page=0&amp;size=20
- * q: 회원 번호·이메일·이름·카드 끝 4자리·대상 해시 앞부분 (100자 이하)
+ * q: 회원 번호·휴대폰 번호·이메일·이름·카드 끝 4자리·대상 해시 앞부분 (100자 이하)
  * </pre>
  *
  * 응답은 캐시하지 않는다 (마스킹이어도 개인정보 조각). 모르는 필터 값은 400.
