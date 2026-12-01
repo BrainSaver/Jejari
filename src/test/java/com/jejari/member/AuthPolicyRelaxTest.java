@@ -122,6 +122,23 @@ class AuthPolicyRelaxTest {
 	}
 
 	@Test
+	void 해제를_더할_때는_캐시가_아닌_지금_저장된_목록을_읽는다() {
+		relax("2026-11-25 13:00", K6);
+		assertThat(policy.relaxIpHashes()).containsExactly(K6); // 1초 캐시에 들어감
+
+		cache.put(AuthPolicy.RATE_RELAX_IP_HASHES, K6 + "," + OTHER); // 1초 안에 다른 IP를 더 풂
+
+		assertThat(policy.relaxIpHashes()).containsExactly(K6); // 캐시는 아직 옛 목록
+		assertThat(policy.relaxIpHashesFresh()).containsExactlyInAnyOrder(K6, OTHER);
+	}
+
+	@Test
+	void 해제가_끝났으면_지금_목록은_비어_있다() {
+		relax("2026-11-25 09:00", K6);
+		assertThat(policy.relaxIpHashesFresh()).isEmpty();
+	}
+
+	@Test
 	void R5_저장_검사는_24시간을_넘거나_지난_시각을_거절한다() {
 		Rule until = rule(AuthPolicy.RATE_RELAX_UNTIL);
 
