@@ -53,12 +53,18 @@ function todayTag() {
 /**
  * 시험 설정 + 동작. 빅데이터 시연 화면이 들고 있어서, 설정 칸을 접어도 대시보드 쪽 [몰림 시작] 버튼이 같은 값을 쓴다.
  */
-export function useLoadTest({ agent, relax, onRelaxChanged }) {
+export function useLoadTest({ agent, relax, onRelaxChanged, init = {} }) {
   const [runs, setRuns] = useState(null);
   const [runId, setRunId] = useState('');
-  const [v, setV] = useState(PRESETS[3].v);
-  const [preset, setPreset] = useState(PRESETS[3].id);
-  const [tag, setTag] = useState(todayTag);
+  // init: 주소로 받은 처음 값 (자동 촬영용). 범위 밖이면 무시
+  const initV = { ...PRESETS[3].v };
+  const inRange = (k, n) => Number.isInteger(n) && n >= LIMITS[k][0] && n <= LIMITS[k][1];
+  if (inRange('USERS', init.users)) initV.USERS = init.users;
+  if (inRange('SPREAD_SEC', init.spread)) initV.SPREAD_SEC = init.spread;
+  const custom = initV.USERS !== PRESETS[3].v.USERS || initV.SPREAD_SEC !== PRESETS[3].v.SPREAD_SEC;
+  const [v, setV] = useState(initV);
+  const [preset, setPreset] = useState(custom ? '' : PRESETS[3].id);
+  const [tag, setTag] = useState(() => (/^[a-z0-9]{1,12}$/.test(init.tag || '') ? init.tag : todayTag()));
   const [hours, setHours] = useState(3);
   const [made, setMade] = useState(null);
   const [error, setError] = useState(null);
@@ -70,7 +76,8 @@ export function useLoadTest({ agent, relax, onRelaxChanged }) {
         const open = list.filter((r) => r.totalSeats - r.soldSeats > 0)
           .sort((a, b) => (seoulBusan(b) - seoulBusan(a)) || ((b.totalSeats - b.soldSeats) - (a.totalSeats - a.soldSeats)));
         setRuns(open);
-        setRunId((cur) => (cur && open.some((r) => String(r.runId) === cur) ? cur : open.length ? String(open[0].runId) : ''));
+        const has = (id) => id && open.some((r) => String(r.runId) === String(id));
+        setRunId((cur) => (has(cur) ? cur : has(init.runId) ? String(init.runId) : open.length ? String(open[0].runId) : ''));
       })
       .catch(setError);
   useEffect(() => {
@@ -149,7 +156,7 @@ export function useLoadTest({ agent, relax, onRelaxChanged }) {
     /** 몰림 시작 (실행기). 해제가 모자라면 먼저 해제 */
     launch: guard(async () => {
       if (!relaxEnough) await relaxNow();
-      await agent.start({ step: 'run', users: v.USERS, tag, runId, spread: v.SPREAD_SEC, maxWait: v.MAX_WAIT_SEC });
+      await agent.start({ step: 'run', users: v.USERS, tag, runId, spread: v.SPREAD_SEC, maxWait: v.MAX_WAIT_SEC, from: init.from || undefined, to: init.to || undefined });
     }),
     stop: guard(() => agent.stop()),
   };

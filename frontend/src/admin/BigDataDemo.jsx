@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useOutletContext } from 'react-router';
+import { useOutletContext, useSearchParams } from 'react-router';
 import { get } from '../api/client.js';
 import { usePolling } from '../hooks/usePolling.js';
 import FlowMap from './FlowMap.jsx';
@@ -42,7 +42,18 @@ export default function BigDataDemo() {
     const t = setInterval(loadRelax, 60_000);
     return () => clearInterval(t);
   }, []);
-  const lt = useLoadTest({ agent, relax, onRelaxChanged: loadRelax });
+  // 자동 촬영(loadtest/tools/demo-video.mjs)이 주소로 넘기는 값: ?video=1&run=&users=&spread=&tag=&from=&to=
+  const [params] = useSearchParams();
+  const video = params.get('video') === '1';
+  const init = {
+    runId: params.get('run'),
+    users: Number(params.get('users')) || null,
+    spread: params.get('spread') != null ? Number(params.get('spread')) : null,
+    tag: params.get('tag'),
+    from: /^\d{1,10}$/.test(params.get('from') || '') ? params.get('from') : null, // k6 구간 (기본 서울 → 부산)
+    to: /^\d{1,10}$/.test(params.get('to') || '') ? params.get('to') : null,
+  };
+  const lt = useLoadTest({ agent, relax, onRelaxChanged: loadRelax, init });
   const [panelOpen, setPanelOpenRaw] = useState(() => {
     try {
       return localStorage.getItem(FOLD_KEY) !== '0';
@@ -62,8 +73,10 @@ export default function BigDataDemo() {
     });
 
   // 영상 모드 = 위·아래 화면만 전체 화면으로 (사이드 바·설정 칸 없이)
+  // ?video=1: 자동 촬영용. 전체 화면 API(사용자 동작이 필요) 없이 위·아래 화면만 창을 꽉 채운다
   const stage = useRef(null);
-  const [full, setFull] = useState(false);
+  const [fsOn, setFull] = useState(false);
+  const full = fsOn || video;
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === stage.current);
     document.addEventListener('fullscreenchange', on);
@@ -99,10 +112,10 @@ export default function BigDataDemo() {
         {panelOpen && <LoadTestPanel canWrite={canWrite} lt={lt} agent={agent} />}
       </section>
 
-      <div ref={stage} className={'bd-stage' + (full ? ' full' : '')}>
+      <div ref={stage} className={'bd-stage' + (full ? ' full' : '') + (video ? ' video' : '')}>
         <Split
           top={<UserScreen />}
-          bottom={<Board lt={lt} agent={agent} canWrite={canWrite} full={full} onFull={toggleFull} onSetup={openSetup} />}
+          bottom={<Board lt={lt} agent={agent} canWrite={canWrite} full={full} onFull={video ? null : toggleFull} onSetup={openSetup} />}
         />
       </div>
     </div>
@@ -164,9 +177,25 @@ function Split({ top, bottom }) {
   );
 }
 
+// 위 화면은 사이트를 이 크기의 창으로 그린 뒤 칸에 맞게 줄인다 (칸 높이가 낮아도 페이지 한 화면이 다 보이게)
+const VIEW_W = 1440;
+const VIEW_H = 900;
+
 function UserScreen() {
   const frame = useRef(null);
+  const box = useRef(null);
   const [n, setN] = useState(0);
+  const [fit, setFit] = useState(true);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const ro = new ResizeObserver(([e]) => setSize({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
+  // 맞춤: 높이 900을 칸에 맞추고, 폭은 칸 폭까지 (최대 1600). 칸이 충분히 크면 줄이지 않는다
+  const scale = fit && size.h ? Math.min(1, size.h / VIEW_H, size.w / VIEW_W) : 1;
+  const vw = fit && size.w ? Math.min(Math.max(VIEW_W, size.w / scale), 1600) : size.w;
+  const vh = fit && size.h ? size.h / scale : size.h;
   const home = () => {
     try {
       frame.current.contentWindow.location.assign('/');
@@ -181,10 +210,19 @@ function UserScreen() {
         <b>실제 사용자 화면</b>
         <span className="mut">{window.location.host}</span>
         <span style={{ flex: 1 }} />
+        <button type="button" className="btn ghost sm" onClick={() => setFit((f) => !f)} aria-pressed={!fit}
+          title="맞춤: 페이지 한 화면을 줄여서 다 보여 줌 · 실제 크기: 줄이지 않음">
+          {fit ? `맞춤 ${Math.round(scale * 100)}%` : '실제 크기'}
+        </button>
         <button type="button" className="btn ghost sm" onClick={home}>처음으로</button>
         <button type="button" className="btn ghost sm" onClick={() => setN((x) => x + 1)}><Icon name="refresh" /> 새로고침</button>
       </div>
-      <iframe key={n} ref={frame} src="/" title="실제 사용자 화면" />
+      <div ref={box} className="bd-user-view">
+        {size.w > 0 && (
+          <iframe key={n} ref={frame} src="/" title="실제 사용자 화면"
+            style={{ width: vw, height: vh, transform: scale < 1 ? `scale(${scale})` : undefined }} />
+        )}
+      </div>
     </div>
   );
 }
@@ -247,7 +285,7 @@ function Board({ lt, agent, canWrite, full, onFull, onSetup }) {
             ▶ 몰림 시작 {lt.v.USERS}명
           </button>
         )}
-        <button type="button" className="bd-btn ghost" onClick={onFull}>{full ? '전체 화면 나가기' : '전체 화면'}</button>
+        {onFull && <button type="button" className="bd-btn ghost" onClick={onFull}>{full ? '전체 화면 나가기' : '전체 화면'}</button>}
       </div>
 
       <div className="bd-kpis">

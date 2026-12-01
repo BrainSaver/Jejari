@@ -104,6 +104,12 @@ function start(b, baseUrl) {
     const spread = int(b.spread, LIMITS.spread, '도착 흩뜨림');
     const maxWait = int(b.maxWait, LIMITS.maxWait, '대기 한도');
     env.SPREAD_SEC = String(spread);
+    // 구간 (기본 서울 3900023 → 부산 3900114, server_perf.sh). 역 ID는 숫자만
+    for (const [k, name] of [['from', 'FROM'], ['to', 'TO']]) {
+      if (b[k] == null || b[k] === '') continue;
+      if (!/^\d{1,10}$/.test(String(b[k]))) throw new Error(`${k}는 역 ID 숫자`);
+      env[name] = String(b[k]);
+    }
     args.push(runId, '-e', `MAX_WAIT_SEC=${maxWait}`);
     desc = `몰림 시작 ${users}명 · ${spread}초 안에 도착 · 운행 ${runId}`;
   }
