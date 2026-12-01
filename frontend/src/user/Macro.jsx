@@ -1,0 +1,279 @@
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { get } from '../api/client.js';
+import { seoulToday } from '../lib/time.js';
+import { hm } from './fmt.js';
+
+/**
+ * 시연용 [매크로] 버튼 — 발표에서 "봇이 이렇게 들어오고, 이렇게 잡힌다"를 화면 하나로 보여 주려고 (2026-12-01).
+ *
+ * 봇(botb·botc·botrotate)은 Node·Playwright 프로그램이라 브라우저에서 못 돈다. 이 PC의 봇 대회 진행 서버
+ * (`node loadtest/contest/web/server.js`, 127.0.0.1:8098)가 봇을 띄우고, 이 버튼은 그 서버에 시작·로그·중지만 묻는다.
+ *
+ * - 진행 서버가 응답할 때만 버튼이 보인다. 그래서 공용 서버를 쓰는 일반 이용자 화면에는 나타나지 않는다
+ *   (이 PC·사설망 주소로 연 화면에서만 진행 서버를 찾아본다 — https 공용 화면에서는 브라우저가 어차피 막는다)
+ * - 공격 대상은 진행 서버의 BASE_URL 하나다 (화면이 주소를 바꿀 수 없음)
+ * - 열차 목록은 이 앱의 공개 검색 API로 고른다
+ */
+const RUNNER = (import.meta.env.VITE_MACRO_URL || 'http://127.0.0.1:8098').replace(/\/+$/, '');
+const LOCAL_PAGE = /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
+const TAG_KEY = 'jejari-macro-tag';
+const MODES = [['all', '가입하고 바로 예매'], ['signup', '명의만 미리 만들기'], ['buy', '만들어 둔 명의로 예매만']];
+
+const newTag = () => 'm' + Date.now().toString(36).slice(-6);
+/** 서울 날짜 + n일 (오늘 열차는 이미 떠난 게 많아 기본은 내일) */
+const plusDays = (iso, n) => {
+  const d = new Date(`${iso}T12:00:00+09:00`);
+  d.setDate(d.getDate() + n);
+  return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
+};
+
+async function runner(path, body) {
+  const r = await fetch(RUNNER + path, body === undefined ? undefined : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `진행 서버 오류 ${r.status}`);
+  return j;
+}
+
+export default function MacroButton() {
+  const [info, setInfo] = useState(null); // 진행 서버 응답이 있어야 보인다
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!LOCAL_PAGE.test(location.hostname)) return undefined;
+    let alive = true;
+    runner('/api/macro').then((s) => alive && setInfo(s)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (!info) return null;
+  return (
+    <>
+      <button type="button" className="sb-macro" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span aria-hidden="true">⚙</span>매크로{info.running ? ' · 실행 중' : ''}
+      </button>
+      {open && <MacroDialog onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function MacroDialog({ onClose }) {
+  const [st, setSt] = useState(null);
+  const [lines, setLines] = useState([]);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [stations, setStations] = useState([]);
+  const [runs, setRuns] = useState(null);
+  const [f, setF] = useState(() => {
+    let tag = '';
+    try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
+    return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
+      tag: tag || newTag(), fast: true, show: false, relax: true };
+  });
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+  const logBox = useRef(null);
+
+  // 상태·로그 실시간 (진행 서버 SSE)
+  useEffect(() => {
+    const es = new EventSource(RUNNER + '/api/macro/events');
+    es.onmessage = (e) => {
+      const ev = JSON.parse(e.data);
+      if (ev.type === 'state') setSt(ev.state);
+      if (ev.type === 'log') setLines((l) => [...l.slice(-399), ev.line]);
+    };
+    es.onerror = () => setError(new Error('진행 서버와 연결이 끊겼어요. node loadtest/contest/web/server.js 가 켜져 있는지 보세요.'));
+    return () => es.close();
+  }, []);
+  useEffect(() => {
+    if (logBox.current) logBox.current.scrollTop = logBox.current.scrollHeight;
+  }, [lines]);
+
+  // 역 목록 (서울 → 부산 기본)
+  useEffect(() => {
+    get('/api/v1/stations').then((list) => {
+      setStations(list);
+      const id = (n) => list.find((s) => s.stationName === n)?.stationId;
+      setF((x) => ({ ...x, from: x.from || id('서울') || list[0]?.stationId || '', to: x.to || id('부산') || list[1]?.stationId || '' }));
+    }).catch(setError);
+  }, []);
+
+  // 날짜·구간이 바뀌면 열차 다시 찾기
+  useEffect(() => {
+    if (!f.from || !f.to || !f.date || f.from === f.to) return undefined;
+    let alive = true;
+    setRuns(null);
+    get(`/api/v1/runs?${new URLSearchParams({ from: f.from, to: f.to, date: f.date })}`)
+      .then((list) => {
+        if (!alive) return;
+        setRuns(list);
+        setF((x) => ({ ...x, runId: list.some((r) => String(r.runId) === String(x.runId)) ? x.runId : String(list.find((r) => r.bookable)?.runId || '') }));
+      })
+      .catch((e) => alive && (setRuns([]), setError(e)));
+    return () => {
+      alive = false;
+    };
+  }, [f.from, f.to, f.date]);
+
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const running = !!st?.running;
+  const bot = st?.bots?.find((b) => b.name === f.bot);
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      try { localStorage.setItem(TAG_KEY, f.tag); } catch { /* 저장 못 해도 진행 */ }
+      await runner('/api/macro/start', { ...f, runId: f.mode === 'signup' ? null : Number(f.runId) });
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = () => runner('/api/macro/stop', {}).catch(setError);
+  // 사재기는 명절 행사 운행에서 막힌다 (일반 운행은 1회 9석·열차당 10석이라 잘 안 막힘)
+  const [making, setMaking] = useState(false);
+  const makeHolidayRun = async () => {
+    setMaking(true);
+    setError(null);
+    try {
+      const r = await runner('/api/macro/holiday-run', {});
+      setF((x) => ({ ...x, date: r.runDate, runId: String(r.runId), mode: x.mode === 'signup' ? 'all' : x.mode }));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setMaking(false);
+    }
+  };
+  const cur = st?.current;
+
+  const box = (
+    <div className="dlg-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dlg macro" role="dialog" aria-modal="true" aria-labelledby="mc-title">
+        <header>
+          <h2 id="mc-title">시연용 매크로</h2>
+          <button type="button" className="x" aria-label="닫기" onClick={onClose}>×</button>
+        </header>
+        <p className="mc-warn">발표 시연용이에요. 이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>
+        {error && <div className="alert stop" role="alert">{error.message}</div>}
+        {st?.contestRunning && <div className="alert amber">봇 대회가 진행 중이라 매크로를 시작할 수 없어요.</div>}
+
+        {!running && (
+          <>
+            <fieldset className="mc-bots">
+              <legend>봇 고르기</legend>
+              {(st?.bots || []).map((b) => (
+                <label key={b.name} className={'mc-bot' + (f.bot === b.name ? ' on' : '') + (b.ok ? '' : ' off')}>
+                  <input type="radio" name="mc-bot" checked={f.bot === b.name} disabled={!b.ok} onChange={() => setF((x) => ({ ...x, bot: b.name, seats: Math.min(x.seats, b.maxSeats || 4) }))} />
+                  <span>
+                    <b>{b.name === 'hoard' ? '사재기' : b.name}</b> · {b.title}<br />
+                    <span className="mut">{b.what}</span><br />
+                    <span className="mc-exp">걸려야 할 것: {b.expect}</span>
+                    {!b.ok && <><br /><span className="mc-bad">돌릴 수 없음: {b.problem}</span></>}
+                  </span>
+                </label>
+              ))}
+              {st && !st.bots?.length && <p className="mut">loadtest/contest에서 botb·botc·botrotate를 찾지 못했어요.</p>}
+            </fieldset>
+
+            {f.bot === 'hoard' && bot?.styles && (
+              <fieldset className="mc-bots">
+                <legend>사재기 방식</legend>
+                {Object.entries(bot.styles).map(([k, s]) => (
+                  <label key={k} className={'mc-bot' + (f.style === k ? ' on' : '')}>
+                    <input type="radio" name="mc-style" checked={f.style === k} onChange={() => set('style', k)} />
+                    <span><b>{s.title}</b><br /><span className="mut">{s.what}</span></span>
+                  </label>
+                ))}
+                <div className="alert amber" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <span className="grow">일반 운행은 1회 9석·열차당 10석까지라 사재기가 잘 안 막혀요. 막히는 걸 보여 주려면
+                    <b> 명절 행사 운행</b>(1회 4석·열차당 4석·명절 8석)을 쓰세요.</span>
+                  <button type="button" className="pill on" disabled={making} onClick={makeHolidayRun}>{making ? '만드는 중…' : '명절 운행 만들기'}</button>
+                </div>
+              </fieldset>
+            )}
+
+            <div className="mc-grid">
+              <label>출발<select value={f.from} onChange={(e) => set('from', e.target.value)}>
+                {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
+              </select></label>
+              <label>도착<select value={f.to} onChange={(e) => set('to', e.target.value)}>
+                {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
+              </select></label>
+              <label>날짜<input type="date" value={f.date} min={seoulToday()} onChange={(e) => set('date', e.target.value)} /></label>
+              <label>방식<select value={f.mode} onChange={(e) => set('mode', e.target.value)}>
+                {MODES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+              </select></label>
+            </div>
+
+            {f.mode !== 'signup' && (
+              <fieldset className="mc-runs">
+                <legend>열차</legend>
+                {runs === null && <p className="mut">열차를 찾는 중…</p>}
+                {runs && !runs.length && <p className="mut">이 날짜·구간에 열차가 없어요.</p>}
+                {runs && runs.length > 0 && !runs.some((r) => r.bookable) && <p className="mut">지금 예매할 수 있는 열차가 없어요 (이미 떠났거나 판매 전). 다른 날짜를 고르세요.</p>}
+                {runs && runs.map((r) => {
+                  const left = Object.values(r.remaining || {}).reduce((a, n) => a + (n || 0), 0);
+                  return (
+                    <label key={r.runId} className={'mc-run' + (String(f.runId) === String(r.runId) ? ' on' : '')}>
+                      <input type="radio" name="mc-run" checked={String(f.runId) === String(r.runId)} disabled={!r.bookable} onChange={() => set('runId', String(r.runId))} />
+                      <span className="num">{hm(r.departureAt)}</span>
+                      <span className="grow">{r.trainNo} {r.trainKind}</span>
+                      <span className="mut">{r.bookable ? `남은 ${left}석` : '예매 불가'} · 운행 {r.runId}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+
+
+            <div className="mc-grid">
+              <label>명의 수<select value={f.accounts} onChange={(e) => set('accounts', Number(e.target.value))}>
+                {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}명</option>)}
+              </select></label>
+              <label>{f.bot === 'hoard' ? '한 번에 잡을 좌석' : '명의당 좌석'}<select value={f.seats} onChange={(e) => set('seats', Number(e.target.value))}>
+                {Array.from({ length: bot?.maxSeats || 4 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}석</option>)}
+              </select></label>
+              <label className="wide">태그 (같은 명의를 다시 쓰려면 같게)
+                <span className="row" style={{ gap: 6 }}>
+                  <input value={f.tag} maxLength={7} onChange={(e) => set('tag', e.target.value.toLowerCase().replace(/[^a-z0-9]/g, ''))} />
+                  <button type="button" className="pill" onClick={() => set('tag', newTag())}>새로</button>
+                </span>
+              </label>
+            </div>
+            <div className="mc-checks">
+              <label><input type="checkbox" checked={f.fast} onChange={(e) => set('fast', e.target.checked)} /> 시연용으로 빠르게 (계정 사이 기다림을 줄임)</label>
+              {f.bot !== 'botrotate' && <label><input type="checkbox" checked={f.show} onChange={(e) => set('show', e.target.checked)} /> 봇 브라우저 창 보이기</label>}
+              <label><input type="checkbox" checked={f.relax} onChange={(e) => set('relax', e.target.checked)} /> 가입 한도를 이 PC만 1시간 풀기 (명의를 여러 개 만들 때)</label>
+            </div>
+            <footer>
+              <button type="button" className="pill" onClick={onClose}>닫기</button>
+              <button type="button" className="pill on" disabled={busy || making || !bot?.ok || st?.contestRunning || !f.tag || (f.mode !== 'signup' && !f.runId)} onClick={start}>
+                {busy ? '시작하는 중…' : '매크로 시작'}
+              </button>
+            </footer>
+          </>
+        )}
+
+        {cur && (
+          <section className="mc-run-now" aria-live="polite">
+            <div className="row">
+              <b className="grow">{cur.bot === 'hoard' ? '사재기' : cur.bot} · {cur.title}</b>
+              <span className={'st ' + (running ? 'amber' : cur.code === 0 ? 'go' : 'stop')}>{running ? '실행 중' : cur.stopped ? '멈춤' : cur.code === 0 ? '끝남' : `끝남(${cur.code})`}</span>
+            </div>
+            <div className="mut" style={{ fontSize: 13.5 }}>태그 {cur.tag} · 운행 {cur.runId || '-'} · 명의 {cur.accounts} × {cur.seats}석</div>
+            <pre ref={logBox} className="mc-log">{lines.join('\n') || '로그를 기다리는 중…'}</pre>
+            {running && <button type="button" className="pill" onClick={stop}>멈추기</button>}
+          </section>
+        )}
+      </div>
+    </div>
+  );
+  return createPortal(box, document.querySelector('.user') || document.body);
+}
