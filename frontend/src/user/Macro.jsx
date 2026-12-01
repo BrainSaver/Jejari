@@ -139,7 +139,7 @@ function MacroDialog({ runnerOk, onClose }) {
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
       tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10,
-      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 12 }; // 화면 매크로
+      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 20 }; // 화면 매크로 (평시 열차: 1회 9 → 열차당 10 → 하루 20에서 막히기까지 약 9회차)
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);

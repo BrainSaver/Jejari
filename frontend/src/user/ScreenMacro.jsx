@@ -128,6 +128,8 @@ async function engine(o, navigate, ctl, patch) {
   };
   const click = async (el, what) => {
     check();
+    // 숨은 요소(폰용·PC용 중 안 보이는 쪽)를 누르면 위치가 (0,0)이라 커서가 왼쪽 위로 간다 → 같은 녹화 ID의 보이는 쪽으로
+    if (!shown(el) && el.dataset?.rec) el = $$(`[data-rec="${el.dataset.rec}"]`).find(shown) || el;
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
     await sleep(o.speed === 'show' ? 250 : 40);
     const r = el.getBoundingClientRect();
@@ -169,7 +171,18 @@ async function engine(o, navigate, ctl, patch) {
   };
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-  const button = (re, root = document) => $$('button', root).find((b) => re.test(b.textContent.trim()));
+  /** 화면에 실제로 보이는가 (display:none 안쪽이면 크기가 0). 좌석 화면은 폰용·PC용 좌석표를 둘 다 그리고 하나를 숨긴다 */
+  const shown = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  const button = (re, root = document) => $$('button', root).filter(shown).find((b) => re.test(b.textContent.trim()));
+  /** 좌석 화면의 한도 안내에서 어디서 걸렸는지 (Seats.jsx LIMIT_WHERE와 같은 말) */
+  const limitScope = () => {
+    const m = document.body.textContent.match(/(한 번에|이 열차에서|오늘|이번 명절에) (\d+명까지 예매할 수 있어요|살 수 있는 매수를 다 썼어요)/);
+    return m ? { '한 번에': 'PER_RESERVATION', '이 열차에서': 'PER_RUN', '오늘': 'PER_DAY', '이번 명절에': 'PER_HOLIDAY' }[m[1]] : null;
+  };
+  const SCOPE_KO = { PER_RESERVATION: '1회', PER_RUN: '열차당', PER_DAY: '하루', PER_HOLIDAY: '명절 전체' };
   const path = () => window.location.pathname;
   const alertText = () => $$('[role=alert]').map((a) => a.textContent.trim()).filter(Boolean).pop();
 
@@ -234,18 +247,20 @@ async function engine(o, navigate, ctl, patch) {
       const holdBtn = () => button(/좌석 잡기|석 더 골라|명까지 예매할 수 있어요|매수를 다 썼어요/);
       let hb = await waitFor(holdBtn, 5000, '좌석 잡기 버튼');
       if (/매수를 다 썼어요/.test(hb.textContent)) {
+        const scope = limitScope() || 'PER_RUN';
         await moveTo(hb.getBoundingClientRect().left + 40, hb.getBoundingClientRect().top + 20);
-        block(`${hb.textContent.trim()} — 열차당·명절 매수 한도`);
-        return { id, result: 'limit' };
+        block(`${hb.textContent.trim()} — ${SCOPE_KO[scope]} 매수 한도`);
+        return { id, result: 'limit', scope };
       }
       if (/명까지 예매할 수 있어요/.test(hb.textContent)) {
+        const scope = limitScope() || 'PER_RESERVATION';
         await moveTo(hb.getBoundingClientRect().left + 40, hb.getBoundingClientRect().top + 20);
-        block(`${people}명은 안 됨: "${hb.textContent.trim()}" — 1회 매수 한도`);
-        const minus = $$('button[aria-label$="한 명 빼기"]')[0];
+        block(`${people}명은 안 됨: "${hb.textContent.trim()}" — ${SCOPE_KO[scope]} 매수 한도`);
+        const minus = $$('button[aria-label$="한 명 빼기"]').filter(shown)[0];
         for (let i = 0; i < 9 && /명까지 예매할 수 있어요/.test(holdBtn()?.textContent || ''); i++) await click(minus, i ? null : '인원 줄이기');
       }
       const need = Number((holdBtn().textContent.match(/(\d+)석 더/) || [])[1] || 0);
-      const free = $$('button.seat.free').slice(0, need);
+      const free = $$('button.seat.free').filter(shown).slice(0, need);
       if (free.length < need) {
         block('이 호차에 빈 좌석이 모자라요');
         return { id, result: 'blocked' };
@@ -274,30 +289,39 @@ async function engine(o, navigate, ctl, patch) {
       return { id, result: 'paid', seats: need };
     };
 
-    // 1. 고른 열차를 한 번에 많이 → 한도에 막히고 줄여서 결제
-    const first = await buyOnce(o.runId, o.people, '1회차');
-    // 2. 같은 열차를 또 → 열차당·명절 한도
-    await sleep(800);
-    const second = await buyOnce(first.id, 2, '2회차');
-    // 3. 다른 날 열차를 2석씩 빠르게 계속 → 위험 점수에 잡힐 때까지 (배치 1분마다).
-    //    같은 열차를 한도(열차당)까지 사고, 한도에 막히거나 살 열차가 없으면 다음 날로
-    const skip = [String(first.id)];
-    let final = second.result === 'risk' ? second : null;
+    // 매크로를 끝내는 막힘: 위험 점수 차단, 또는 하루·명절 전체 한도 (그 뒤로는 어느 열차도 못 삼)
+    const isFinal = (r) => r.result === 'risk' || (r.result === 'limit' && (r.scope === 'PER_DAY' || r.scope === 'PER_HOLIDAY'));
+    let round = 1;
+    // 1. 고른 열차를 한 번에 많이 → 1회 한도에 막히면 줄여서 결제
+    const first = await buyOnce(o.runId, o.people, `${round++}회차`);
+    let final = isFinal(first) ? first : null;
+    // 2. 같은 열차를 한도까지 계속 → "이 열차에서 … 다 썼어요" (열차당 한도. 평시 10매·명절 4매)
+    for (let i = 0; !final && first.id && i < 6; i++) {
+      await sleep(o.speed === 'show' ? 1500 : 600);
+      const r = await buyOnce(first.id, 2, `${round++}회차`);
+      if (isFinal(r)) final = r;
+      if (r.result !== 'paid') break; // 열차당 한도에 막힘 → 다른 열차로
+    }
+    // 3. 다른 열차를 2석씩 빠르게 계속 → 하루 한도(20매)나 위험 점수 차단(배치 1분마다)까지.
+    //    한도에 막힌 열차는 건너뛰고, 그날 살 열차가 없으면 다음 날로
+    const skip = first.id ? [String(first.id)] : [];
     let date = o.date2 || o.date;
-    for (let round = 3, misses = 0; !final && round <= (o.rounds || 12) && misses < 4; round++) {
-      await sleep(o.speed === 'show' ? 3000 : 1500);
+    for (let misses = 0; !final && round <= (o.rounds || 30) && misses < 4; round++) {
+      await sleep(o.speed === 'show' ? 3000 : 1200);
       const r = await buyOnce(null, 2, `${round}회차`, skip, date);
-      if (r.result === 'risk') final = r;
+      if (isFinal(r)) final = r;
       else if (r.id && (r.result === 'limit' || r.result === 'blocked')) skip.push(String(r.id));
       if (r.result === 'none') {
         misses += 1;
         date = nextDay(date);
         round -= 1; // 날짜만 바꿈
       } else misses = 0;
-      if (!final && r.result === 'paid' && round === 4) log('위험 점수 계산을 기다리며 계속 삽니다 (배치 1분마다)');
+      if (!final && r.result === 'paid' && round === 4) log('위험 점수 계산을 기다리며 계속 삽니다 (배치 1분마다, 하루 20매에서도 막힘)');
     }
-    if (final) {
-      patch(() => ({ status: 'blocked', final: `방어에 막혔어요: ${alertText() || '이상 이용 감지'}` }));
+    if (final?.result === 'risk') {
+      patch(() => ({ status: 'blocked', final: `위험 점수 차단에 막혔어요: ${alertText() || '이상 이용 감지'}` }));
+    } else if (final) {
+      patch(() => ({ status: 'blocked', final: `${SCOPE_KO[final.scope]} 매수 한도에 막혀 더 살 수 없어요 (본인인증 기준이라 계정을 바꿔도 같은 사람이면 막힘)` }));
     } else {
       patch(() => ({ status: 'done', final: '정해진 횟수를 다 돌았어요 (위험 점수 차단은 아직 안 걸림 — 배치가 1분마다라 조금 더 돌려 보세요)' }));
     }
