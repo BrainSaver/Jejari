@@ -2,7 +2,8 @@
 # 자동 배포 (서버에서 systemd 타이머가 10분마다 실행: jejari-autodeploy.timer)
 #
 # main에 새 커밋이 있으면 아래를 모두 통과할 때만 deploy.sh로 배포한다.
-#   1) CI(GitHub Actions)가 성공한 커밋 — main 최신부터 거꾸로 5개 중 가장 최근 성공 커밋 (진행 중·실패는 건너뜀)
+#   1) CI(GitHub Actions)가 성공한 커밋 — main 최신부터 거꾸로 5개 중 가장 최근 성공 커밋 (진행 중·실패는 건너뜀).
+#      기다리는 검사는 ci.yml의 빌드·ERD·화면 빌드 세 개뿐 (DEPLOY_CHECKS). E2E·통합 테스트는 기다리지 않음 (12-01)
 #   2) 앱에 영향을 주는 파일이 바뀜 — 문서만 바뀌었으면 빌드하지 않고 "반영됨"으로만 기록
 #   3) DB·인프라가 안 바뀜 — ERD/DDL·시드·패치·compose·Caddy가 바뀌면 자동 배포를 멈추고 사람을 기다림
 #      (코드만 배포하면 옛 DB 제약에 걸릴 수 있음. DB를 맞춘 뒤 `bash deploy/deploy.sh`를 직접 실행하거나
@@ -63,17 +64,35 @@ if [[ "$HEAD_MAIN" == "$CUR" ]]; then
   state "OK ${CUR:0:7} 최신 (main과 같음)"; exit 0
 fi
 
-# CI 결과: success | pending | failed
+# 배포를 기다리게 하는 검사: CI 워크플로(.github/workflows/ci.yml)의 작업 세 개만 (작업 이름 name: 그대로).
+# E2E(화면, Oracle을 띄워 십수 분)·통합 테스트(Infra test)는 계속 돌며 실패를 Actions에 알리지만 배포는 기다리지 않는다.
+# 화면을 고친 커밋마다 E2E를 기다려 배포가 늦었다 (12-01 강동균, 팀 결정). ci.yml 작업 이름을 바꾸면 여기도 같이.
+# 서버 .env 등에서 JEJARI_DEPLOY_CHECKS(쉼표 구분)로 바꿀 수 있다.
+DEPLOY_CHECKS="${JEJARI_DEPLOY_CHECKS:-Gradle build (JDK 21),ERD check,Frontend build}"
+
+# CI 결과: success | pending | failed | error
+#   - 위 검사가 하나라도 아직 없거나 도는 중이면 pending, 하나라도 성공·건너뜀이 아니게 끝났으면 failed
+#   - API는 한 번만 부른다 (공개 API 시간당 60회 한도. 검사마다 부르면 10분마다 최대 15번이라 넘침)
 ci() {
-  local api total pending bad
+  local api
   api=$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$REPO/commits/$1/check-runs?per_page=50") || { echo error; return; }
-  total=$(grep -o '"total_count": *[0-9]*' <<<"$api" | grep -o '[0-9]*$' || echo 0)
-  pending=$(grep -c '"status": *"\(queued\|in_progress\|waiting\|pending\)"' <<<"$api" || true)
-  bad=$(grep -o '"conclusion": *"[a-z_]*"' <<<"$api" | grep -vc '"success"\|"skipped"\|"neutral"' || true)
-  if [[ "$total" == "0" || "$pending" != "0" ]]; then echo pending
-  elif [[ "$bad" != "0" ]]; then echo failed
-  else echo success; fi
+    "https://api.github.com/repos/$REPO/commits/$1/check-runs?per_page=100") || { echo error; return; }
+  python3 -I -c '
+import json, sys
+need = [n.strip() for n in sys.argv[1].split(",") if n.strip()]
+runs = json.load(sys.stdin).get("check_runs", [])
+state = "success"
+for name in need:
+    mine = [r for r in runs if r.get("name") == name]
+    if any(r.get("status") == "completed" and r.get("conclusion") in ("success", "skipped", "neutral") for r in mine):
+        continue  # 같은 이름이 여럿이면(다시 돌림·PR) 하나라도 성공이면 됨
+    if not mine or any(r.get("status") != "completed" for r in mine):
+        state = "pending"
+    else:
+        print("failed")
+        sys.exit(0)
+print(state)
+' "$DEPLOY_CHECKS" <<<"$api" 2>/dev/null || echo error
 }
 
 # 1) 배포할 커밋 고르기: main의 최신부터 거꾸로, CI가 성공한 가장 최근 커밋 (최대 5개 확인).
