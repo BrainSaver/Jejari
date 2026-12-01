@@ -125,6 +125,36 @@
     "summary": "취소표 제안·결제 임박·만료 알림"
   },
   {
+    "id": "U-12",
+    "name": "단체 예매",
+    "kind": "user",
+    "features": [
+      "단체 예매"
+    ],
+    "owner": "길동현",
+    "summary": "같은 구간 11명 이상 대표자 신청·명단·일부 취소"
+  },
+  {
+    "id": "U-13",
+    "name": "비회원 예매·조회",
+    "kind": "user",
+    "features": [
+      "비회원 예매"
+    ],
+    "owner": "김성원",
+    "summary": "가입 없이 본인인증만으로 예매, 예약 번호·휴대폰으로 조회"
+  },
+  {
+    "id": "U-14",
+    "name": "비밀번호 재설정",
+    "kind": "user",
+    "features": [
+      "AUTH-08"
+    ],
+    "owner": "조영준",
+    "summary": "모의 본인인증 + 이메일이 맞는 계정만 새 비밀번호"
+  },
+  {
     "id": "A-01",
     "name": "관리자 로그인",
     "kind": "admin",
@@ -237,5 +267,25 @@
     ],
     "owner": "강동균",
     "summary": "봇 대회 결과 읽기 전용 — 봇이 결제한 좌석·막힌 층·사람 오탐·걸린 규칙 (eval_contest.sh와 같은 규칙)"
+  },
+  {
+    "id": "A-12",
+    "name": "단체 신청 관리",
+    "kind": "admin",
+    "features": [
+      "단체 예매"
+    ],
+    "owner": "길동현",
+    "summary": "자동 승인 안 된 단체 신청 승인·반려"
+  },
+  {
+    "id": "A-13",
+    "name": "API 문서",
+    "kind": "admin",
+    "features": [
+      "API 문서"
+    ],
+    "owner": "김성원",
+    "summary": "관리자만 보는 Swagger UI (springdoc)"
   }
 ]
