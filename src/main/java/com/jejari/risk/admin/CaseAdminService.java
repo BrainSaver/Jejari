@@ -86,8 +86,20 @@ public class CaseAdminService {
 			  LEFT JOIN risk_score s ON s.subject_type = c.subject_type AND s.subject_hash = c.subject_hash""";
 
 	public CasePage list(Set<String> statuses, int page, int size) {
+		return list(statuses, null, page, size);
+	}
+
+	/**
+	 * @param memberId 있으면 그 회원이 묶인 케이스만 (열 때 박아 둔 case_session 기준. 시연 화면 매크로가 끝난 뒤
+	 *                 "이 계정의 녹화 다시 보기"로 바로 가려고, 2026-12-01). ix_case_session_member_id 인덱스를 탄다
+	 */
+	public CasePage list(Set<String> statuses, Long memberId, int page, int size) {
 		StringBuilder sql = new StringBuilder(CASE_SELECT).append(" WHERE 1 = 1");
 		List<Object> args = new ArrayList<>();
+		if (memberId != null) {
+			sql.append(" AND EXISTS (SELECT 1 FROM case_session cs WHERE cs.case_id = c.case_id AND cs.member_id = ?)");
+			args.add(memberId);
+		}
 		if (statuses != null && !statuses.isEmpty()) {
 			sql.append(" AND c.status IN (").append(String.join(", ", Collections.nCopies(statuses.size(), "?")))
 					.append(')');

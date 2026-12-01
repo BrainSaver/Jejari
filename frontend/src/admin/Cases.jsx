@@ -2,7 +2,7 @@ import ModelOpinion from './ModelOpinion.jsx';
 import ReplayPlayer from './ReplayPlayer.jsx';
 import { Badge, Button, Card, Col, Descriptions, Empty, Row, Segmented, Space, Spin, Table, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { get, post } from '../api/client.js';
 import { Who } from './AdminLayout.jsx';
 import RequestLog from './RequestLog.jsx';
@@ -40,6 +40,18 @@ export function CaseList() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [sel, setSel] = useState(null);
+  // ?member=회원ID: 그 회원이 묶인 케이스의 녹화 재생으로 바로 (시연 화면 매크로가 끝난 뒤 패널의 [녹화 다시 보기])
+  const [sp, setSp] = useSearchParams();
+  const member = sp.get('member');
+  const [lookup, setLookup] = useState(null); // null | 'finding' | 'none'
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!member || !/^\d{1,18}$/.test(member)) return;
+    setLookup('finding');
+    get(`/api/v1/admin/cases?memberId=${member}&size=1`)
+      .then((d) => (d.items[0] ? navigate(`/admin/cases/${d.items[0].caseId}#replay`, { replace: true }) : setLookup('none')))
+      .catch((e) => (setLookup(null), setError(e)));
+  }, [member, tries]);
   useEffect(() => {
     setData(null);
     get(`/api/v1/admin/cases?size=${PAGE_SIZE}&page=${page}` + (status ? `&status=${status}` : ''))
@@ -74,6 +86,17 @@ export function CaseList() {
 
   return (
     <>
+      {member && lookup && (
+        <Card size="small" style={{ marginBottom: 12 }}>
+          {lookup === 'finding' ? <span>회원 {member}의 케이스를 찾는 중…</span> : (
+            <Space wrap>
+              <span>회원 <b>{member}</b>이 묶인 케이스가 아직 없어요. 위험 점수 배치가 1분마다 돌아 케이스가 열리기까지 조금 걸려요.</span>
+              <Button size="small" type="primary" onClick={() => setTries((t) => t + 1)}>다시 찾기</Button>
+              <Button size="small" onClick={() => { setLookup(null); setSp({}); }}>전체 목록</Button>
+            </Space>
+          )}
+        </Card>
+      )}
       <div className="adm-title">
         <h1>의심 케이스</h1>
       </div>

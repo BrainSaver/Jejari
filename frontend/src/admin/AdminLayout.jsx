@@ -17,9 +17,10 @@ const RENEWED = new Set(['/admin/dashboard', '/admin/settings', '/admin/cases'])
 export default function AdminLayout() {
   const { claims, checking } = useAdminAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   if (checking) return <div className="adm-shell" />;
-  if (!claims) return <Navigate to="/admin/login" replace />;
+  // 로그인 뒤 원래 열려던 주소로 (예: 화면 매크로 패널의 "녹화 다시 보기" → /admin/cases?member=…)
+  if (!claims) return <Navigate to={`/admin/login?next=${encodeURIComponent(pathname + search + hash)}`} replace />;
 
   const out = async () => {
     await logout();
