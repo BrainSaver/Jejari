@@ -25,6 +25,7 @@ export function StationButton({ side, name, open, onToggle, btnRef }) {
 }
 
 const SEARCH_FROM = 9; // 역이 이만큼 이상이면 검색 칸을 보여 준다
+const RAIL_MAX = 6; // 역이 이만큼 이하면 노선도 한 줄로 그린다
 
 /** 펼쳐지는 역 판. side 쪽 역을 고른다. other = 반대쪽에 고른 역 */
 export function StationPanel({ side, stations, value, other, onPick, onClose, anchors }) {
@@ -90,7 +91,9 @@ export function StationPanel({ side, stations, value, other, onPick, onClose, an
           value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && shown.length) { e.preventDefault(); onPick(shown[0].stationId); } if (e.key === 'ArrowDown') { e.preventDefault(); options()[0]?.focus(); } }} />
       )}
-      <div className="st-grid" role="listbox" aria-label={`${label}역`}>
+      {/* 역이 적으면(지금 실제 역은 서울·광명·대전·동대구·부산 5개) 노선도처럼 한 줄로, 많으면 3열 격자로 */}
+      <div className={'st-grid' + (shown.length <= RAIL_MAX && !q ? ' rail' : '')} role="listbox" aria-label={`${label}역`}
+        style={{ '--n': shown.length }}>
         {shown.map((s) => {
           const on = s.stationId === value;
           const swap = s.stationId === other;
@@ -100,6 +103,7 @@ export function StationPanel({ side, stations, value, other, onPick, onClose, an
               className={'st-opt' + (on ? ' on' : '') + (swap ? ' other' : '')}
               aria-label={swap ? `${s.stationName}, 지금 ${otherLabel}역 (고르면 서로 바뀜)` : s.stationName}
               onClick={() => onPick(s.stationId)}>
+              <i className="dot" aria-hidden="true" />
               <span>{s.stationName}</span>
               {on && <i className="tag mine" aria-hidden="true">✓</i>}
               {swap && <i className="tag" aria-hidden="true">{otherLabel}</i>}
