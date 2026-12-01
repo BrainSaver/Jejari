@@ -7,7 +7,7 @@ name: Infra test
 
 on:
   push:
-    branches: [main, SeongWon, DongGyun, DongHyeon, DaIn, YoungJun]
+    branches: [main]   # 팀원 브랜치는 각자 PC에서 검사 (main 배포가 밀려서 12-01 뺌)
   pull_request:
     branches: [main]
   schedule:
