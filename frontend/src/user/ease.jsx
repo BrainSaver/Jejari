@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { useLocation } from 'react-router';
 import Icon from '../admin/Icon.jsx';
+import MacroButton from './Macro.jsx';
 
 /**
  * "편안한 화면" 설정 (글자 크기 3단계, 음성 안내). 모든 사용자 화면 위쪽 도우미 줄에서 바꾸고,
@@ -82,6 +83,8 @@ export function EaseBar() {
       <button type="button" className="sb-call" aria-expanded={callNote} aria-controls="sb-call-note" onClick={() => setCallNote((v) => !v)}>
         <Icon name="phone" />전화 도움
       </button>
+      {/* 시연용: 이 PC에서 봇 대회 진행 서버가 켜져 있을 때만 보인다 (Macro.jsx) */}
+      <MacroButton />
       {callNote && (
         <span id="sb-call-note" className="sb-note" role="status">
           시연용 사이트라 상담 전화는 없어요. 오른쪽 아래 예매 도우미에게 물어보세요.
