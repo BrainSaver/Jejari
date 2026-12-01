@@ -54,6 +54,12 @@ public class AdminAccountRepository implements AdminRoleLookup {
 				 WHERE admin_id = ? AND password_hash = ?""", newHash, adminId, oldHash);
 	}
 
+	/** 시연용 비밀번호 덮어쓰기 (AdminPasswordReset, 임시) */
+	public void setPassword(long adminId, String newHash) {
+		jdbc.update("UPDATE admin_user SET password_hash = ?, updated_at = SYSTIMESTAMP WHERE admin_id = ?",
+				newHash, adminId);
+	}
+
 	public long count() {
 		Long n = jdbc.queryForObject("SELECT COUNT(*) FROM admin_user", Long.class);
 		return n == null ? 0 : n;
