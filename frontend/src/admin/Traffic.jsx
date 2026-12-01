@@ -60,9 +60,9 @@ function useChanged(value) {
 }
 
 /** 숫자: 값이 바뀌면 살짝 올라오며 바뀐다 (.n.up) */
-function Num({ className = 'n', children }) {
+function Num({ className = 'n', style, children }) {
   const [up, done] = useChanged(children);
-  return <div className={className + (up ? ' up' : '')} onAnimationEnd={done}>{children}</div>;
+  return <div className={className + (up ? ' up' : '')} style={style} onAnimationEnd={done}>{children}</div>;
 }
 
 /** 브라우저 탭 제목에 상태를 붙인다 — 다른 탭을 보고 있어도 "위험"이 보이게 (관제실 화면의 흔한 장치) */
@@ -216,7 +216,8 @@ function Kpis({ n, charts }) {
       {tiles.map(([l, v, d, bad, spark]) => (
         <div key={l} className={'kpi' + (bad === 'surge' ? ' surge' : bad ? ' alarm' : '')}>
           <div className="l">{l}</div>
-          <Num>{v}</Num>
+          {/* "10,000ms"처럼 긴 값은 칸 폭에 맞춰 글자를 줄인다 (--len = 글자 수, CSS가 칸 폭 ÷ 글자 수로 크기 계산) */}
+          <Num style={{ '--len': String(v).length }}>{v}</Num>
           <div className="d">{d}</div>
           {spark && <Spark v={spark} />}
         </div>
