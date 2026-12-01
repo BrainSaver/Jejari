@@ -108,13 +108,39 @@ export default function ScreenMacro() {
         </div>
       )}
       {run.blocks.length > 0 && (
-        <ul className="sm-blocks">
-          {run.blocks.map((b, i) => <li key={i}>막힘 {i + 1} · {b}</li>)}
-        </ul>
+        <>
+          <div className="sm-sum">
+            {Object.entries(BLOCK_KIND).map(([k, [icon, label]]) => {
+              const n = run.blocks.filter((b) => b.kind === k).length;
+              return n > 0 && <span key={k} className={'sm-tag ' + k}>{icon} {label} {n}</span>;
+            })}
+          </div>
+          <ul className="sm-blocks">
+            {run.blocks.map((b, i) => (
+              <li key={i} className={b.kind}><b>{BLOCK_KIND[b.kind][0]} {BLOCK_KIND[b.kind][1]}</b> · {b.text}</li>
+            ))}
+          </ul>
+        </>
       )}
       <ol className="sm-log">{run.lines.slice(-7).map((l, i) => <li key={i}>{l}</li>)}</ol>
     </div>
   );
+}
+
+/**
+ * 막힌 이유 나누기: 우리 방어가 매크로를 막은 것(위험 점수·단계 속도·매수 한도)과, 좌석이 다른 사람에게 실제로 넘어가 못 산 것(선점 경쟁·매진).
+ * 시연에서 "방어가 막았다"와 "그냥 표가 없었다"를 섞어 보이지 않게. 화면에 뜬 안내 문구로 가른다 (Seats.jsx·Pay.jsx 문구)
+ */
+const BLOCK_KIND = {
+  defense: ['🛡', '매크로 방어에 막힘'],
+  taken: ['👥', '다른 사람이 먼저 가져감'],
+  other: ['⚠', '그 밖의 이유'],
+};
+export function blockKind(text) {
+  const t = text || '';
+  if (/다른 분|다른 사람|이미 선택된 좌석|먼저 (잡|선택)|매진|빈 좌석이 모자|빈 좌석이 \d+석 없|남은 좌석이 없/.test(t)) return 'taken';
+  if (/이상 이용|이용 확인|확인이 필요|제한|매수|한도|다 썼어요|명까지 예매|자동 입력 방지|캡챠|사람인지 한 번 확인|확인을 여러 번|여러 사람이 이미 쓰고/.test(t)) return 'defense';
+  return 'other';
 }
 
 // ------------------------------------------------------------ 커서
@@ -147,9 +173,9 @@ async function engine(o, navigate, ctl, patch) {
     patch(() => ({ step: s }));
     log(s);
   };
-  const block = (text) => {
-    patch((r) => ({ blocks: [...r.blocks, text] }));
-    log(`⛔ 막힘: ${text}`);
+  const block = (text, kind = blockKind(text)) => {
+    patch((r) => ({ blocks: [...r.blocks, { text, kind }] }));
+    log(`⛔ ${BLOCK_KIND[kind][1]}: ${text}`);
   };
   const check = () => {
     if (ctl.stop) throw new Stopped();
@@ -312,13 +338,13 @@ async function engine(o, navigate, ctl, patch) {
       if (/매수를 다 썼어요/.test(hb.textContent)) {
         const scope = limitScope() || 'PER_RUN';
         await moveTo(hb.getBoundingClientRect().left + 40, hb.getBoundingClientRect().top + 20);
-        block(`${hb.textContent.trim()} — ${SCOPE_KO[scope]} 매수 한도`);
+        block(`${hb.textContent.trim()} — ${SCOPE_KO[scope]} 매수 한도`, 'defense');
         return { id, result: 'limit', scope };
       }
       if (/명까지 예매할 수 있어요/.test(hb.textContent)) {
         const scope = limitScope() || 'PER_RESERVATION';
         await moveTo(hb.getBoundingClientRect().left + 40, hb.getBoundingClientRect().top + 20);
-        block(`${people}명은 안 됨: "${hb.textContent.trim()}" — ${SCOPE_KO[scope]} 매수 한도`);
+        block(`${people}명은 안 됨: "${hb.textContent.trim()}" — ${SCOPE_KO[scope]} 매수 한도`, 'defense');
         const minus = $$('button[aria-label$="한 명 빼기"]').filter(shown)[0];
         for (let i = 0; i < 9 && /명까지 예매할 수 있어요/.test(holdBtn()?.textContent || ''); i++) await click(minus, i ? null : '인원 줄이기');
       }
@@ -344,7 +370,7 @@ async function engine(o, navigate, ctl, patch) {
         }
       }
       if (free.length < need) {
-        block('이 호차에 빈 좌석이 모자라요');
+        block('이 호차에 빈 좌석이 모자라요', 'taken');
         return { id, result: 'blocked' };
       }
       for (const s of free) await click(s, null);
