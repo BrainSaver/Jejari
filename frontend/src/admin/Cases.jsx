@@ -19,7 +19,7 @@ import { seoulLocal } from '../lib/time.js';
  *   GET  /api/v1/admin/cases/{id}                    요약·마커·연결 계정·점수 이력·계정별 결제 상태(payment)
  *   GET  /api/v1/admin/cases/{id}/timeline           행동 로그(MongoDB) 타임라인, 의심 구간(inWindow)
  *   POST /api/v1/admin/cases/{id}/actions            판정·조치 (검토자 이상, 사유 5자 이상)
- *   POST /api/v1/admin/cases/{id}/unmask             가림 해제 (SUPERVISOR, 사유 필수, admin_action에 먼저 기록)
+ *   POST /api/v1/admin/cases/{id}/unmask             가림 해제 API (화면에서는 2026-12-01부터 안 씀: 연결 계정 정보를 처음부터 보여 줌)
  *
  * 백엔드가 보이게: 마커는 규칙 코드 그대로, 의심 구간 밖 이벤트는 흐리게, 이벤트 사이 간격(intervalMs)을 그대로 적는다.
  * 조치는 한 트랜잭션(admin_action → 케이스 → risk_score → 회원 상태)이고 커밋 뒤 Redis 위험 캐시가 바로 바뀐다.
@@ -280,7 +280,7 @@ export default function CaseDetail() {
           <div className="kpi">
             <div className="l">같은 키로 묶인 계정</div>
             <div className="n">{d.accounts.length}</div>
-            <div className="d">{d.accounts.map((a) => `${a.label} ${a.maskedName}${LINK[a.linkReason] ? ` (${LINK[a.linkReason]})` : ''}`).join(' · ')}</div>
+            <div className="d">{d.accounts.map((a) => `${a.label} ${a.name}${LINK[a.linkReason] ? ` (${LINK[a.linkReason]})` : ''}`).join(' · ')}</div>
           </div>
           <div className="kpi">
             <div className="l">발동 규칙</div>
@@ -305,7 +305,7 @@ export default function CaseDetail() {
             <PaymentStates caseId={caseId} accounts={d.accounts} payment={d.payment} />
             <Judge caseId={caseId} summary={s} claims={claims} onDone={load} />
             <hr className="sep" />
-            <Unmask caseId={caseId} claims={claims} />
+            <Accounts accounts={d.accounts} />
             {d.markers?.length > 0 && (
               <>
                 <hr className="sep" />
@@ -421,7 +421,7 @@ function PaymentStates({ caseId, accounts, payment }) {
         return (
           <div key={p.memberId} style={{ fontSize: 13, padding: '5px 0', borderBottom: '1px solid var(--line2)' }}>
             <div className="row">
-              <span className="grow">{a ? `${a.label} ${a.testEmail ? `🤖 ${a.testEmail}` : a.maskedName}` : `회원 ${p.memberId}`}</span>
+              <span className="grow">{a ? `${a.label} ${a.testEmail ? `🤖 ${a.testEmail}` : `${a.name} ${a.email}`}` : `회원 ${p.memberId}`}</span>
               <span className={'st plain ' + tone}>{text}</span>
             </div>
             {detail && <div className="faint" style={{ marginTop: 2 }}>{detail}</div>}
@@ -500,38 +500,25 @@ function Judge({ caseId, summary, claims, onDone }) {
   );
 }
 
-function Unmask({ caseId, claims }) {
-  const can = hasRole(claims, 'SUPERVISOR');
-  const [memo, setMemo] = useState('');
-  const [rows, setRows] = useState(null);
-  const [error, setError] = useState(null);
-  const go = async () => {
-    setError(null);
-    try {
-      const r = await post(`/api/v1/admin/cases/${caseId}/unmask`, { memo });
-      setRows(r.accounts);
-    } catch (e) {
-      setError(e);
-    }
-  };
+/** 연결 계정 개인정보. 관리자 화면이라 가리지 않는다 (길동현 결정 2026-12-01) */
+function Accounts({ accounts }) {
   return (
     <>
-      <h2 style={{ fontSize: 14 }}>개인정보 보기</h2>
-      <p className="sub" style={{ margin: '-6px 0 12px' }}>총괄 관리자만 가능해요. 사유와 함께 먼저 기록되고, 기록이 실패하면 원문도 안 나와요. 화면을 떠나면 사라져요.</p>
-      <ErrorBox error={error} />
-      {rows ? (
+      <h2 style={{ fontSize: 14 }}>연결 계정 정보</h2>
+      <div style={{ overflowX: 'auto' }}>
         <table>
-          <thead><tr><th>회원</th><th>이름</th><th>휴대폰</th><th>이메일</th><th>상태</th></tr></thead>
-          <tbody>{rows.map((a) => <tr key={a.memberId}><td className="num">{a.memberId}</td><td>{a.name}</td><td className="num">{a.phone}</td><td>{a.email}</td><td>{ko(MEMBER_STATUS, a.status)}</td></tr>)}</tbody>
+          <thead><tr><th>계정</th><th>회원</th><th>이름</th><th>휴대폰</th><th>이메일</th><th>상태</th></tr></thead>
+          <tbody>
+            {accounts.map((a) => (
+              <tr key={a.memberId}>
+                <td className="nw">{a.label}</td><td className="num">{a.memberId}</td><td className="nw">{a.name}</td>
+                <td className="num nw">{a.phone || '—'}</td><td>{a.email}</td><td className="nw">{ko(MEMBER_STATUS, a.status)}</td>
+              </tr>
+            ))}
+            {!accounts.length && <tr><td colSpan={6} className="mut">연결된 계정이 없어요.</td></tr>}
+          </tbody>
         </table>
-      ) : (
-        <fieldset disabled={!can} style={{ border: 0, padding: 0, margin: 0 }}>
-          <label className="field"><span className="lbl">해제 사유</span>
-            <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 경찰 수사 협조 요청 2027-0042" />
-          </label>
-          <ConfirmButton className="btn ghost wide" confirm="한 번 더 누르면 기록하고 보여 줘요" onConfirm={go} disabled={memo.trim().length < 5}>가림 해제</ConfirmButton>
-        </fieldset>
-      )}
+      </div>
     </>
   );
 }

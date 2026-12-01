@@ -16,7 +16,7 @@ import com.jejari.common.pii.PiiField;
 import com.jejari.common.pii.PiiMasker;
 
 /**
- * 단체 신청 조회 (대표자 본인 화면, 관리자 화면). 탑승자 이름·번호는 <b>마스킹해서만</b> 내보냅니다.
+ * 단체 신청 조회 (대표자 본인 화면, 관리자 화면). 탑승자 이름·번호는 대표자 본인 화면에서는 가리고, 관리자 화면에서는 원문으로 내보냅니다.
  * 결제·만료 결과는 reservation.status가 원천이라 같이 보여 줍니다 (§18.5).
  */
 @Service
@@ -61,7 +61,7 @@ public class GroupQueryService {
 
 	/** 대표자 본인 것만. 남의 신청은 없는 것과 같게 404 */
 	public Detail mineDetail(long memberId, long groupId) {
-		Detail d = detail(groupId);
+		Detail d = detail(groupId, true);
 		if (d.summary().repMemberId() != memberId) {
 			throw new BusinessException(GroupErrorCode.GROUP_NOT_FOUND);
 		}
@@ -82,7 +82,13 @@ public class GroupQueryService {
 		return jdbc.query(SUMMARY + where + order, (rs, i) -> summary(rs), args);
 	}
 
+	/** 관리자 상세. 관리자 화면이라 탑승자 이름·전화번호를 가리지 않는다 (길동현 결정 2026-12-01) */
 	public Detail detail(long groupId) {
+		return detail(groupId, false);
+	}
+
+	/** @param mask true면 이름·전화번호를 가린다 (대표자 본인 화면) */
+	private Detail detail(long groupId, boolean mask) {
 		Summary s = jdbc.query(SUMMARY + " WHERE b.group_id = ?", (rs, i) -> summary(rs), groupId).stream().findFirst()
 				.orElseThrow(() -> new BusinessException(GroupErrorCode.GROUP_NOT_FOUND));
 		List<PassengerView> pax = new ArrayList<>();
@@ -95,15 +101,15 @@ public class GroupQueryService {
 			String row = groupId + "-" + no;
 			long seat = rs.getLong(7);
 			Long seatId = rs.wasNull() ? null : seat;
-			pax.add(new PassengerView(no, masked(rs.getString(2), PiiField.GROUP_PASSENGER_NAME, row, true),
-					masked(rs.getString(3), PiiField.GROUP_PASSENGER_PHONE, row, false), "Y".equals(rs.getString(4)),
+			pax.add(new PassengerView(no, masked(rs.getString(2), PiiField.GROUP_PASSENGER_NAME, row, true, mask),
+					masked(rs.getString(3), PiiField.GROUP_PASSENGER_PHONE, row, false, mask), "Y".equals(rs.getString(4)),
 					rs.getString(5), "Y".equals(rs.getString(6)), seatId, seatId == null ? null : rs.getInt(9),
 					rs.getString(10), rs.getString(8)));
 		}, groupId);
 		return new Detail(s, pax);
 	}
 
-	private String masked(String cipherText, PiiField field, String row, boolean name) {
+	private String masked(String cipherText, PiiField field, String row, boolean name, boolean mask) {
 		if (cipherText == null) {
 			return null;
 		}
@@ -113,6 +119,9 @@ public class GroupQueryService {
 		}
 		try {
 			String plain = c.decrypt(cipherText, field, row);
+			if (!mask) {
+				return plain;
+			}
 			return name ? PiiMasker.name(plain) : PiiMasker.phone(plain);
 		} catch (RuntimeException e) {
 			log.warn("단체 탑승자 복호화 실패 {}", field); // 값은 남기지 않음
