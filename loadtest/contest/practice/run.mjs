@@ -539,4 +539,10 @@ for (const [p, ctxs] of done) {
   const waits = ctxs.some((c) => c.waited) ? `${w('paid')}/${w('nooffer')}/${w('error')}` : '-';
   console.log(`${p.kind.padEnd(15)} ${p.family.padEnd(12)} ${String(ctxs.length).padStart(4)}  ${String(ctxs.filter((c) => c.seats > 0).length).padStart(6)}  ${String(ctxs.reduce((a, c) => a + c.seats, 0)).padStart(8)}  ${waits.padStart(21)}  ${errs.length ? [...new Set(errs)].slice(0, 2).join(' / ') : '-'}`);
 }
+// 시연용 매크로(SUMMARY_JSON=1)가 사람 vs 봇 결과를 비교하려고 읽는 한 줄
+if (process.env.SUMMARY_JSON === '1') {
+  console.log('SUMMARY_PRACTICE ' + JSON.stringify(done.map(([p, ctxs]) => ({
+    kind: p.kind, accounts: ctxs.length, got: ctxs.filter((c) => c.seats > 0).length, seats: ctxs.reduce((a, c) => a + c.seats, 0),
+  }))));
+}
 console.log(`\n평가: loadtest/tools/eval_contest.sh ${TAG} ${RUN_ID}`);
