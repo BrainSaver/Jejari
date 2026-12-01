@@ -198,6 +198,7 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
   <a href="#repo">폴더 지도</a>
   <a href="#words">용어 풀이</a>
   <a href="#limits">한계</a>
+  <a href="#demo">시연 순서</a>
 </div></nav>
 
 <div class="wrap">
@@ -646,6 +647,84 @@ footer{margin-top:56px;padding-top:20px;border-top:1px solid var(--line);color:v
     <div class="rule"><div class="n">—</div><div><b>소식 한 칸이 막히면 그 칸 소식은 멈춤</b><span>보낼 소식은 16칸으로 나눠 순서대로 보냅니다. 한 칸이 실패로 멈추면 그 칸의 다른 예약 소식도 기다립니다. 나머지 15칸은 계속 갑니다.</span></div></div>
     <div class="rule"><div class="n">—</div><div><b>진짜 사람 오탐은 측정 중</b><span>처음 보는 봇과 실제 사람을 섞은 시험은 대회 형태로 계속 진행하고 있습니다.</span></div></div>
     <div class="rule"><div class="n">—</div><div><b>로그아웃 후 최대 15분</b><span>이미 받은 출입증은 만료까지 살아 있습니다. 즉시 막아야 하면 차단 목록을 추가하는 것이 다음 단계입니다.</span></div></div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section id="demo">
+  <div class="sec-head">
+    <span class="eyebrow">12월 8일 발표</span>
+    <h2>시연은 이 순서로</h2>
+    <p class="muted">손님 화면에서 문제를 직접 보여 주고, 봇이 막히는 장면을 거쳐, 관리자 화면에서 우리가 한 일을 설명합니다. 1~4번은 <b>문제를 보여 주는</b> 구간, 5번부터가 <b>우리가 한 일을 설명하는</b> 핵심입니다.</p>
+  </div>
+
+  <div class="line">
+    <div class="stop"><div class="dot">01</div><div class="body">
+      <h3>회원가입 <small>손님 화면</small></h3>
+      <ul><li>새 계정을 만듭니다.</li><li>말할 것: “가입할 때부터 개인정보는 알아볼 수 없는 값이나 잠근 값으로만 저장합니다.”</li></ul>
+    </div></div>
+    <div class="stop"><div class="dot">02</div><div class="body">
+      <h3>로그인 <small>손님 화면</small></h3>
+      <ul><li>방금 만든 계정으로 로그인합니다.</li><li>말할 것: “15분짜리 출입증을 받고, 정문에서 매번 확인합니다.”</li></ul>
+    </div></div>
+    <div class="stop"><div class="dot">03</div><div class="body">
+      <h3>표 예매 <small>손님 화면</small></h3>
+      <ul><li>검색 → 줄 서기 → 좌석 고르기 → 결제 → 승차권까지 한 번에 보여 줍니다.</li><li>말할 것: 위의 노선도 일곱 역 순서 그대로. “표는 한 번만 팔리고, 돈은 한 번만 나갑니다.”</li></ul>
+    </div></div>
+    <div class="stop"><div class="dot">04</div><div class="body">
+      <h3>봇으로 예매해 보기 <small>손님 화면의 [매크로] 버튼</small></h3>
+      <ul>
+        <li>화면 위쪽 [전화 도움] 옆 <b>[매크로]</b>를 눌러 봇을 고르고 시작합니다. 막히는 장면까지 보여 줍니다.</li>
+        <li><b>botb</b>: 몇 장 산 뒤 의심 점수에 걸려 “이용 확인이 필요해요”에서 계속 막힙니다.</li>
+        <li><b>사재기 9석 + [명절 운행 만들기]</b>: 9 → 8 → 7 → 6 → 5석이 한도에 막히고 4석만 결제됩니다.</li>
+      </ul>
+      <div class="why"><b>봇이 화면을 직접 누르게 하려면</b> 발표 PC에서 진행 서버를 켜고 botb·botc에 “화면 보이기”를 켭니다. 크롬 창이 떠서 봇이 버튼을 누르는 모습이 보입니다. 공용 서버(<code>?demo=1</code> + 관리자 로그인)에서는 사재기·botrotate만 되고 화면 없이 로그만 나옵니다. 시드 운행 9001에는 돌리지 않습니다.</div>
+    </div></div>
+    <div class="stop"><div class="dot">05</div><div class="body">
+      <h3>관리자 창 열기 <small>여기서부터 핵심</small></h3>
+      <ul><li>관리자로 로그인하고 왼쪽 메뉴 전체를 한 번 훑습니다.</li><li>말할 것: “여기서부터가 우리가 실제로 만든 것입니다.”</li></ul>
+    </div></div>
+    <div class="stop"><div class="dot">06</div><div class="body">
+      <h3>우리의 관점, 그리고 메뉴 설명 <small>관리자 화면</small></h3>
+      <ul>
+        <li><b>어떤 문제를 봤나</b>: 접속 폭주, 매크로, 버려지는 취소표</li>
+        <li><b>어떤 약속을 세웠나</b>: 표는 한 번만 · 돈은 한 번만 · 줄은 공정하게 · 취소표는 기다린 사람에게</li>
+        <li><b>어떤 방식으로</b>: 메모판이 먼저 거르고 장부가 최종 판정, 소식은 업무 기록과 함께, 의심 행동은 CCTV처럼 근거를 남김</li>
+        <li><b>어떤 관점으로</b>: 막는 것만큼 <b>왜 막았는지 보여 주는 것</b>이 중요하다. 그래서 관리자 화면을 운영자가 판단하는 도구로 만들었다</li>
+      </ul>
+    </div></div>
+    <div class="stop"><div class="dot">07</div><div class="body">
+      <h3>핵심 기능 네 가지 <small>봇 → 대시보드 → 보안 → 서버</small></h3>
+      <ul><li>아래 네 장의 카드 순서대로 설명합니다.</li></ul>
+    </div></div>
+  </div>
+
+  <h3 style="margin-top:30px">관리자 메뉴 한 줄 설명</h3>
+  <p class="muted prose" style="font-size:.92rem">화면 왼쪽 순서 그대로입니다. 6번에서 메뉴를 하나씩 가리키며 씁니다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>묶음</th><th>메뉴</th><th>무엇을 보나</th></tr></thead>
+    <tbody>
+      <tr><td>운영</td><td>실시간 현황</td><td>지금 줄·예매·결제가 어떻게 흐르는지 한눈에</td></tr>
+      <tr><td></td><td>트래픽 관제</td><td>요청이 몰리는 곳과 막히는 곳</td></tr>
+      <tr><td></td><td>위험 사용자</td><td>의심 점수가 높은 사용자와 그 근거</td></tr>
+      <tr><td></td><td>케이스</td><td>의심 사례를 열어 행동 기록과 화면 녹화를 다시 보고 판정</td></tr>
+      <tr><td></td><td>단체 신청</td><td>한도를 넘는 정당한 단체 예매를 따로 승인</td></tr>
+      <tr><td></td><td>모델 관리</td><td>의심 점수를 내는 AI 모델 버전 (AI는 보조 의견만)</td></tr>
+      <tr><td></td><td>봇 대회 결과</td><td>규칙을 모르는 사람이 만든 봇으로 공격해 본 결과</td></tr>
+      <tr><td>기준·설정</td><td>기준 데이터</td><td>역·노선·차량 같은 기초 데이터</td></tr>
+      <tr><td></td><td>운행·행사</td><td>열차 운행과 명절 행사(매수 한도)</td></tr>
+      <tr><td></td><td>운영 설정</td><td>코드를 고치지 않고 바꾸는 운영 값(한도·시간 등)</td></tr>
+      <tr><td></td><td>배포</td><td>서버 배포 상태와 “지금 한 번” 배포</td></tr>
+      <tr><td></td><td>API 문서</td><td>서버가 받는 요청 목록</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 style="margin-top:30px">7번 핵심 기능, 이 순서로</h3>
+  <div class="grid">
+    <div class="card"><h3>1. 봇</h3><p><b>보여 줄 화면</b>: 위험 사용자 → 케이스 → 봇 대회 결과<br>4번에서 막힌 봇이 여기서 어떻게 잡혔는지. 행동 기록 → 의심 점수 → 점수를 쓰는 네 곳 → 근거 남기기.</p></div>
+    <div class="card"><h3>2. 대시보드</h3><p><b>보여 줄 화면</b>: 실시간 현황 · 트래픽 관제<br>줄·좌석·결제 흐름을 실시간으로 보고, 숫자가 튀면 경보가 옵니다.</p></div>
+    <div class="card"><h3>3. 보안</h3><p><b>보여 줄 화면</b>: 운영 설정 · 케이스<br>15분 출입증, 개인정보 해시·암호화, 관리자 역할 구분. 봇 버튼도 관리자만 누를 수 있습니다.</p></div>
+    <div class="card"><h3>4. 서버</h3><p><b>보여 줄 화면</b>: 배포 · 그래프<br>서버 한 대, 10분 자동 배포, 목표 대비 측정 결과, “서버를 늘렸더니 느려졌다” 사례.</p></div>
   </div>
 </section>
 
