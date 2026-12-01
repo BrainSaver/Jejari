@@ -38,4 +38,7 @@
   .adm-sider .ant-layout-sider-zero-width-trigger{top:12px;z-index:20;border-radius:0 8px 8px 0}
   .adm-header{padding-inline-start:56px}
   .adm-header>.ant-typography{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* 폰 폭: 경로는 지금 화면 이름만, 관리자 이름·권한 글자는 숨겨 화면 이름이 한 글자로 잘리지 않게 */
+  .adm-header .crumb-g{display:none}
 }
+@media (max-width:599.98px){.adm-header .who-t{display:none}}

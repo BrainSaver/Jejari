@@ -104,7 +104,7 @@ export default function Runs() {
           )}
         </h2>
         <p className="sub">행을 누르면 아래 운행 목록이 그 행사로 걸러져요. 다시 누르면 풀려요.</p>
-        <table>
+        <table className="wide-tbl">
           <thead>
             <tr>
               <th>이름</th><th>명절 기간</th><th>판매 오픈</th><th className="n">운행</th><th>1인 매수 제한</th><th>상태</th><th></th>
@@ -207,7 +207,7 @@ export default function Runs() {
         )}
 
         {runs.error && <ErrorBox error={runs.error} />}
-        <table>
+        <table className="wide-tbl">
           <thead>
             <tr>
               <th>운행</th><th>열차</th><th>운행일</th><th>구간</th><th>출발</th><th>상태</th><th>판매 오픈</th><th className="n">판매 / 좌석</th><th></th>

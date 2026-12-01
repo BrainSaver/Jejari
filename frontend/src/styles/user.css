@@ -352,7 +352,9 @@
   .user .row:has(>.sort)>.grow{flex:1 1 100%}
   /* 예매 단계 표시줄: 폭이 좁으면(큰 글씨 포함) 숫자 아래에 글자를 두어 4번째 칸이 잘리지 않게 */
   .user .flow{container-type:inline-size}
-  .user .flow li{min-width:0}
+  .user .flow li{min-width:0;white-space:nowrap}
+  /* 단계 칸 폭을 글자 길이만큼은 보장 ("좌석 고르기"만 두 줄로 접히던 것). 남는 폭은 똑같이 나눔 */
+  .user .flow{grid-template-columns:repeat(4,minmax(max-content,1fr))}
   /* 검색 칸: 값이 길면 옆 칸으로 넘치지 않고 줄바꿈 ("오늘" 배지가 다음 줄로) */
   .user .search .fld .v{flex-wrap:wrap;white-space:normal;gap:2px 8px;min-width:0}
   /* 검색판: 조건 칸과 [열차 찾기] 사이가 0이라 버튼이 인원·좌석 종류 칸에 붙어 겹쳐 보였다 */

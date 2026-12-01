@@ -178,7 +178,7 @@ function Stations({ data, canWrite, save }) {
     <Layout
       title="역" count={`${rows.length}곳`} search={q} setSearch={setQ} placeholder="역 이름·코드 찾기" canWrite={canWrite} onNew={() => select(null)}
       list={
-        <table>
+        <table className="wide-tbl">
           <thead><tr><th>코드</th><th>이름</th><th className="n">위도</th><th className="n">경도</th></tr></thead>
           <tbody>
             {rows.filter((r) => match(q, r.stationId, r.stationName)).map((r) => (
@@ -242,7 +242,7 @@ function Routes({ data, canWrite, save }) {
     <Layout
       title="노선" count={`${rows.length}개`} search={q} setSearch={setQ} placeholder="노선 이름 찾기" canWrite={canWrite} onNew={() => select(null)}
       list={
-        <table>
+        <table className="wide-tbl">
           <thead><tr><th>ID</th><th>이름</th><th>구간</th><th className="n">역</th><th className="n">거리</th><th className="n">열차</th></tr></thead>
           <tbody>
             {rows.filter((r) => match(q, r.routeName, r.routeId)).map((r) => (
@@ -319,7 +319,7 @@ function CarTypes({ data, canWrite, save }) {
     <Layout
       title="차량 유형" count={`${rows.length}종`} search={q} setSearch={setQ} placeholder="코드·이름 찾기" canWrite={canWrite} onNew={() => select(null)}
       list={
-        <table>
+        <table className="wide-tbl">
           <thead><tr><th>코드</th><th>이름</th><th>등급</th><th className="n">좌석</th><th>열</th><th className="n">쓰는 호차</th></tr></thead>
           <tbody>
             {rows.filter((r) => match(q, r.carTypeCode, r.carTypeName)).map((r) => (
@@ -397,7 +397,7 @@ function Trains({ data, canWrite, save }) {
     <Layout
       title="열차" count={`${rows.length}대`} search={q} setSearch={setQ} placeholder="열차 번호 찾기" canWrite={canWrite} onNew={() => select(null)}
       list={
-        <table>
+        <table className="wide-tbl">
           <thead><tr><th>ID</th><th>열차</th><th>노선</th><th className="n">호차</th><th className="n">좌석</th><th>구성</th><th className="n">운행</th></tr></thead>
           <tbody>
             {rows.filter((r) => match(q, r.trainNo, r.trainId)).map((r) => (
