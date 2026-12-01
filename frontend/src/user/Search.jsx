@@ -126,7 +126,6 @@ export default function Search() {
             <Icon name="info" />
             <span>출발역, 도착역, 날짜를 확인하고 [열차 찾기]를 누르세요. 타실 열차의 [예매하기]를 누르면 줄을 서요.</span>
           </p>
-          <span className="badge">명절 승차권 공정 예매</span>
           <h1 className="hello">어디로 가세요?</h1>
           <p className="hsub">먼저 줄 선 순서대로 좌석을 드려요.</p>
 

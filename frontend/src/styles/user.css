@@ -178,7 +178,6 @@
 .user .search .dt b{color:#fff}
 .user .hero{position:relative;color:var(--ink)}
 .user .hero .art{display:none}
-.user .hero .badge{display:inline-block;margin:6px 0 2px;padding:4px 14px;border-radius:999px;background:var(--sign-t);border:2px solid var(--sign);color:var(--sign-d);font-size:14px;font-weight:900}
 .user .hero-in{position:relative;z-index:1;padding:8px 16px 20px}
 .user .hero .hello{font-size:28px;line-height:1.3;margin:6px 0 4px;font-weight:800;font-family:var(--serif)}
 .user .hero .hsub{margin:0 0 18px;color:var(--mut);font-size:16px}
@@ -434,7 +433,6 @@
 .user .ticket.rail>.perf::before,.user .ticket.rail>.perf::after{content:"";position:absolute;top:-12px;width:22px;height:22px;border-radius:50%;background:var(--notch);box-shadow:inset 0 0 0 2px var(--line)}
 .user .ticket.rail>.perf::before{left:-11px}
 .user .ticket.rail>.perf::after{right:-11px}
-.user .ticket.rail>.perf+div::after{content:"";display:block;height:20px;width:min(150px,100%);margin:14px 0 0 auto;opacity:.5;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 4px,var(--ink) 4px 5px,transparent 5px 7px,var(--ink) 7px 10px,transparent 10px 11px,var(--ink) 11px 12px,transparent 12px 15px)}
 @media (min-width:960px){
   .user .ticket.rail.h{padding:48px 28px 22px 30px;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 90' fill='none' stroke='%23D5CBB8' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M8 70H236c26 0 52-8 56-20-14-16-46-29-86-30H30C16 20 8 28 8 40Z'/%3E%3Cpath d='M206 20c14 9 40 22 86 30M30 36h150M30 50h150M70 36v14M110 36v14M150 36v14M196 36l24 3v11h-24ZM0 82h300'/%3E%3Ccircle cx='52' cy='72' r='6'/%3E%3Ccircle cx='92' cy='72' r='6'/%3E%3Ccircle cx='182' cy='72' r='6'/%3E%3Ccircle cx='222' cy='72' r='6'/%3E%3C/svg%3E") no-repeat 300px calc(100% - 8px)/240px auto}
   .user .ticket.rail.h>.perf{margin:-48px 0 -22px;border-top:0;border-left:2px dashed var(--line)}
