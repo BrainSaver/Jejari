@@ -176,7 +176,7 @@ function ApplyCard({ runId, from, to, onApplied }) {
               {total}명 · <b>{won(done.totalAmount)}</b>{done.discount && <span className="mut"> (어른 10% 단체 할인)</span>}<br />
               <span className="mut">{shortDate(done.payDeadlineAt)} {hm(done.payDeadlineAt)}까지 결제</span>
             </p>
-            <Link className="btn" to={`/pay/${done.reservationId}`}>결제하러 가기</Link>
+            <Link className="btn" to={`/pay/${done.reservationId}`}>결제하기</Link>
           </>
         )}
         {(done.warnNoPhone || done.warnDupPhone) && (
@@ -301,7 +301,7 @@ function GroupCard({ g, onChanged }) {
       {payable && (
         <div className="row" style={{ marginTop: 10 }}>
           <span className="grow mut" style={{ fontSize: 13.5 }}>{shortDate(g.payDeadlineAt)} {hm(g.payDeadlineAt)}까지 결제{g.discount ? ' · 단체 할인' : ''}</span>
-          <Link className="btn sm" to={`/pay/${g.reservationId}`}>결제하러 가기</Link>
+          <Link className="btn sm" to={`/pay/${g.reservationId}`}>결제하기</Link>
         </div>
       )}
       <div className="row" style={{ marginTop: 10, gap: 8 }}>
