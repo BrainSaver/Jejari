@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { logout, switchToFreshDevice } from '../api/client.js';
+import { logout, post as apiPost, switchToFreshDevice } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 
 /**
@@ -186,6 +186,7 @@ async function engine(o, navigate, ctl, patch) {
   const path = () => window.location.pathname;
   const alertText = () => $$('[role=alert]').map((a) => a.textContent.trim()).filter(Boolean).pop();
 
+  const paidIds = []; // 이 실행이 결제한 예약 번호 (끝나면 돌려줄 표)
   try {
     cursor();
     place(pos.x, pos.y);
@@ -207,6 +208,11 @@ async function engine(o, navigate, ctl, patch) {
     const post = async (url, body) => {
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const j = await r.json().catch(() => ({}));
+      if (r.status === 429) {
+        // 가입 시도 한도: IP당 시간당 10번이고 계정 하나에 본인인증 + 가입 2번을 써서, 한 PC에서 한 시간에 5번 돌리면 걸린다
+        throw new Error('새 계정 만들기가 IP 시도 한도에 걸렸어요 (IP당 시간당 10번, 실행 한 번에 2번). '
+          + '관리자 화면 → 운영 설정 → "인증 제한 임시 해제"에서 이 PC를 풀고 다시 시작하세요');
+      }
       if (!r.ok) throw new Error(`${j.message || r.status} (${url.split('/').pop()})`);
       return j;
     };
@@ -295,6 +301,7 @@ async function engine(o, navigate, ctl, patch) {
         return { id, result: /이용 확인|이상 이용|제한/.test(t) ? 'risk' : 'blocked' };
       }
       await waitFor(() => /표가 확정|확인하고 있어요/.test(document.body.textContent), 30000, '결제 결과');
+      paidIds.push(path().split('/')[2]); // /pay/{예약 번호}/result
       log(`✅ ${id}번 운행 ${need}석 결제`);
       return { id, result: 'paid', seats: need };
     };
@@ -343,4 +350,27 @@ async function engine(o, navigate, ctl, patch) {
       log(`오류: ${e.message}`);
     }
   }
+  await refund(o, paidIds, log);
+}
+
+/**
+ * 산 표 돌려주기 (기본 켬): 리허설마다 공용 서버의 실제 열차 좌석이 최대 20석씩 줄지 않게, 같은 계정으로 사용자 취소를 한다.
+ * 계정·케이스·화면 녹화·행동 로그는 그대로라 관리자 화면(A-06)에서 녹화를 계속 볼 수 있다. 환불·대기자 제안도 실제 흐름 그대로 탄다.
+ * 결제 직후 취소라 "구매 후 30분 안 취소"(CANCEL_AFTER_PAY) 신호도 남는다
+ */
+async function refund(o, paidIds, log) {
+  if (o.refund === false || paidIds.length === 0) {
+    if (paidIds.length) log(`산 표 ${paidIds.length}건은 그대로 둠 (예매 내역에서 볼 수 있어요)`);
+    return;
+  }
+  let ok = 0;
+  for (const id of paidIds) {
+    try {
+      await apiPost(`/api/v1/reservations/${id}/cancel`);
+      ok += 1;
+    } catch (e) {
+      log(`예약 ${id} 취소 못 함: ${e.message || e}`);
+    }
+  }
+  log(`↩ 산 표 ${ok}/${paidIds.length}건 취소 — 좌석을 돌려줬어요 (계정·케이스·녹화는 그대로)`);
 }

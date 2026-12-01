@@ -139,7 +139,7 @@ function MacroDialog({ runnerOk, onClose }) {
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
       tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10,
-      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 20, device: 'new' }; // 화면 매크로 (평시 열차: 1회 9 → 열차당 10 → 하루 20에서 막히기까지 약 9회차)
+      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 20, device: 'new', refund: true }; // 화면 매크로 (평시 열차: 1회 9 → 열차당 10 → 하루 20에서 막히기까지 약 9회차)
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
@@ -280,7 +280,7 @@ function MacroDialog({ runnerOk, onClose }) {
   // 화면 매크로: 창을 닫고 이 탭에서 시작 (ScreenMacro가 받음)
   const startScreen = () => {
     window.dispatchEvent(new CustomEvent(SCREEN_MACRO_EVENT, { detail: {
-      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds, device: f.device,
+      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds, device: f.device, refund: f.refund,
     } }));
     onClose();
   };
@@ -388,6 +388,10 @@ function MacroDialog({ runnerOk, onClose }) {
               <label>기기<select value={f.device} onChange={(e) => set('device', e.target.value)}>
                 <option value="new">실행마다 새 기기 (따로 시험)</option>
                 <option value="same">이 브라우저 기기 그대로 (다계정 봇 흉내)</option>
+              </select></label>
+              <label>끝나면<select value={f.refund ? 'yes' : 'no'} onChange={(e) => set('refund', e.target.value === 'yes')}>
+                <option value="yes">산 표 돌려주기 (좌석 반환, 녹화는 남음)</option>
+                <option value="no">산 표 그대로 두기</option>
               </select></label>
             </div>
             <footer>
