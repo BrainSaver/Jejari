@@ -51,7 +51,8 @@ test.describe('회원', () => {
 
   test('검색 → 결과 카드가 뜬다', async ({ memberPage: page }) => {
     await page.goto('/');
-    await expect(page.getByLabel('출발역')).toHaveValue(/.+/);
+    // 역 목록을 받으면 출발역 버튼에 역 이름이 들어간다 (받기 전에는 '출발역 고르기')
+    await expect(page.getByRole('button', { name: /^출발역 / })).not.toHaveAttribute('aria-label', /역 고르기$/);
     await page.getByRole('button', { name: '열차 찾기' }).click();
     await expect(page.locator('main.body')).not.toBeEmpty();
     await settle(page);

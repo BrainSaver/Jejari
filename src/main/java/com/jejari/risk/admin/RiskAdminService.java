@@ -18,10 +18,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-import com.jejari.common.pii.Encrypted;
+import com.jejari.common.hmac.Pseudonymizer;
 import com.jejari.common.pii.PiiCipher;
-import com.jejari.common.pii.PiiField;
-import com.jejari.common.pii.PiiMasker;
 import com.jejari.risk.PreviousScore.ReviewStatus;
 import com.jejari.risk.RiskGrade;
 import com.jejari.risk.RiskRule;
@@ -38,12 +36,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * ADM-04 위험 사용자 목록 (A-05). 대상(CI·결제 수단·기기)을 점수 순으로, 개인정보는 <b>마스킹해서만</b> 보여 준다.
+ * ADM-04 위험 사용자 목록 (A-05). 대상(CI·결제 수단·기기)을 점수 순으로 보여 준다.
  *
  * <ul>
- *   <li><b>원문이 응답에 나갈 길이 없다</b>: 전화번호는 복호화한 즉시 {@link PiiMasker}로 가리고 원문은 변수 밖으로 내보내지 않는다.
- *       복호화가 실패하면(키 없음·변조) 오류를 내지 않고 "***"로 보여 준다 (목록 전체가 깨지지 않게, 원인은 로그).</li>
- *   <li>마스킹 해제는 이 목록이 아니라 케이스 상세(ADM-06, SUPERVISOR, 사유·이력)에서만.</li>
+ *   <li><b>관리자 화면이라 개인정보를 가리지 않는다</b> (길동현 결정 2026-12-01): 대표 계정의 이름·이메일·전화번호 원문.
+ *       전화번호 복호화가 실패하면(키 없음·변조) 오류를 내지 않고 "***"로 보여 준다 (목록 전체가 깨지지 않게, 원인은 로그).
+ *       카드는 끝 4자리만 저장하므로 끝 4자리만.</li>
  *   <li>대표 계정 = 그 대상에 연결된 가장 오래된 계정. 연결 계정 수는 risk_score에 저장된 값(배치 계산 시점).</li>
  *   <li>모델 보조 의견(RISK-05): 대상에 묶인 계정 중 가장 높은 모델 점수. 규칙 점수와 나란히 보여 주기만 하고 필터·정렬에는 안 쓴다.</li>
  *   <li>페이지는 최대 {@value #MAX_SIZE}건. 한 페이지에서 행마다 몇 번씩 더 읽지만 관리자 화면이라 건수가 작다.</li>
@@ -62,9 +60,11 @@ public class RiskAdminService {
 	private final JsonMapper json;
 	private final ModelOpinionService models;
 	private final RiskPolicySource policies;
+	private final ObjectProvider<Pseudonymizer> hmac;
 
 	public RiskAdminService(JdbcTemplate jdbc, ObjectProvider<PiiCipher> cipher, JsonMapper json,
-			ModelOpinionService models, RiskPolicySource policies) {
+			ModelOpinionService models, RiskPolicySource policies, ObjectProvider<Pseudonymizer> hmac) {
+		this.hmac = hmac;
 		this.jdbc = jdbc;
 		this.cipher = cipher;
 		this.json = json;
@@ -73,7 +73,7 @@ public class RiskAdminService {
 	}
 
 	/**
-	 * @param q 검색어 (없으면 null). 회원 번호(숫자) · 이메일 · 이름 · 카드 끝 4자리 · 대상 해시 앞부분(16진수 4자 이상)으로 찾는다.
+	 * @param q 검색어 (없으면 null). 회원 번호(숫자) · 휴대폰 번호 · 이메일 · 이름 · 카드 끝 4자리 · 대상 해시 앞부분(16진수 4자 이상)으로 찾는다.
 	 *          회원으로 찾으면 그 회원에 묶인 대상(명의·기기·결제 수단)이 나온다
 	 */
 	public record Filter(BigDecimal minScore, BigDecimal maxScore, Set<ReviewStatus> statuses, Set<SubjectType> types,
@@ -88,7 +88,7 @@ public class RiskAdminService {
 	private static final Pattern DIGITS = Pattern.compile("^\\d{1,18}$");
 	private static final Pattern HEX = Pattern.compile("^[0-9a-f]{4,64}$");
 
-	/** 화면에 보여 줄 대표 계정 (모두 마스킹) */
+	/** 화면에 보여 줄 대표 계정 (가리지 않은 값) */
 	public record Holder(String name, String phone, String email, String cardLast4) {
 	}
 
@@ -147,57 +147,111 @@ public class RiskAdminService {
 		return new Page(out, f.page(), hasNext, opinions.model());
 	}
 
+	/** 검색으로 찾을 회원 수 상한. 이름처럼 흔한 검색어가 회원 수만큼 대상을 끌어오지 않게 */
+	static final int MAX_SEARCH_MEMBERS = 200;
+	/** 검색으로 모은 대상 키 상한 (Oracle IN 목록 1000개 아래) */
+	static final int MAX_SEARCH_KEYS = 900;
+	/** 휴대폰 번호처럼 보이는 검색어: 01로 시작하는 10~11자리 (하이픈·공백 허용) */
+	private static final Pattern PHONE = Pattern.compile("^01[0-9][- ]?\\d{3,4}[- ]?\\d{4}$");
+
+	/** 회원 검색 조건 (member m). 값은 자리표시자로만 */
+	record MemberMatch(String where, List<Object> args) {
+	}
+
 	/**
-	 * 검색어 조건. 회원을 먼저 찾고(번호·이메일·이름), 그 회원에 묶인 대상만 남긴다 (CI = member.ci_hash, 기기 = member_device,
-	 * 결제 수단 = payment_method — {@link RiskInputReader#membersOf}와 같은 연결). 숫자 4자리는 카드 끝자리로도, 16진수는 대상 해시
-	 * 앞부분으로도 찾는다. 값은 모두 자리표시자로만 붙이고 LIKE 특수문자는 이스케이프한다
+	 * 검색어 → 회원 조건. 휴대폰 번호면 phone_hash(HMAC, 원문은 암호문이라 직접 비교 불가), 숫자면 회원 번호,
+	 * 이메일이면 이메일만, 그 밖의 글자는 이메일·이름 (대소문자 무시, LIKE 특수문자 이스케이프).
+	 *
+	 * @param phoneHash 검색어가 휴대폰 번호일 때 그 HMAC (키가 없으면 null → 번호 검색 없음)
 	 */
-	static void search(StringBuilder sql, List<Object> args, String raw) {
+	static MemberMatch memberMatch(String q, String phoneHash) {
+		List<String> or = new ArrayList<>();
+		List<Object> args = new ArrayList<>();
+		if (phoneHash != null) {
+			or.add("m.phone_hash = ?");
+			args.add(phoneHash);
+		}
+		String digits = q.replaceAll("[- ]", "");
+		if (DIGITS.matcher(q).matches()) {
+			or.add("m.member_id = ?");
+			args.add(Long.parseLong(q));
+		} else if (phoneHash == null || !DIGITS.matcher(digits).matches()) {
+			String like = "%" + q.toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+			or.add("LOWER(m.email) LIKE ? ESCAPE '\\'");
+			args.add(like);
+			if (!q.contains("@")) {
+				or.add("LOWER(m.name) LIKE ? ESCAPE '\\'");
+				args.add(like);
+			}
+		}
+		return new MemberMatch(String.join(" OR ", or), args);
+	}
+
+	/** 검색어가 휴대폰 번호 모양이면 숫자만 (아니면 null) */
+	static String phoneLike(String q) {
+		return PHONE.matcher(q).matches() ? q.replaceAll("[- ]", "") : null;
+	}
+
+	/**
+	 * 검색어 조건. 예전에는 위험 점수 행마다 회원 표를 LIKE로 다시 훑어서(상관 하위 쿼리) 회원·점수가 많으면 몇 분씩 걸렸다.
+	 * 이제는 ① 회원을 한 번만 찾고(최대 {@value #MAX_SEARCH_MEMBERS}명) ② 그 회원의 명의(ci_hash)·기기(member_device)·
+	 * 결제 수단(payment_method)을 인덱스로 모은 뒤 ③ risk_score를 PK(subject_type, subject_hash)로 바로 찾는다.
+	 * 숫자 4자리는 카드 끝자리로도, 16진수는 대상 해시 앞부분으로도 찾는다. 찾은 것이 없으면 결과 없음
+	 */
+	void search(StringBuilder sql, List<Object> args, String raw) {
 		String q = raw == null ? "" : raw.strip();
 		if (q.isEmpty()) {
 			return;
 		}
-		List<String> member = new ArrayList<>();
-		List<String> or = new ArrayList<>();
-		List<Object> memberArgs = new ArrayList<>();
-		List<Object> orArgs = new ArrayList<>();
-		String like = "%" + q.toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
-		if (DIGITS.matcher(q).matches()) {
-			member.add("m.member_id = ?");
-			memberArgs.add(Long.parseLong(q));
-			if (q.length() == 4) {
-				or.add("""
-						(rsc.subject_type = 'PAYMENT' AND EXISTS (SELECT 1 FROM payment_method p
-						  WHERE p.method_hash = rsc.subject_hash AND p.card_last4 = ?))""");
-				orArgs.add(q);
-			}
-		} else {
-			member.add("LOWER(m.email) LIKE ? ESCAPE '\\'");
-			memberArgs.add(like);
-			if (!q.contains("@")) {
-				member.add("LOWER(m.name) LIKE ? ESCAPE '\\'");
-				memberArgs.add(like);
-			}
+		String phone = phoneLike(q);
+		String phoneHash = null;
+		if (phone != null) {
+			Pseudonymizer p = hmac.getIfAvailable();
+			phoneHash = p == null ? null : p.phone(phone);
+		}
+		MemberMatch mm = memberMatch(q, phoneHash);
+		Set<String> keys = new LinkedHashSet<>(); // "TYPE|hash"
+		List<Long> ids = new ArrayList<>();
+		if (!mm.where().isEmpty()) {
+			jdbc.query("SELECT m.member_id, m.ci_hash FROM member m WHERE " + mm.where() + " FETCH FIRST "
+					+ MAX_SEARCH_MEMBERS + " ROWS ONLY", rs -> {
+						ids.add(rs.getLong(1));
+						keys.add("CI|" + rs.getString(2));
+					}, mm.args().toArray());
+		}
+		if (!ids.isEmpty()) {
+			String in = String.join(", ", Collections.nCopies(ids.size(), "?"));
+			jdbc.query("SELECT device_hash FROM member_device WHERE member_id IN (" + in + ")",
+					rs -> { keys.add("DEVICE|" + rs.getString(1)); }, ids.toArray());
+			jdbc.query("SELECT method_hash FROM payment_method WHERE member_id IN (" + in + ") AND method_hash IS NOT NULL",
+					rs -> { keys.add("PAYMENT|" + rs.getString(1)); }, ids.toArray());
+		}
+		if (q.length() == 4 && DIGITS.matcher(q).matches()) {
+			jdbc.query("SELECT method_hash FROM payment_method WHERE card_last4 = ? AND method_hash IS NOT NULL FETCH FIRST "
+					+ MAX_SEARCH_MEMBERS + " ROWS ONLY", rs -> { keys.add("PAYMENT|" + rs.getString(1)); }, q);
 		}
 		String hex = q.toLowerCase(Locale.ROOT);
-		if (HEX.matcher(hex).matches()) {
+		subjectFilter(sql, args, keys.stream().limit(MAX_SEARCH_KEYS).toList(),
+				HEX.matcher(hex).matches() ? hex : null);
+	}
+
+	/** 모은 대상 키("TYPE|hash")와 해시 앞부분으로 risk_score를 거른다. 둘 다 없으면 결과 없음 */
+	static void subjectFilter(StringBuilder sql, List<Object> args, List<String> keys, String hexPrefix) {
+		List<String> or = new ArrayList<>();
+		if (!keys.isEmpty()) {
+			or.add("(rsc.subject_type, rsc.subject_hash) IN ("
+					+ String.join(", ", Collections.nCopies(keys.size(), "(?, ?)")) + ")");
+			for (String k : keys) {
+				int bar = k.indexOf('|');
+				args.add(k.substring(0, bar));
+				args.add(k.substring(bar + 1));
+			}
+		}
+		if (hexPrefix != null) {
 			or.add("rsc.subject_hash LIKE ?");
-			orArgs.add(hex + "%");
+			args.add(hexPrefix + "%");
 		}
-		String linked = """
-				EXISTS (SELECT 1 FROM member m WHERE (%s) AND (
-				  (rsc.subject_type = 'CI' AND m.ci_hash = rsc.subject_hash)
-				  OR (rsc.subject_type = 'DEVICE' AND EXISTS (SELECT 1 FROM member_device d
-				       WHERE d.member_id = m.member_id AND d.device_hash = rsc.subject_hash))
-				  OR (rsc.subject_type = 'PAYMENT' AND EXISTS (SELECT 1 FROM payment_method p
-				       WHERE p.member_id = m.member_id AND p.method_hash = rsc.subject_hash))))""".formatted(String.join(" OR ", member));
-		sql.append(" AND (").append(linked);
-		args.addAll(memberArgs);
-		for (String o : or) {
-			sql.append(" OR ").append(o);
-		}
-		args.addAll(orArgs);
-		sql.append(')');
+		sql.append(or.isEmpty() ? " AND 1 = 0" : " AND (" + String.join(" OR ", or) + ")");
 	}
 
 	/** 값이 enum 이름뿐이라 자리표시자로만 붙인다. 전부 고르면 조건 없음 */
@@ -239,9 +293,9 @@ public class RiskAdminService {
 				SELECT m.member_id, m.name, m.phone_enc, m.enc_key_id, m.email
 				  FROM member m WHERE m.member_id IN (""" + RiskInputReader.membersOf(type) + """
 				 ) ORDER BY m.created_at, m.member_id FETCH FIRST 1 ROWS ONLY""",
-				(rs, i) -> new Holder(PiiMasker.name(rs.getString(2)),
-						maskedPhone(rs.getLong(1), rs.getString(3), rs.getString(4)), PiiMasker.email(rs.getString(5)),
-						null),
+				(rs, i) -> new Holder(rs.getString(2),
+						CaseActionService.phone(cipher.getIfAvailable(), rs.getLong(1), rs.getString(3), rs.getString(4)),
+						rs.getString(5), null),
 				hash);
 		Holder h = rows.isEmpty() ? new Holder(null, null, null, null) : rows.get(0);
 		if (type == SubjectType.PAYMENT) {
@@ -253,22 +307,6 @@ public class RiskAdminService {
 		return h;
 	}
 
-	/** 복호화 → 즉시 마스킹. 실패하면 "***" (원문·암호문 모두 로그에 남기지 않음) */
-	private String maskedPhone(long memberId, String cipherText, String keyId) {
-		if (cipherText == null) {
-			return null;
-		}
-		PiiCipher c = cipher.getIfAvailable();
-		if (c == null) {
-			return HIDDEN;
-		}
-		try {
-			return PiiMasker.phone(c.decrypt(new Encrypted(cipherText, keyId), PiiField.MEMBER_PHONE, memberId));
-		} catch (RuntimeException e) {
-			log.warn("회원 {} 전화번호 복호화 실패 → 가림 ({})", memberId, e.getClass().getSimpleName());
-			return HIDDEN;
-		}
-	}
 
 	private CaseRef latestCase(SubjectType type, String hash) {
 		List<CaseRef> rows = jdbc.query("""

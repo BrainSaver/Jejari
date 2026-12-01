@@ -27,6 +27,28 @@ export const addDays = (ymd, n) => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
+/**
+ * "2026-12-31" + n개월. Oracle ADD_MONTHS와 같은 규칙: 말일이거나 그 달에 없는 날이면 결과 달의 말일.
+ * 서버가 판매 오픈을 ADD_MONTHS(run_date, -2) + 07:00으로 계산하므로 화면도 같은 식을 써야 하루씩 어긋나지 않는다
+ */
+export const addMonths = (ymd, n) => {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const lastOf = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate(); // mm은 1~12
+  const t = new Date(Date.UTC(y, m - 1 + n, 1));
+  const [ty, tm] = [t.getUTCFullYear(), t.getUTCMonth() + 1];
+  const day = d === lastOf(y, m) || d > lastOf(ty, tm) ? lastOf(ty, tm) : d;
+  return `${ty}-${String(tm).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+/** 일반 승차권 판매 오픈 시각 (코레일 "출발 2개월 전 오전 7시", RunHorizonScheduler·db/seed/04_regular_run.sql와 같은 식) */
+export const saleOpenAt = (ymd) => `${addMonths(ymd, -2)}T07:00:00`;
+/** 그 운행일의 표가 지금 열려 있나. now는 서울 LocalDateTime ("2026-12-01T09:00:00") */
+export const isSaleOpen = (ymd, now = seoulNowLocal()) => saleOpenAt(ymd) <= now;
+/** 지금 고를 수 있는 마지막 운행일 (오늘부터 하루씩 보며 처음 닫힌 날의 전날) */
+export const lastOpenDate = (now = seoulNowLocal()) => {
+  let d = now.slice(0, 10);
+  for (let i = 0; i < 100 && isSaleOpen(addDays(d, 1), now); i++) d = addDays(d, 1);
+  return d;
+};
 const DAYS = '일월화수목금토';
 /** "2026-11-20" → "11-20 (금)" */
 export const md = (ymd) => `${ymd.slice(5, 10)} (${DAYS[new Date(ymd.slice(0, 10) + 'T00:00:00Z').getUTCDay()]})`;

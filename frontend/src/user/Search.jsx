@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, get } from '../api/client.js';
 import Icon, { Seal } from '../admin/Icon.jsx';
-import { seoulHm, seoulNowLocal, seoulToday } from '../lib/time.js';
+import { lastOpenDate, saleOpenAt, seoulHm, seoulNowLocal, seoulToday } from '../lib/time.js';
 import { MiniTrain } from './RouteLine.jsx';
+import { StationButton, StationPanel } from './StationPicker.jsx';
 
 /**
  * U-03 메인·운행 검색 (TRN-01~03). 비회원도 볼 수 있다.
@@ -39,6 +40,25 @@ export default function Search() {
   const [state, setState] = useState({ runs: null, loading: false, error: null });
   const [sort, setSort] = useState('dep');
   const [spun, setSpun] = useState(false); // 바꾸기 버튼이 반 바퀴씩 돈다
+  // 역 판: 'from' | 'to' | null. 두 역 버튼은 판 밖 클릭 판정에서 빼려고 ref로 들고 있다
+  const [stOpen, setStOpen] = useState(null);
+  const fromBtn = useRef(null);
+  const toBtn = useRef(null);
+  const stAnchors = useMemo(() => [fromBtn, toBtn], []);
+  const closeStations = useCallback((refocus) => {
+    setStOpen((side) => {
+      if (refocus && side) (side === 'from' ? fromBtn : toBtn).current?.focus();
+      return null;
+    });
+  }, []);
+  // 반대쪽에 이미 있는 역을 고르면 서로 바꾼다 (출발 = 도착이면 검색이 안 됨)
+  const pickStation = (id) => {
+    const side = stOpen;
+    const otherSide = side === 'from' ? 'to' : 'from';
+    if (id === form[otherSide]) { setSpun(!spun); setForm({ ...form, [side]: id, [otherSide]: form[side] }); }
+    else setForm({ ...form, [side]: id });
+    closeStations(true);
+  };
 
   // 역 목록. 조건이 없으면 서울 → 부산(없으면 앞의 두 역)을 채워 둔다. 검색은 [열차 찾기]를 눌러야 한다
   useEffect(() => {
@@ -132,21 +152,18 @@ export default function Search() {
           <form className="card search" onSubmit={submit}>
             <div className="s-main">
             <div className="od">
-              <label style={{ display: 'block' }}>
-                <span className="mut" style={{ fontSize: 12.5 }}>출발</span>
-                <select aria-label="출발역" value={form.from} onChange={(e) => setForm({ ...form, from: e.target.value })}>
-                  {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
-                </select>
-              </label>
+              <StationButton side="from" name={name(form.from)} open={stOpen === 'from'} btnRef={fromBtn}
+                onToggle={() => setStOpen(stOpen === 'from' ? null : 'from')} />
               <button type="button" className={'swap' + (spun ? ' spun' : '')} aria-label="출발·도착 바꾸기" onClick={() => { setSpun(!spun); setForm({ ...form, from: form.to, to: form.from }); }}>
                 <Icon name="swap" />
               </button>
-              <label style={{ display: 'block', textAlign: 'right' }}>
-                <span className="mut" style={{ fontSize: 12.5 }}>도착</span>
-                <select aria-label="도착역" value={form.to} onChange={(e) => setForm({ ...form, to: e.target.value })} style={{ textAlign: 'right', textAlignLast: 'right' }}>
-                  {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
-                </select>
-              </label>
+              <StationButton side="to" name={name(form.to)} open={stOpen === 'to'} btnRef={toBtn}
+                onToggle={() => setStOpen(stOpen === 'to' ? null : 'to')} />
+              {stOpen && (
+                <StationPanel key={stOpen} side={stOpen} stations={stations} anchors={stAnchors}
+                  value={form[stOpen]} other={form[stOpen === 'from' ? 'to' : 'from']}
+                  onPick={pickStation} onClose={closeStations} />
+              )}
             </div>
             <div className="s-fields">
               <button type="button" className="fld" aria-haspopup="dialog" onClick={() => setOpenDlg('date')}>
@@ -335,9 +352,14 @@ function PeopleDialog({ value, onClose, onApply }) {
   );
 }
 
-/** 운행일: 달 단위 달력. 오늘 이전은 고를 수 없다 */
+/**
+ * 운행일: 달 단위 달력. 오늘 이전과 아직 판매가 안 열린 날(출발 2개월 전 오전 7시에 열림)은 회색으로, 고를 수 없다.
+ * 열림 여부는 서버와 같은 식(ADD_MONTHS(운행일, -2) + 07:00)으로 계산한다 (lib/time.js isSaleOpen)
+ */
 function DateDialog({ value, onClose, onApply }) {
   const today = seoulToday();
+  const now = seoulNowLocal();
+  const last = lastOpenDate(now);
   const [pick, setPick] = useState(value);
   const [ym, setYm] = useState(value.slice(0, 7)); // "2026-11"
   const [y, m] = ym.split('-').map(Number);
@@ -349,13 +371,15 @@ function DateDialog({ value, onClose, onApply }) {
     setYm(`${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`);
   };
   const canPrev = ym > today.slice(0, 7);
+  const canNext = ym < last.slice(0, 7);
   return (
-    <Dialog id="dt-title" title="운행일 선택" onClose={onClose} onApply={() => onApply(pick)}>
+    <Dialog id="dt-title" title="운행일 선택" onClose={onClose} onApply={() => onApply(pick)}
+      note={`표는 출발 2개월 전 오전 7시에 열려요. 지금은 ${shortDate(last)}까지 고를 수 있어요.`}>
       <div className="cal">
         <div className="cal-nav">
           <button type="button" aria-label="이전 달" disabled={!canPrev} onClick={() => move(-1)}>‹</button>
           <b>{y}년 {m}월</b>
-          <button type="button" aria-label="다음 달" onClick={() => move(1)}>›</button>
+          <button type="button" aria-label="다음 달" disabled={!canNext} onClick={() => move(1)}>›</button>
         </div>
         <div className="cal-grid">
           {['일', '월', '화', '수', '목', '금', '토'].map((w, i) => <span key={w} className={'w' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '')}>{w}</span>)}
@@ -363,12 +387,18 @@ function DateDialog({ value, onClose, onApply }) {
           {Array.from({ length: days }, (_, i) => {
             const d = i + 1;
             const v = iso(d);
+            const notYet = v > last; // 아직 판매 전 (이 날짜 표는 나중에 열림)
+            const open = saleOpenAt(v);
             return (
-              <button key={v} type="button" className={'d' + (v === pick ? ' on' : '') + (v === today ? ' today' : '')}
-                disabled={v < today} aria-pressed={v === pick} aria-label={`${m}월 ${d}일`} onClick={() => setPick(v)}>{d}</button>
+              <button key={v} type="button" className={'d' + (v === pick ? ' on' : '') + (v === today ? ' today' : '') + (notYet ? ' soon' : '')}
+                disabled={v < today || notYet} aria-pressed={v === pick}
+                aria-label={notYet ? `${m}월 ${d}일, 아직 판매 전` : `${m}월 ${d}일`}
+                title={notYet ? `${+open.slice(5, 7)}월 ${+open.slice(8, 10)}일 오전 7시에 열려요` : undefined}
+                onClick={() => setPick(v)}>{d}</button>
             );
           })}
         </div>
+        <p className="cal-key"><i aria-hidden="true" />아직 판매 전인 날짜</p>
       </div>
     </Dialog>
   );

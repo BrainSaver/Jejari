@@ -7,9 +7,14 @@ const TEST_CARD = '4111111111111111'; // 끝자리 1 = 승인 (0 거절 · 9 결
 /** 검색 화면에서 출발·도착·날짜를 고르고 [열차 찾기]. 예매할 수 있는 첫 카드를 돌려준다 */
 async function searchBookable(page) {
   await page.goto('/');
-  await expect(page.getByLabel('출발역')).toHaveValue(/.+/);
-  await page.getByLabel('출발역').selectOption({ label: '서울' });
-  await page.getByLabel('도착역').selectOption({ label: '부산' });
+  // 역 판(StationPicker): 버튼을 눌러 펼치고 역을 고른다. 반대쪽 역을 고르면 서로 바뀌므로 이름 앞부분으로 찾는다
+  await expect(page.getByRole('button', { name: /^출발역 / })).not.toHaveAttribute('aria-label', /역 고르기$/);
+  await page.getByRole('button', { name: /^출발역 / }).click();
+  await page.getByRole('option', { name: /^서울/ }).click();
+  await page.getByRole('button', { name: /^도착역 / }).click();
+  await page.getByRole('option', { name: /^부산/ }).click();
+  await expect(page.getByRole('button', { name: '출발역 서울' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '도착역 부산' })).toBeVisible();
   // 오늘 열차는 이미 떠났을 수 있어 내일·모레 중 예매가 열린 날을 찾는다
   for (const days of [1, 2, 3]) {
     const date = seoulDate(days);

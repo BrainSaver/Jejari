@@ -11,12 +11,12 @@ import { CASE_STATUS, ko } from './labels.js';
 /**
  * A-05 위험 사용자 (ADM-04). GET /api/v1/admin/risks?minScore=&status=&type=&q=&page=
  *
- * 검색(q): 회원 번호·이메일·이름·카드 끝 4자리·대상 해시 앞부분. 회원으로 찾으면 그 회원에 묶인 명의·기기·결제수단이 나온다.
+ * 검색(q): 회원 번호·휴대폰 번호·이메일·이름·카드 끝 4자리·대상 해시 앞부분. 회원으로 찾으면 그 회원에 묶인 명의·기기·결제수단이 나온다.
  * 검색하면 점수 필터를 '전체'로 바꾼다 (찾는 사람이 점수가 낮아 안 보이는 일이 없게)
  *
  * 백엔드가 보이게:
  *  - 점수는 1분 배치(RISK-04)가 risk_score에 쓴 값. 언제 계산했는지(calculatedAt)를 같이 보여 준다
- *  - 묶음 키(대상)는 CI·결제수단·기기의 HMAC 해시. 개인정보는 서버가 가린 값만 내려온다 (해제는 A-06에서 사유를 남기고)
+ *  - 묶음 키(대상)는 CI·결제수단·기기의 HMAC 해시. 대표 계정의 이름·이메일·전화번호는 가리지 않고 보여 준다 (관리자 화면, 2026-12-01)
  *  - 근거 마커는 탐지 규칙 코드 그대로 (MULTI_ACCOUNT_SYNC, FAST_CLICK …)
  *  - 모델 의견(RISK-05): 대상에 묶인 계정 중 가장 높은 모델 점수. 보조 의견이라 필터·정렬은 규칙 점수로만.
  *    숨김 설정(jejari.model.show=false)·사용 중인 모델 없음이면 칸을 빼고 이유만 한 줄
@@ -66,13 +66,14 @@ export default function Risk() {
       </div>
       <div className="alert sky">
         점수는 서버가 1분마다 행동 기록과 예매 기록을 명의·결제수단·기기별로 모아 계산해요.
-        이 화면은 30초마다 다시 읽어요. 개인정보는 서버가 가린 값이에요.
+        이 화면은 30초마다 다시 읽어요.
       </div>
       <section className="panel">
         <form className="filters" onSubmit={search} role="search" style={{ marginBottom: 10 }}>
           <Field label="검색">
             <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={100}
-              placeholder="회원 번호 · 이메일 · 이름 · 카드 끝 4자리 · 해시 앞부분" style={{ minWidth: 'min(320px, 100%)' }} />
+              placeholder="이메일 · 이름 · 전화번호" style={{ width: 'min(420px, 100%)' }} />
+            <span className="hint">회원 번호 · 카드 끝 4자리 · 해시 앞부분으로도 찾아요</span>
           </Field>
           <button type="submit" className="btn sm" style={{ alignSelf: 'flex-end' }}>찾기</button>
           {f.q && <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-end' }} onClick={clearSearch}>검색 지우기</button>}
@@ -95,8 +96,6 @@ export default function Risk() {
               {Object.entries(TYPE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </Field>
-          <span style={{ flex: 1 }} />
-          <span className="mut" style={{ fontSize: 13, paddingBottom: 9 }}>가림 해제는 케이스 화면에서 사유를 남기고 해요.</span>
         </div>
       </section>
       <ErrorBox error={error} />
@@ -132,6 +131,9 @@ export default function Risk() {
                   <td>
                     <b>{TYPE[r.subjectType] || r.subjectType} {who(r)}</b>{' '}
                     <span className="faint num" title={r.subjectHash}>{r.subjectHash.slice(0, 4)}…</span>
+                    {(r.holder?.email || r.holder?.phone) && (
+                      <div className="mut" style={{ fontSize: 12.5 }}>{[r.holder.email, r.holder.phone].filter(Boolean).join(' · ')}</div>
+                    )}
                   </td>
                   <td>
                     <span className={'score ' + (r.grade === 'DANGER' ? 'hi' : r.grade === 'WARNING' ? 'mid' : '')}>{Math.round(s)}</span>
@@ -187,7 +189,7 @@ function Field({ label, children }) {
   return <label className="field"><span className="lbl">{label}</span>{children}</label>;
 }
 
-const who = (r) => r.holder?.name || (r.holder?.cardLast4 ? `****${r.holder.cardLast4}` : '');
+const who = (r) => [r.holder?.name, r.holder?.cardLast4].filter(Boolean).join(' ');
 
 export function ago(t) {
   if (!t) return '—';

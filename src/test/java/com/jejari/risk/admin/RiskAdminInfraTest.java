@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.jejari.auth.ActorType;
 import com.jejari.auth.AdminRole;
 import com.jejari.auth.jwt.AccessTokenIssuer;
+import com.jejari.common.hmac.Pseudonymizer;
 import com.jejari.common.pii.Encrypted;
 import com.jejari.common.pii.PiiCipher;
 import com.jejari.common.pii.PiiField;
@@ -50,6 +51,8 @@ class RiskAdminInfraTest {
 	PiiCipher cipher;
 	@Autowired
 	JsonMapper json;
+	@Autowired
+	Pseudonymizer hmac;
 
 	final List<String> hashes = new ArrayList<>();
 	final List<Long> members = new ArrayList<>();
@@ -61,6 +64,7 @@ class RiskAdminInfraTest {
 			jdbc.update("DELETE FROM suspicious_case WHERE subject_hash = ?", h);
 			jdbc.update("DELETE FROM risk_score WHERE subject_hash = ?", h);
 			jdbc.update("DELETE FROM payment_method WHERE method_hash = ?", h);
+			jdbc.update("DELETE FROM member_device WHERE device_hash = ?", h);
 		}
 		for (long m : members) {
 			jdbc.update("DELETE FROM member WHERE member_id = ?", m);
@@ -77,7 +81,7 @@ class RiskAdminInfraTest {
 	}
 
 	@Test
-	void 이름_전화_이메일은_가려서만_나가고_원문은_응답_어디에도_없다() throws Exception {
+	void 관리자_화면이라_이름_전화_이메일을_가리지_않는다() throws Exception {
 		String ci = hash();
 		long m = member(ci, "홍길동", "01012345678", "gildong@example.com");
 		score("CI", ci, "91.5", "PENDING", "[{\"rule\":\"FAST_CLICK\",\"observed\":30,\"threshold\":20,\"points\":25,\"severity\":\"MID\"},"
@@ -85,12 +89,10 @@ class RiskAdminInfraTest {
 		long caseId = openCase("CI", ci);
 
 		String body = body(URL + "?type=CI&minScore=91.5&maxScore=91.5&size=100");
-		assertThat(body).doesNotContain("홍길동").doesNotContain("01012345678").doesNotContain("1234-5678")
-				.doesNotContain("gildong@");
 		JsonNode row = find(body, ci);
-		assertThat(row.get("holder").get("name").asString()).isEqualTo("홍*동");
-		assertThat(row.get("holder").get("phone").asString()).isEqualTo("010-****-5678");
-		assertThat(row.get("holder").get("email").asString()).doesNotContain("gildong").contains("@");
+		assertThat(row.get("holder").get("name").asString()).isEqualTo("홍길동");
+		assertThat(row.get("holder").get("phone").asString()).isEqualTo("01012345678");
+		assertThat(row.get("holder").get("email").asString()).isEqualTo("gildong+" + m + "@example.com"); // 테스트 도우미가 회원 번호를 붙임
 		assertThat(row.get("markers")).hasSize(1);
 		assertThat(row.get("markers").get(0).asString()).isEqualTo("FAST_CLICK"); // 보조 신호(NEW_ACCOUNT)는 마커 아님
 		assertThat(row.get("linkedAccounts").asLong()).isEqualTo(3);
@@ -110,6 +112,33 @@ class RiskAdminInfraTest {
 	}
 
 	@Test
+	void 전화번호_이메일_이름으로_찾으면_그_회원의_명의_기기_결제수단이_나온다() throws Exception {
+		String ci = hash();
+		String device = hash();
+		String card = hash();
+		long m = member(ci, "검색대상", "01055501234", "searchme@example.com");
+		jdbc.update("UPDATE member SET phone_hash = ? WHERE member_id = ?", hmac.phone("01055501234"), m);
+		jdbc.update("INSERT INTO member_device (device_hash, member_id) VALUES (?, ?)", device, m);
+		jdbc.update("INSERT INTO payment_method (method_id, member_id, method_hash, method_type, card_last4) VALUES (?, ?, ?, 'CARD', '7777')",
+				NEXT.getAndIncrement(), m, card);
+		score("CI", ci, "12.3", "NONE", "[]", 1);
+		score("DEVICE", device, "12.3", "NONE", "[]", 1);
+		score("PAYMENT", card, "12.3", "NONE", "[]", 1);
+		String other = hash();
+		member(other, "다른사람", "01099990000", "other@example.com");
+		score("CI", other, "12.3", "NONE", "[]", 1);
+
+		for (String q : List.of("01055501234", "010-5550-1234", "searchme", "검색대상", String.valueOf(m))) {
+			JsonNode items = json.readTree(body(URL + "?size=100&q=" + q)).get("items");
+			List<String> got = new ArrayList<>();
+			items.forEach(n -> got.add(n.get("subjectHash").asString()));
+			assertThat(got).as(q).contains(ci, device, card).doesNotContain(other);
+		}
+		JsonNode none = json.readTree(body(URL + "?size=100&q=01000000000")).get("items");
+		assertThat(none).isEmpty();
+	}
+
+	@Test
 	void 결제_수단은_카드_끝_4자리만() throws Exception {
 		String card = hash();
 		long m = member(hash(), "이영희", "01098765432", "yh@example.com");
@@ -118,7 +147,7 @@ class RiskAdminInfraTest {
 		score("PAYMENT", card, "66.6", "NONE", "[]", 1);
 		JsonNode row = find(body(URL + "?type=PAYMENT&minScore=66.6&maxScore=66.6"), card);
 		assertThat(row.get("holder").get("cardLast4").asString()).isEqualTo("****4242");
-		assertThat(row.get("holder").get("name").asString()).isEqualTo("이*희");
+		assertThat(row.get("holder").get("name").asString()).isEqualTo("이영희");
 	}
 
 	@Test
