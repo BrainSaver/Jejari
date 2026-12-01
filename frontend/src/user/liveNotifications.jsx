@@ -103,7 +103,7 @@ export function UrgentBanner({ urgent, onClose }) {
       {ask && (
         <button type="button" className="notice-btn sub"
           onClick={() => Notification.requestPermission().finally(() => setAsk(canAskBrowserNotification()))}>
-          취소표 알림
+          알림 받기
         </button>
       )}
     </NoticeCard>
