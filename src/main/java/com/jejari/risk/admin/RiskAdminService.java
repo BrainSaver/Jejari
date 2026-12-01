@@ -8,7 +8,9 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -70,9 +72,21 @@ public class RiskAdminService {
 		this.policies = policies;
 	}
 
+	/**
+	 * @param q 검색어 (없으면 null). 회원 번호(숫자) · 이메일 · 이름 · 카드 끝 4자리 · 대상 해시 앞부분(16진수 4자 이상)으로 찾는다.
+	 *          회원으로 찾으면 그 회원에 묶인 대상(명의·기기·결제 수단)이 나온다
+	 */
 	public record Filter(BigDecimal minScore, BigDecimal maxScore, Set<ReviewStatus> statuses, Set<SubjectType> types,
-			int page, int size) {
+			int page, int size, String q) {
+		public Filter(BigDecimal minScore, BigDecimal maxScore, Set<ReviewStatus> statuses, Set<SubjectType> types,
+				int page, int size) {
+			this(minScore, maxScore, statuses, types, page, size, null);
+		}
 	}
+
+	public static final int MAX_QUERY = 100;
+	private static final Pattern DIGITS = Pattern.compile("^\\d{1,18}$");
+	private static final Pattern HEX = Pattern.compile("^[0-9a-f]{4,64}$");
 
 	/** 화면에 보여 줄 대표 계정 (모두 마스킹) */
 	public record Holder(String name, String phone, String email, String cardLast4) {
@@ -94,7 +108,7 @@ public class RiskAdminService {
 	public Page list(Filter f) {
 		StringBuilder sql = new StringBuilder("""
 				SELECT subject_type, subject_hash, final_score, review_status, reasons, linked_account_cnt, calculated_at
-				  FROM risk_score WHERE 1 = 1""");
+				  FROM risk_score rsc WHERE 1 = 1""");
 		List<Object> args = new ArrayList<>();
 		if (f.minScore() != null) {
 			sql.append(" AND final_score >= ?");
@@ -106,6 +120,7 @@ public class RiskAdminService {
 		}
 		inEnum(sql, args, "review_status", f.statuses(), EnumSet.allOf(ReviewStatus.class).size());
 		inEnum(sql, args, "subject_type", f.types(), SubjectType.values().length);
+		search(sql, args, f.q());
 		sql.append(" ORDER BY final_score DESC, calculated_at DESC, subject_type, subject_hash")
 				.append(" OFFSET ").append((long) f.page() * f.size()).append(" ROWS FETCH NEXT ").append(f.size() + 1)
 				.append(" ROWS ONLY");
@@ -130,6 +145,59 @@ public class RiskAdminService {
 					opinions.scores().get(new SubjectKey(type, b.hash()))));
 		}
 		return new Page(out, f.page(), hasNext, opinions.model());
+	}
+
+	/**
+	 * 검색어 조건. 회원을 먼저 찾고(번호·이메일·이름), 그 회원에 묶인 대상만 남긴다 (CI = member.ci_hash, 기기 = member_device,
+	 * 결제 수단 = payment_method — {@link RiskInputReader#membersOf}와 같은 연결). 숫자 4자리는 카드 끝자리로도, 16진수는 대상 해시
+	 * 앞부분으로도 찾는다. 값은 모두 자리표시자로만 붙이고 LIKE 특수문자는 이스케이프한다
+	 */
+	static void search(StringBuilder sql, List<Object> args, String raw) {
+		String q = raw == null ? "" : raw.strip();
+		if (q.isEmpty()) {
+			return;
+		}
+		List<String> member = new ArrayList<>();
+		List<String> or = new ArrayList<>();
+		List<Object> memberArgs = new ArrayList<>();
+		List<Object> orArgs = new ArrayList<>();
+		String like = "%" + q.toLowerCase(Locale.ROOT).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+		if (DIGITS.matcher(q).matches()) {
+			member.add("m.member_id = ?");
+			memberArgs.add(Long.parseLong(q));
+			if (q.length() == 4) {
+				or.add("""
+						(rsc.subject_type = 'PAYMENT' AND EXISTS (SELECT 1 FROM payment_method p
+						  WHERE p.method_hash = rsc.subject_hash AND p.card_last4 = ?))""");
+				orArgs.add(q);
+			}
+		} else {
+			member.add("LOWER(m.email) LIKE ? ESCAPE '\\'");
+			memberArgs.add(like);
+			if (!q.contains("@")) {
+				member.add("LOWER(m.name) LIKE ? ESCAPE '\\'");
+				memberArgs.add(like);
+			}
+		}
+		String hex = q.toLowerCase(Locale.ROOT);
+		if (HEX.matcher(hex).matches()) {
+			or.add("rsc.subject_hash LIKE ?");
+			orArgs.add(hex + "%");
+		}
+		String linked = """
+				EXISTS (SELECT 1 FROM member m WHERE (%s) AND (
+				  (rsc.subject_type = 'CI' AND m.ci_hash = rsc.subject_hash)
+				  OR (rsc.subject_type = 'DEVICE' AND EXISTS (SELECT 1 FROM member_device d
+				       WHERE d.member_id = m.member_id AND d.device_hash = rsc.subject_hash))
+				  OR (rsc.subject_type = 'PAYMENT' AND EXISTS (SELECT 1 FROM payment_method p
+				       WHERE p.member_id = m.member_id AND p.method_hash = rsc.subject_hash))))""".formatted(String.join(" OR ", member));
+		sql.append(" AND (").append(linked);
+		args.addAll(memberArgs);
+		for (String o : or) {
+			sql.append(" OR ").append(o);
+		}
+		args.addAll(orArgs);
+		sql.append(')');
 	}
 
 	/** 값이 enum 이름뿐이라 자리표시자로만 붙인다. 전부 고르면 조건 없음 */

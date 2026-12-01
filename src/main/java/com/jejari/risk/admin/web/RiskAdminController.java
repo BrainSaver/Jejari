@@ -27,7 +27,8 @@ import com.jejari.risk.admin.RiskAdminService.Page;
  * ADM-04 위험 사용자 목록 (A-05). VIEWER 이상. 개인정보는 마스킹된 값만 나간다.
  *
  * <pre>
- * GET /api/v1/admin/risks?minScore=80&amp;maxScore=100&amp;status=PENDING,CONFIRMED&amp;type=CI&amp;page=0&amp;size=20
+ * GET /api/v1/admin/risks?minScore=80&amp;maxScore=100&amp;status=PENDING,CONFIRMED&amp;type=CI&amp;q=screen&amp;page=0&amp;size=20
+ * q: 회원 번호·이메일·이름·카드 끝 4자리·대상 해시 앞부분 (100자 이하)
  * </pre>
  *
  * 응답은 캐시하지 않는다 (마스킹이어도 개인정보 조각). 모르는 필터 값은 400.
@@ -48,15 +49,16 @@ public class RiskAdminController {
 	public ResponseEntity<Page> list(@RequestParam(required = false) BigDecimal minScore,
 			@RequestParam(required = false) BigDecimal maxScore, @RequestParam(required = false) String status,
 			@RequestParam(required = false) String type, @RequestParam(required = false) Integer page,
-			@RequestParam(required = false) Integer size) {
+			@RequestParam(required = false) Integer size, @RequestParam(required = false) String q) {
 		int p = page == null ? 0 : page;
 		int n = size == null ? RiskAdminService.DEFAULT_SIZE : size;
 		if (p < 0 || p > 10_000 || n < 1 || n > RiskAdminService.MAX_SIZE || !score(minScore) || !score(maxScore)
-				|| (minScore != null && maxScore != null && minScore.compareTo(maxScore) > 0)) {
+				|| (minScore != null && maxScore != null && minScore.compareTo(maxScore) > 0)
+				|| (q != null && q.length() > RiskAdminService.MAX_QUERY)) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
 		Filter f = new Filter(minScore, maxScore, parse(status, ReviewStatus.class, ReviewStatus::valueOf),
-				parse(type, SubjectType.class, SubjectType::valueOf), p, n);
+				parse(type, SubjectType.class, SubjectType::valueOf), p, n, q);
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.list(f));
 	}
 

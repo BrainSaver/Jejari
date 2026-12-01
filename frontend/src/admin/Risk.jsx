@@ -9,7 +9,10 @@ import { ErrorBox } from './ui.jsx';
 import { CASE_STATUS, ko } from './labels.js';
 
 /**
- * A-05 위험 사용자 (ADM-04). GET /api/v1/admin/risks?minScore=&status=&type=&page=
+ * A-05 위험 사용자 (ADM-04). GET /api/v1/admin/risks?minScore=&status=&type=&q=&page=
+ *
+ * 검색(q): 회원 번호·이메일·이름·카드 끝 4자리·대상 해시 앞부분. 회원으로 찾으면 그 회원에 묶인 명의·기기·결제수단이 나온다.
+ * 검색하면 점수 필터를 '전체'로 바꾼다 (찾는 사람이 점수가 낮아 안 보이는 일이 없게)
  *
  * 백엔드가 보이게:
  *  - 점수는 1분 배치(RISK-04)가 risk_score에 쓴 값. 언제 계산했는지(calculatedAt)를 같이 보여 준다
@@ -26,16 +29,29 @@ const GRADE = { DANGER: ['stop', '위험'], WARNING: ['amber', '경고'], NORMAL
 
 export default function Risk() {
   const claims = useOutletContext();
-  const [f, setF] = useState({ minScore: '60', status: '', type: '' });
+  const [f, setF] = useState({ minScore: '60', status: '', type: '', q: '' });
+  const [typed, setTyped] = useState('');
   const [page, setPage] = useState(0);
   const q = new URLSearchParams({ page: String(page), size: '20' });
   if (f.minScore) q.set('minScore', f.minScore);
   if (f.status) q.set('status', f.status);
   if (f.type) q.set('type', f.type);
+  if (f.q) q.set('q', f.q);
   const { data, error } = usePolling(() => get('/api/v1/admin/risks?' + q), 30_000, [q.toString()]);
   const set = (k) => (e) => {
     setPage(0);
     setF({ ...f, [k]: e.target.value });
+  };
+  const search = (e) => {
+    e.preventDefault();
+    const v = typed.trim().slice(0, 100);
+    setPage(0);
+    setF({ ...f, q: v, ...(v ? { minScore: '' } : {}) });
+  };
+  const clearSearch = () => {
+    setTyped('');
+    setPage(0);
+    setF({ ...f, q: '' });
   };
 
   const model = data?.model;
@@ -53,6 +69,14 @@ export default function Risk() {
         이 화면은 30초마다 다시 읽어요. 개인정보는 서버가 가린 값이에요.
       </div>
       <section className="panel">
+        <form className="filters" onSubmit={search} role="search" style={{ marginBottom: 10 }}>
+          <Field label="검색">
+            <input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={100}
+              placeholder="회원 번호 · 이메일 · 이름 · 카드 끝 4자리 · 해시 앞부분" style={{ minWidth: 'min(320px, 100%)' }} />
+          </Field>
+          <button type="submit" className="btn sm" style={{ alignSelf: 'flex-end' }}>찾기</button>
+          {f.q && <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-end' }} onClick={clearSearch}>검색 지우기</button>}
+        </form>
         <div className="filters">
           <Field label="점수">
             <select value={f.minScore} onChange={set('minScore')}>
@@ -77,8 +101,13 @@ export default function Risk() {
       </section>
       <ErrorBox error={error} />
       <section className="panel">
-        <h2>{data ? `${data.items.length}건` : '…'} <span className="mut" style={{ fontWeight: 500 }}>점수 높은 순</span></h2>
-        {data && !data.items.length && page === 0 && (f.minScore || f.status || f.type) && (
+        <h2>{data ? `${data.items.length}건` : '…'} <span className="mut" style={{ fontWeight: 500 }}>점수 높은 순{f.q ? ` · "${f.q}" 검색` : ''}</span></h2>
+        {data && !data.items.length && page === 0 && f.q && (
+          <p className="mut" style={{ fontSize: 14 }}>
+            "{f.q}"(으)로 찾은 대상이 없어요. 점수가 아직 계산되지 않은 회원(새 행동 기록이 없거나 0점)은 목록에 없어요.
+          </p>
+        )}
+        {data && !data.items.length && page === 0 && !f.q && (f.minScore || f.status || f.type) && (
           <p className="mut" style={{ fontSize: 14 }}>
             이 조건에 맞는 대상이 없어요.{f.minScore ? ` ${f.minScore}점 이상이 없으면 점수 필터를 낮춰 보세요.` : ' 필터를 바꿔 보세요.'}
           </p>
