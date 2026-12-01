@@ -12,7 +12,7 @@ import { UrgentBanner, useLiveNotifications } from './liveNotifications.jsx';
 /**
  * 사용자 화면 공통 틀 (시안 docs/ui/U-*.html): 도우미 줄 + PC 위쪽 메뉴 / 모바일 아래 탭.
  * 알림 배지는 읽지 않은 알림 수 (로그인했을 때만. 화면을 옮길 때와 서버가 새 알림을 밀어 줄 때(SSE) 다시 읽음).
- * 취소표 제안이 오면 어느 화면에 있든 위에 [결제하러 가기] 띠가 뜬다
+ * 취소표 제안이 오면 어느 화면에 있든 위에 [결제하기] 띠가 뜬다
  */
 const MENU = [
   ['/', 'search', '검색'],

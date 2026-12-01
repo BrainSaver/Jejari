@@ -431,7 +431,7 @@ function RunCard({ r, i, from, to, name, party, grade }) {
   };
 
   return (
-    <article className="ticket h" style={{ '--i': i }}>
+    <article className="ticket h rail" style={{ '--i': i }}>
       <div>
         <div className="row">
           <span className="tno grow"><b>{r.trainNo}</b> 열차 <span className="faint" style={{ fontWeight: 600 }}>{r.trainKind}</span></span>
