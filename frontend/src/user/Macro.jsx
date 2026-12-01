@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { get } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 import { hm } from './fmt.js';
+import { SCREEN_MACRO_EVENT } from './ScreenMacro.jsx';
 
 /**
  * 시연용 [매크로] 버튼 — 발표에서 "봇이 이렇게 들어오고, 이렇게 잡힌다"를 화면 하나로 보여 주려고 (2026-12-01).
@@ -17,6 +18,8 @@ import { hm } from './fmt.js';
  *   진행 서버가 없는 PC(팀원 로컬·E2E)에서 연결 실패가 콘솔 오류로 찍히지 않게 하려고 (2026-12-01: E2E 38건이 이것으로 실패)
  *   관리자 토큰은 이 창 안에서만 들고 있다 (사용자 화면의 회원 로그인과 섞지 않음)
  * - 공격 대상은 실행기의 BASE_URL 하나다 (화면이 주소를 바꿀 수 없음). 열차 목록은 이 앱의 공개 검색 API로 고른다
+ * - **이 화면에서 보이는 매크로**(ScreenMacro.jsx, 12-01 밤): 실행기 없이 이 탭 안에서 빨간 커서가 진짜 버튼을 눌러 예매하고
+ *   방어에 막히는 데까지 간다. 서버 봇은 브라우저가 없어 마우스를 보여 줄 수 없어서. `?demo=1`이면 실행기가 꺼져 있어도 버튼이 보인다
  */
 const LOCAL_PAGE = /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)$/;
 const LOCAL = LOCAL_PAGE.test(location.hostname);
@@ -52,6 +55,43 @@ const plusDays = (iso, n) => {
   return d.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' });
 };
 
+/** 관리자 API를 이 화면에서 바로 (실행기 없이 명절 운행을 만들 때). 토큰은 매크로 창에서 로그인한 관리자 것 */
+async function adminCall(token, method, path, body) {
+  const r = await fetch(path, {
+    method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const t = await r.text();
+  let j = null;
+  try { j = t ? JSON.parse(t) : null; } catch { /* 본문 없음 */ }
+  if (!r.ok) throw new Error(`${j?.message || `관리자 API 오류 ${r.status}`} (${path.split('?')[0]})`);
+  return j;
+}
+const kstNow = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 19);
+
+/** 명절 행사 운행 (1회 4·열차당 4·명절 8) — 실행기의 holidayRun과 같은 순서: 빈 날짜 찾기 → 행사 → 운행 → 판매 열기 */
+async function holidayRunDirect(token) {
+  const TRAIN = 1;
+  let days = 70;
+  let date = plusDays(seoulToday(), days);
+  for (let i = 0; i < 30; i++) {
+    const exist = await adminCall(token, 'GET', `/api/v1/admin/runs?from=${date}&to=${date}&trainId=${TRAIN}`);
+    if (!exist?.length) break;
+    days += 1;
+    date = plusDays(seoulToday(), days);
+  }
+  const stamp = new Date().toISOString().replace(/\D/g, '').slice(2, 12);
+  const ev = await adminCall(token, 'POST', '/api/v1/admin/sale-events',
+    { name: `demo-screen-${stamp}`, holidayFrom: date, holidayTo: date, saleOpenAt: kstNow(), status: 'OPEN' });
+  const bulk = await adminCall(token, 'POST', '/api/v1/admin/runs', { trainId: TRAIN, from: date, to: date, saleEventId: ev.saleEventId });
+  const runId = bulk?.created?.[0];
+  if (!runId) throw new Error(`운행이 만들어지지 않았어요 (${date})`);
+  let run = await adminCall(token, 'GET', `/api/v1/admin/runs/${runId}`);
+  if (run.status === 'SCHEDULED') run = await adminCall(token, 'POST', `/api/v1/admin/runs/${runId}/open`, {});
+  if (run.status !== 'ON_SALE') throw new Error(`판매 중이 아니에요 (${run.status})`);
+  return { runId, runDate: date };
+}
+
 async function runner(path, body, token) {
   const r = await fetch(RUNNER + path, body === undefined ? undefined : {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -63,28 +103,31 @@ async function runner(path, body, token) {
 }
 
 export default function MacroButton() {
-  const [info, setInfo] = useState(null); // 진행 서버 응답이 있어야 보인다
+  const [on] = useState(demoOn); // ?demo=1로 연 브라우저만. 화면 매크로는 실행기가 없어도 된다
+  const [info, setInfo] = useState(null); // 실행기 응답 (서버 봇은 이게 있어야)
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (!demoOn()) return undefined;
+    if (!on || !open) return undefined;
     let alive = true;
-    runner('/api/macro').then((s) => alive && setInfo(s)).catch(() => {});
+    runner('/api/macro').then((s) => alive && setInfo(s)).catch(() => alive && setInfo(null));
     return () => {
       alive = false;
     };
-  }, []);
-  if (!info) return null;
+  }, [on, open]);
+  if (!on) return null;
   return (
     <>
       <button type="button" className="sb-macro" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span aria-hidden="true">⚙</span>매크로{info.running ? ' · 실행 중' : ''}
+        <span aria-hidden="true">⚙</span>매크로{info?.running ? ' · 실행 중' : ''}
       </button>
-      {open && <MacroDialog onClose={() => setOpen(false)} />}
+      {open && <MacroDialog runnerOk={!!info} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function MacroDialog({ onClose }) {
+function MacroDialog({ runnerOk, onClose }) {
+  const [where, setWhere] = useState('screen'); // screen: 이 탭에서 빨간 커서 · server: 실행기의 봇
+  const [wantAdmin, setWantAdmin] = useState(false); // 화면 매크로에서 명절 운행을 만들려고 관리자 로그인을 띄움
   const [st, setSt] = useState(null);
   const [lines, setLines] = useState([]);
   const [error, setError] = useState(null);
@@ -95,7 +138,8 @@ function MacroDialog({ onClose }) {
     let tag = '';
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
-      tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10 };
+      tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10,
+      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 12 }; // 화면 매크로
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
@@ -104,8 +148,8 @@ function MacroDialog({ onClose }) {
 
   // 처음 상태 (로그인이 필요한지)
   useEffect(() => {
-    runner('/api/macro').then(setSt).catch(setError);
-  }, []);
+    if (runnerOk) runner('/api/macro').then(setSt).catch(setError);
+  }, [runnerOk]);
   // 결제 전 캡챠가 켜져 있으면 새로 만든 봇·가짜 사람 계정(가입 7일 이내)은 모두 결제 직전에 막힌다 → 미리 알림
   const [captchaOn, setCaptchaOn] = useState(false);
   useEffect(() => {
@@ -119,7 +163,7 @@ function MacroDialog({ onClose }) {
   }, [st?.bots]);
 
   // 상태·로그 실시간 (실행기 SSE). 공용 서버는 관리자 로그인 뒤 로그 보기 표를 받아서
-  const ready = !!st && (!needLogin || !!token);
+  const ready = where === 'server' && !!st && (!needLogin || !!token);
   useEffect(() => {
     if (!ready) return undefined;
     let es = null;
@@ -156,6 +200,7 @@ function MacroDialog({ onClose }) {
       if (claimsOf(j.accessToken).adm !== 'SUPERVISOR') throw new Error('매크로는 SUPERVISOR 관리자만 돌릴 수 있어요');
       setToken(j.accessToken);
       setLogin({ id: '', pw: '' });
+      setWantAdmin(false);
     } catch (err) {
       setError(err);
     }
@@ -214,10 +259,16 @@ function MacroDialog({ onClose }) {
   // 사재기는 명절 행사 운행에서 막힌다 (일반 운행은 1회 9석·열차당 10석이라 잘 안 막힘)
   const [making, setMaking] = useState(false);
   const makeHolidayRun = async () => {
+    // 화면 매크로: 이 PC 진행 서버(.env 관리자)가 있으면 그걸로, 없으면 이 창에서 로그인한 관리자로 관리자 API를 바로
+    const direct = where === 'screen' && !(runnerOk && st && !needLogin);
+    if (direct && !token) {
+      setWantAdmin(true);
+      return;
+    }
     setMaking(true);
     setError(null);
     try {
-      const r = await runner('/api/macro/holiday-run', {}, token);
+      const r = direct ? await holidayRunDirect(token) : await runner('/api/macro/holiday-run', {}, token);
       setF((x) => ({ ...x, date: r.runDate, runId: String(r.runId), mode: x.mode === 'signup' ? 'all' : x.mode }));
     } catch (e) {
       setError(e);
@@ -226,6 +277,49 @@ function MacroDialog({ onClose }) {
     }
   };
   const cur = st?.current;
+  // 화면 매크로: 창을 닫고 이 탭에서 시작 (ScreenMacro가 받음)
+  const startScreen = () => {
+    window.dispatchEvent(new CustomEvent(SCREEN_MACRO_EVENT, { detail: {
+      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds,
+    } }));
+    onClose();
+  };
+  const picker = (
+    <>
+    <div className="mc-grid">
+      <label>출발<select value={f.from} onChange={(e) => set('from', e.target.value)}>
+        {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
+      </select></label>
+      <label>도착<select value={f.to} onChange={(e) => set('to', e.target.value)}>
+        {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
+      </select></label>
+      <label>날짜<input type="date" value={f.date} min={seoulToday()} onChange={(e) => set('date', e.target.value)} /></label>
+      {where === 'server' && <label>방식<select value={f.mode} onChange={(e) => set('mode', e.target.value)}>
+        {MODES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+      </select></label>}
+    </div>
+
+    {(where === 'screen' || f.mode !== 'signup') && (
+      <fieldset className="mc-runs">
+        <legend>열차</legend>
+        {runs === null && <p className="mut">열차를 찾는 중…</p>}
+        {runs && !runs.length && <p className="mut">이 날짜·구간에 열차가 없어요.</p>}
+        {runs && runs.length > 0 && !runs.some((r) => r.bookable) && <p className="mut">지금 예매할 수 있는 열차가 없어요 (이미 떠났거나 판매 전). 다른 날짜를 고르세요.</p>}
+        {runs && runs.map((r) => {
+          const left = Object.values(r.remaining || {}).reduce((a, n) => a + (n || 0), 0);
+          return (
+            <label key={r.runId} className={'mc-run' + (String(f.runId) === String(r.runId) ? ' on' : '')}>
+              <input type="radio" name="mc-run" checked={String(f.runId) === String(r.runId)} disabled={!r.bookable} onChange={() => set('runId', String(r.runId))} />
+              <span className="num">{hm(r.departureAt)}</span>
+              <span className="grow">{r.trainNo} {r.trainKind}</span>
+              <span className="mut">{r.bookable ? `남은 ${left}석` : '예매 불가'} · 운행 {r.runId}</span>
+            </label>
+          );
+        })}
+      </fieldset>
+    )}
+    </>
+  );
 
   const box = (
     <div className="dlg-back" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -234,9 +328,19 @@ function MacroDialog({ onClose }) {
           <h2 id="mc-title">시연용 매크로</h2>
           <button type="button" className="x" aria-label="닫기" onClick={onClose}>×</button>
         </header>
-        <p className="mc-warn">발표 시연용이에요. {LOCAL ? <>이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에</> : <>서버의 매크로 실행기가 <b>이 사이트</b>에</>} 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>
+        <div className="mc-where" role="radiogroup" aria-label="어디서 돌릴까">
+          <label className={where === 'screen' ? 'on' : ''}>
+            <input type="radio" name="mc-where" checked={where === 'screen'} onChange={() => setWhere('screen')} />
+            <b>이 화면에서 보이는 매크로</b><span>빨간 커서가 이 탭의 버튼을 직접 눌러 예매하고, 막히는 데까지</span>
+          </label>
+          <label className={(where === 'server' ? 'on' : '') + (runnerOk ? '' : ' off')}>
+            <input type="radio" name="mc-where" checked={where === 'server'} disabled={!runnerOk} onChange={() => setWhere('server')} />
+            <b>서버 봇</b><span>{runnerOk ? '사재기·botrotate 등을 여러 명의로 + 일반 사람 동시 예매 (화면 없음)' : '매크로 실행기가 꺼져 있어 쓸 수 없어요'}</span>
+          </label>
+        </div>
+        {where === 'server' && <p className="mc-warn">발표 시연용이에요. {LOCAL ? <>이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에</> : <>서버의 매크로 실행기가 <b>이 사이트</b>에</>} 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>}
         {error && <div className="alert stop" role="alert">{error.message}</div>}
-        {st?.contestRunning && <div className="alert amber">봇 대회가 진행 중이라 매크로를 시작할 수 없어요.</div>}
+        {where === 'server' && st?.contestRunning && <div className="alert amber">봇 대회가 진행 중이라 매크로를 시작할 수 없어요.</div>}
         {captchaOn && (
           <div className="alert amber">
             <span><b>결제 전 캡챠가 켜져 있어요.</b> 매크로가 만드는 봇과 가짜 사람은 모두 방금 가입한 계정이라(가입 7일 이내) 결제 직전 캡챠에서 <b>둘 다</b> 막혀요
@@ -245,20 +349,49 @@ function MacroDialog({ onClose }) {
           </div>
         )}
 
-        {needLogin && !token && (
+        {((where === 'server' && needLogin) || (where === 'screen' && wantAdmin)) && !token && (
           <form className="mc-login" onSubmit={doLogin}>
-            <p>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요. 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
+            <p>{where === 'screen' ? <>명절 운행은 <b>관리자(SUPERVISOR)</b>가 만들어요.</> : <>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요.</>} 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
             <div className="mc-grid">
               <label>관리자 ID<input autoComplete="username" value={login.id} onChange={(e) => setLogin({ ...login, id: e.target.value })} required /></label>
               <label>비밀번호<input type="password" autoComplete="current-password" value={login.pw} onChange={(e) => setLogin({ ...login, pw: e.target.value })} required /></label>
             </div>
             <footer>
-              <button type="button" className="pill" onClick={onClose}>닫기</button>
+              <button type="button" className="pill" onClick={where === 'screen' ? () => setWantAdmin(false) : onClose}>{where === 'screen' ? '취소' : '닫기'}</button>
               <button type="submit" className="pill on">관리자 로그인</button>
             </footer>
           </form>
         )}
 
+        {where === 'screen' && !(wantAdmin && !token) && (
+          <>
+            <p className="mc-warn">이 탭 안에서 <b className="mc-red">빨간 커서</b>가 진짜 버튼을 눌러요: 새 시험 계정으로 로그인 → 검색 → 줄 서기 → 좌석 → 결제.
+              한 번에 많이 사려다 <b>매수 한도</b>에 막히고, 같은 열차를 또 사려다 막히고, 다른 열차를 사람이 못 따라 할 속도로 계속 사다가
+              <b> 위험 점수</b>(배치 1분마다)에 걸려 <b>"이용 확인이 필요해요"</b>로 막히는 데까지 가요. 지금 로그인한 회원은 로그아웃돼요.</p>
+            {picker}
+            <div className="alert amber" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <span className="grow">처음 고른 열차는 <b>명절 행사 운행</b>(1회 4석·열차당 4석·명절 8석)이어야 한도에 막히는 장면이 잘 보여요.</span>
+              <button type="button" className="pill on" disabled={making} onClick={makeHolidayRun}>{making ? '만드는 중…' : '명절 운행 만들기'}</button>
+            </div>
+            <div className="mc-grid">
+              <label>처음 노릴 인원<select value={f.people} onChange={(e) => set('people', Number(e.target.value))}>
+                {[2, 4, 6, 9].map((n) => <option key={n} value={n}>{n}명</option>)}
+              </select></label>
+              <label>3회차부터 살 날짜<input type="date" value={f.date2} min={seoulToday()} onChange={(e) => set('date2', e.target.value)} /></label>
+              <label>속도<select value={f.speed} onChange={(e) => set('speed', e.target.value)}>
+                <option value="fast">매크로답게 빠르게 (잘 걸림)</option>
+                <option value="show">천천히 (설명하면서 보기)</option>
+              </select></label>
+              <label>최대 회차<select value={f.rounds} onChange={(e) => set('rounds', Number(e.target.value))}>
+                {[6, 12, 20].map((n) => <option key={n} value={n}>{n}회</option>)}
+              </select></label>
+            </div>
+            <footer>
+              <button type="button" className="pill" onClick={onClose}>닫기</button>
+              <button type="button" className="pill on" disabled={!f.runId || !f.from || !f.to} onClick={startScreen}>화면 매크로 시작</button>
+            </footer>
+          </>
+        )}
         {ready && !running && (
           <>
             <fieldset className="mc-bots">
@@ -294,38 +427,7 @@ function MacroDialog({ onClose }) {
               </fieldset>
             )}
 
-            <div className="mc-grid">
-              <label>출발<select value={f.from} onChange={(e) => set('from', e.target.value)}>
-                {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
-              </select></label>
-              <label>도착<select value={f.to} onChange={(e) => set('to', e.target.value)}>
-                {stations.map((s) => <option key={s.stationId} value={s.stationId}>{s.stationName}</option>)}
-              </select></label>
-              <label>날짜<input type="date" value={f.date} min={seoulToday()} onChange={(e) => set('date', e.target.value)} /></label>
-              <label>방식<select value={f.mode} onChange={(e) => set('mode', e.target.value)}>
-                {MODES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-              </select></label>
-            </div>
-
-            {f.mode !== 'signup' && (
-              <fieldset className="mc-runs">
-                <legend>열차</legend>
-                {runs === null && <p className="mut">열차를 찾는 중…</p>}
-                {runs && !runs.length && <p className="mut">이 날짜·구간에 열차가 없어요.</p>}
-                {runs && runs.length > 0 && !runs.some((r) => r.bookable) && <p className="mut">지금 예매할 수 있는 열차가 없어요 (이미 떠났거나 판매 전). 다른 날짜를 고르세요.</p>}
-                {runs && runs.map((r) => {
-                  const left = Object.values(r.remaining || {}).reduce((a, n) => a + (n || 0), 0);
-                  return (
-                    <label key={r.runId} className={'mc-run' + (String(f.runId) === String(r.runId) ? ' on' : '')}>
-                      <input type="radio" name="mc-run" checked={String(f.runId) === String(r.runId)} disabled={!r.bookable} onChange={() => set('runId', String(r.runId))} />
-                      <span className="num">{hm(r.departureAt)}</span>
-                      <span className="grow">{r.trainNo} {r.trainKind}</span>
-                      <span className="mut">{r.bookable ? `남은 ${left}석` : '예매 불가'} · 운행 {r.runId}</span>
-                    </label>
-                  );
-                })}
-              </fieldset>
-            )}
+            {picker}
 
 
             <div className="mc-grid">
