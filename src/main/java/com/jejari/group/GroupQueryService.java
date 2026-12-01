@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.pii.PiiCipher;
 import com.jejari.common.pii.PiiField;
+import com.jejari.admin.member.AdminMemberSearch;
 import com.jejari.common.pii.PiiMasker;
 
 /**
@@ -48,6 +49,14 @@ public class GroupQueryService {
 	private final JdbcTemplate jdbc;
 	private final ObjectProvider<PiiCipher> cipher;
 
+	/** 이용자 검색 (없으면 단위 시험: 검색 없음) */
+	private AdminMemberSearch memberSearch;
+
+	@org.springframework.beans.factory.annotation.Autowired
+	void setMemberSearch(AdminMemberSearch memberSearch) {
+		this.memberSearch = memberSearch;
+	}
+
 	public GroupQueryService(JdbcTemplate jdbc, ObjectProvider<PiiCipher> cipher) {
 		this.jdbc = jdbc;
 		this.cipher = cipher;
@@ -74,12 +83,41 @@ public class GroupQueryService {
 	 * @param status null이면 전체
 	 */
 	public List<Summary> list(String status, int limit) {
+		return list(status, null, limit);
+	}
+
+	/**
+	 * @param q 이용자 검색어 (없으면 null). 대표자(신청자)를 회원 번호·휴대폰 번호·이메일·이름으로 찾고
+	 *          ({@link AdminMemberSearch}, 회원 표는 한 번만), 휴대폰 번호면 탑승자 번호(group_passenger.phone_hash 인덱스)로도 찾는다.
+	 *          탑승자 이름은 암호문이라 검색하지 않는다
+	 */
+	public List<Summary> list(String status, String q, int limit) {
 		int n = Math.max(1, Math.min(limit, 200));
-		String where = status == null ? "" : " WHERE b.status = ?";
+		List<String> where = new ArrayList<>();
+		List<Object> args = new ArrayList<>();
+		if (status != null) {
+			where.add("b.status = ?");
+			args.add(status);
+		}
+		String term = AdminMemberSearch.clean(q);
+		if (term != null && memberSearch != null) {
+			List<String> or = new ArrayList<>();
+			AdminMemberSearch.Found f = memberSearch.members(term);
+			if (!f.isEmpty()) {
+				or.add("b.rep_member_id IN (" + AdminMemberSearch.in(f.memberIds().size()) + ")");
+				args.addAll(f.memberIds());
+			}
+			String phoneHash = memberSearch.phoneHash(term);
+			if (phoneHash != null) {
+				or.add("b.group_id IN (SELECT p.group_id FROM group_passenger p WHERE p.phone_hash = ?)");
+				args.add(phoneHash);
+			}
+			where.add(or.isEmpty() ? "1 = 0" : "(" + String.join(" OR ", or) + ")");
+		}
 		String order = " ORDER BY CASE WHEN b.warn_no_phone_yn = 'Y' OR b.warn_dup_phone_yn = 'Y' THEN 0 ELSE 1 END,"
 				+ " b.created_at DESC FETCH FIRST " + n + " ROWS ONLY";
-		Object[] args = status == null ? new Object[0] : new Object[] { status };
-		return jdbc.query(SUMMARY + where + order, (rs, i) -> summary(rs), args);
+		String w = where.isEmpty() ? "" : " WHERE " + String.join(" AND ", where);
+		return jdbc.query(SUMMARY + w + order, (rs, i) -> summary(rs), args.toArray());
 	}
 
 	/** 관리자 상세. 관리자 화면이라 탑승자 이름·전화번호를 가리지 않는다 (길동현 결정 2026-12-01) */

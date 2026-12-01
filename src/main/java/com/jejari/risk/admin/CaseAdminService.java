@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
+import com.jejari.admin.member.AdminMemberSearch;
 import com.jejari.common.pii.PiiCipher;
 import com.jejari.risk.SubjectType;
 import com.jejari.risk.batch.RiskInputReader;
@@ -69,6 +70,14 @@ public class CaseAdminService {
 		this.payments = payments;
 	}
 
+	/** 이용자 검색 (없으면 단위 시험: 검색 없음) */
+	private AdminMemberSearch memberSearch;
+
+	@Autowired
+	void setMemberSearch(AdminMemberSearch memberSearch) {
+		this.memberSearch = memberSearch;
+	}
+
 	/** 연결 계정 전화번호 복호화. 없으면(단위 시험) 전화번호는 "***" */
 	private ObjectProvider<PiiCipher> cipher;
 
@@ -102,8 +111,37 @@ public class CaseAdminService {
 	 *                 "이 계정의 녹화 다시 보기"로 바로 가려고, 2026-12-01). ix_case_session_member_id 인덱스를 탄다
 	 */
 	public CasePage list(Set<String> statuses, Long memberId, int page, int size) {
+		return list(statuses, memberId, null, page, size);
+	}
+
+	/**
+	 * @param q 이용자 검색어 (회원 번호·휴대폰 번호·이메일·이름, {@link AdminMemberSearch}). 그 회원이 열 때 묶였거나
+	 *          (case_session, 회원 번호 인덱스) 지금 그 회원의 명의·기기·결제 수단이 대상인 케이스
+	 */
+	public CasePage list(Set<String> statuses, Long memberId, String q, int page, int size) {
 		StringBuilder sql = new StringBuilder(CASE_SELECT).append(" WHERE 1 = 1");
 		List<Object> args = new ArrayList<>();
+		String term = AdminMemberSearch.clean(q);
+		if (term != null && memberSearch != null) {
+			AdminMemberSearch.Found f = memberSearch.members(term);
+			List<String> keys = memberSearch.subjectKeys(f, term);
+			List<String> or = new ArrayList<>();
+			if (!f.isEmpty()) {
+				or.add("EXISTS (SELECT 1 FROM case_session cs WHERE cs.case_id = c.case_id AND cs.member_id IN ("
+						+ AdminMemberSearch.in(f.memberIds().size()) + "))");
+				args.addAll(f.memberIds());
+			}
+			if (!keys.isEmpty()) {
+				or.add("(c.subject_type, c.subject_hash) IN (" + String.join(", ", Collections.nCopies(keys.size(), "(?, ?)"))
+						+ ")");
+				for (String k : keys) {
+					int bar = k.indexOf('|');
+					args.add(k.substring(0, bar));
+					args.add(k.substring(bar + 1));
+				}
+			}
+			sql.append(or.isEmpty() ? " AND 1 = 0" : " AND (" + String.join(" OR ", or) + ")");
+		}
 		if (memberId != null) {
 			sql.append(" AND EXISTS (SELECT 1 FROM case_session cs WHERE cs.case_id = c.case_id AND cs.member_id = ?)");
 			args.add(memberId);

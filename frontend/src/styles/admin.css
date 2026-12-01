@@ -236,3 +236,4 @@
 .admin tr.grp-first:not(:first-child) td{border-top:2px solid var(--line)}
 .admin .marks{display:flex;flex-wrap:wrap;gap:4px}
 .admin td.grp-user .ln.num{white-space:nowrap}
+.admin .member-search{margin-bottom:12px}.admin .member-search .btn{margin-bottom:24px}

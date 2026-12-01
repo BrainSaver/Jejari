@@ -127,6 +127,16 @@ class CaseAdminInfraTest {
 	}
 
 	@Test
+	void 이용자_검색은_이름_회원_번호로_그_회원의_명의가_대상인_케이스를_찾는다() throws Exception {
+		for (String q : List.of("박민수", String.valueOf(older))) {
+			List<Long> ids = new java.util.ArrayList<>();
+			getJson("/api/v1/admin/cases?size=100&q=" + q).get("items").forEach(n -> ids.add(n.get("caseId").asLong()));
+			assertThat(ids).as(q).contains(caseId);
+		}
+		assertThat(getJson("/api/v1/admin/cases?size=100&q=없는사람이름ZZ").get("items")).isEmpty();
+	}
+
+	@Test
 	void 회원으로_거르면_그_회원이_묶인_케이스만_나온다() throws Exception {
 		// 시연 화면 매크로가 끝난 뒤 패널의 [녹화 다시 보기]가 쓰는 길 (/admin/cases?member=…)
 		String sid = java.util.UUID.randomUUID().toString();   // case_session.session_id는 auth_session FK
