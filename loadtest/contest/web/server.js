@@ -1,6 +1,7 @@
 // 봇 대회 진행 화면 — 버튼 하나로 준비 → 명의 만들기 → 사람 확인 → 사람·봇 동시 예매 → 평가 → 정리.
 //
 // 실행: node loadtest/contest/web/server.js        → http://localhost:8098 (이 PC에서만 열림)
+// 시연: 켜 두면 사용자 화면(위쪽 도우미 줄)에 [매크로] 버튼이 생겨 봇 하나를 골라 돌릴 수 있다 (macro.js)
 // 필요: Node 18+, Git Bash(Windows), Docker, 봇마다 bot.json의 needs (보통 Playwright)
 //
 // 봇은 loadtest/contest/<이름>/bot.json 한 장으로 꽂거나, 화면의 "+ 봇 추가"로 넣는다. 이 파일을 고칠 필요가 없다.
@@ -16,6 +17,7 @@ const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { randomUUID } = require('crypto');
+const macros = require('./macro.js');
 
 const ROOT = path.resolve(__dirname, '../../..');
 const CONTEST = path.join(ROOT, 'loadtest/contest');
@@ -674,8 +676,12 @@ function json(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
+// 시연용 매크로 (사용자 화면의 [매크로] 버튼, macro.js)
+const macro = macros.create({ discoverBots, nodePath, killTree, readEnv, contestRunning: () => !!(run && !run.done), BASE_URL, WIN });
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (await macro.handle(req, res, url, body, json)) return;
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
@@ -705,6 +711,7 @@ http.createServer(async (req, res) => {
   }
   if (req.method === 'POST' && url.pathname === '/api/start') {
     if (run && !run.done) return json(res, 409, { error: '이미 대회가 진행 중입니다' });
+    if (macro.running()) return json(res, 409, { error: '시연용 매크로가 돌고 있습니다. 사용자 화면에서 멈춘 뒤 시작하세요' });
     const b = await body(req);
     const tag = String(b.tag || '').trim();
     if (!/^[a-z0-9]{1,7}$/.test(tag)) return json(res, 400, { error: '태그는 영문 소문자·숫자 1~7자' });
@@ -757,6 +764,7 @@ http.createServer(async (req, res) => {
 });
 
 function shutdown() {
+  macro.stop();
   for (const p of children) killTree(p);
   if (appChild) { console.log('이 화면이 켠 앱을 끕니다'); killTree(appChild); }
   process.exit(0);
