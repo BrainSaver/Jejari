@@ -18,10 +18,11 @@
 	# 콘솔에 위반이 없는 것을 확인한 뒤 헤더 이름을 Content-Security-Policy로 바꿔 강제합니다.
 	# script-src 'self': 인라인·외부 스크립트 차단(XSS 방어선). style은 React 인라인 스타일 때문에 'unsafe-inline',
 	# 글꼴은 index.html의 Google Fonts. 화면에 외부 주소를 추가하면 여기 허용 목록도 함께 고칩니다.
+	# challenges.cloudflare.com: 결제 전 캡챠(Turnstile) 스크립트와 확인 상자 iframe (concurrency.md §7.5-8)
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 	}
 
 	# 모니터링 (Grafana 로그인 필요, 팀원은 보기 전용 계정). Grafana가 /grafana 아래에서 직접 응답하므로 경로를 자르지 않음

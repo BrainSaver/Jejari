@@ -19,6 +19,15 @@ public enum PaymentErrorCode implements ErrorCode {
 	 */
 	PAYMENT_CHECK_REQUIRED(HttpStatus.FORBIDDEN, "이용 확인이 필요해요. 본인 확인을 하시면 잡아 둔 좌석을 그대로 결제할 수 있어요."),
 	/**
+	 * 결제 전 캡챠 필요 (11-30, concurrency.md §7.5-8): 점수 ≥ jejari.captcha.score-threshold 또는 새 계정. 좌석은 HOLD 그대로.
+	 * 화면이 Turnstile 토큰을 받아 본문 captchaToken에 붙여 다시 결제하면 된다
+	 */
+	PAYMENT_CAPTCHA_REQUIRED(HttpStatus.FORBIDDEN, "사람인지 한 번 확인할게요. 확인이 끝나면 잡아 둔 좌석을 그대로 결제해요."),
+	/** 캡챠 토큰이 틀림·만료·재사용. 좌석은 그대로, 같은 예약에서 jejari.captcha.max-fails번째면 PAYMENT_CAPTCHA_RELEASED */
+	PAYMENT_CAPTCHA_FAILED(HttpStatus.FORBIDDEN, "확인이 끝나지 않았어요. 잡아 둔 좌석은 그대로니 한 번 더 확인해 주세요."),
+	/** 캡챠를 연속으로 실패해 선점한 좌석을 돌려줌 (봇이 결제 기한 내내 좌석을 쥐지 않게) */
+	PAYMENT_CAPTCHA_RELEASED(HttpStatus.FORBIDDEN, "확인을 여러 번 통과하지 못해 잡아 둔 좌석을 풀었어요. 결제는 되지 않았어요. 다시 예매해 주세요."),
+	/**
 	 * 카드 한 장에 붙는 서로 다른 명의 수 상한(도용 카드, concurrency.md §4.3). 매수 제한과 같은 422.
 	 * 예약은 HOLD 그대로라 다른 카드로 다시 결제할 수 있다. 몇 명이 쓰는지는 알려 주지 않는다
 	 */

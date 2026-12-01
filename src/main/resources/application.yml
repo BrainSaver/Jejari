@@ -191,6 +191,17 @@ jejari:
       max-concurrent: ${JEJARI_PG_MAX_CONCURRENT:0}
       acquire-wait-ms: 0
       busy-retry-after-sec: 3
+  # 결제 전 캡챠 (PaymentCaptcha, concurrency.md §7.5-8). 기본 끔. 켜려면 Cloudflare Turnstile 키 두 개가 다 있어야 함
+  # 대상: 위험 점수 ≥ score-threshold 또는 가입 new-account-days일 이내. 본인 재확인(점수 ≥ 케이스 기준·케이스)은 그대로 따로
+  captcha:
+    enabled: ${JEJARI_CAPTCHA_ENABLED:false}
+    site-key: ${JEJARI_TURNSTILE_SITE_KEY:}       # 공개값 (화면이 위젯에 씀)
+    secret-key: ${JEJARI_TURNSTILE_SECRET_KEY:}   # 비밀값 (서버만)
+    score-threshold: 30
+    new-account-days: 7
+    max-fails: 3                                  # 같은 예약에서 이만큼 틀리면 좌석 반환
+    connect-timeout-ms: 1000
+    read-timeout-ms: 2000                         # 넘으면 확인 못 함 → 결제를 막지 않음
   # 알림 (EVT-06·WL-04). 실제 푸시·메일 없이 알림함(IN_APP) + 로그
   notification:
     consumer-enabled: true      # 예약 이벤트 → 알림 행 (소비 그룹 notification: 만료·환불)

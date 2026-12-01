@@ -15,7 +15,7 @@ OUT="${1:?출력 파일 (예: data/ml/labels.jsonl)}"
 mkdir -p "$(dirname "$OUT")"
 
 docker compose exec -T -e NLS_LANG=AMERICAN_AMERICA.AL32UTF8 oracle \
-  bash -c 'sqlplus -S -L "$APP_USER/$APP_USER_PASSWORD@localhost:1521/FREEPDB1"' <<'SQL' | tr -d '\r' | grep -E '^[0-9]+\|' > "$OUT.tmp"
+  bash -c 'sqlplus -S -L "$APP_USER/$APP_USER_PASSWORD@localhost:1521/FREEPDB1"' <<'SQL' | tr -d '\r' > "$OUT.raw"
 SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 400 TRIMSPOOL ON
 SELECT cs.member_id || '|' || c.verdict || '|' ||
        CASE WHEN c.trigger_type = 'ADMIN' AND c.trigger_detail LIKE '무작위 점검%' THEN 'Y' ELSE 'N' END || '|' ||
@@ -23,6 +23,10 @@ SELECT cs.member_id || '|' || c.verdict || '|' ||
   FROM suspicious_case c JOIN case_session cs ON cs.case_id = c.case_id
  WHERE c.verdict IS NOT NULL;
 SQL
+# 판정이 0건이면 grep이 1로 끝나 set -e에 걸려 주간 재학습 전체가 실패했다 (11-29). 0건은 정상(빈 파일), SQL 오류만 실패
+if grep -qE '^(ORA|SP2)-[0-9]+' "$OUT.raw"; then grep -E '^(ORA|SP2)-[0-9]+' "$OUT.raw" | head -3; rm -f "$OUT.raw"; exit 1; fi
+grep -E '^[0-9]+\|' "$OUT.raw" > "$OUT.tmp" || true
+rm -f "$OUT.raw"
 
 python3 -I - "$OUT.tmp" "$OUT" <<'PY'
 import json, sys
