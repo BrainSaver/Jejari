@@ -55,6 +55,8 @@ public class SecurityConfig {
 			JwtAuthenticationEntryPoint entryPoint) throws Exception {
 		http
 				.csrf(csrf -> csrf.disable())
+				// 같은 사이트 안에서만 iframe 허용 (A-14 빅데이터 시연이 위쪽에 사용자 화면을 띄움). 다른 사이트가 감싸는 것(클릭재킹)은 여전히 막힘
+				.headers(h -> h.frameOptions(f -> f.sameOrigin()))
 				.formLogin(form -> form.disable())
 				.httpBasic(basic -> basic.disable())
 				.logout(logout -> logout.disable())
