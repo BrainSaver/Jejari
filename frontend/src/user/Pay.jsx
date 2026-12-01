@@ -261,7 +261,7 @@ export default function Pay() {
                     onClick={() => setCap((p) => p && { ...p, round: p.round + 1 })}>다시 확인</button>
                 </section>
               )}
-              <article className="ticket" style={{ order: 3 }}>
+              <article className="ticket rail" style={{ order: 3 }}>
                 <div className="row">
                   <span className="tno grow"><b>{s.trainNo}</b> 열차<span className="dd">{shortDate(s.runDate)}</span></span>
                   <span className={'st ' + RES_STATUS[s.status][0]}>{RES_STATUS[s.status][1]}</span>
