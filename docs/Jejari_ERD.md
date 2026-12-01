@@ -2,7 +2,7 @@
 
 명절 열차 공정 예매 시스템의 전체 데이터 구조입니다. 짧은 시간에 몰리는 예매 트래픽을 대기열로 제어하고, 좌석을 중복 없이 공정한 순서로 판매하며, 되팔이·반복 취소가 의심되는 이용자를 행동 데이터로 찾아 대기 순번을 뒤로 미루고 CCTV처럼 되돌아볼 수 있게 하는 데 필요한 테이블을 모았습니다.
 
-> 스키마 v43 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-11-30
+> 스키마 v44 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-12-01
 > 이 문서는 편집기에서 자동 생성됩니다. 내용을 바꾸려면 편집기 HTML을 고친 뒤 `node tools/erd-md.js`로 다시 만드세요.
 > 예매·결제·취소·이벤트 발행의 트랜잭션 순서와 SQL은 [동시성 절차](concurrency.md)에 있습니다. 비고의 `§` 번호가 그 문서의 절입니다.
 
@@ -39,7 +39,7 @@
 | 테이블 | 65개 (운영 61 + 확장 예정 4) |
 | 저장소 | Oracle 48 · MongoDB 12 · Redis 1 · 확장 예정 4 |
 | 빅데이터 (대량 적재) | 11개 |
-| 컬럼 | 576개 |
+| 컬럼 | 578개 |
 | 관계 (FK) | 95개 (Oracle 제약 68 · 논리 참조 22) |
 
 | 영역 | 저장소 | 테이블 |
@@ -633,6 +633,7 @@ Oracle
 | risk.rule.declined_cards_points | 30 | 1 | NUMBER | DECLINED_CARDS 점수. 점수만 (케이스 아님). 30 = 경고 등급, 단독으로는 결제 단계 차단(80)에 닿지 않음 |
 | fare.child_discount_rate | 0.5 | 1 | NUMBER | 어린이 할인율 (어른 운임에서 뺄 비율, 0~0.7). 할인 운임은 100원 미만 버림. 코레일 KTX 기준 50% |
 | fare.senior_discount_rate | 0.3 | 1 | NUMBER | 경로 할인율 (어른 운임에서 뺄 비율, 0~0.7). 할인 운임은 100원 미만 버림. 코레일 KTX 기준 30% |
+| payment.captcha_enabled | N | 1 | STRING | Y면 결제 전 캡챠(Cloudflare Turnstile) 사용, N이면 끔. .env에 Turnstile 키가 있어야 실제로 켜짐 (concurrency.md §7.5-8) |
 
 <a id="common-code"></a>
 #### `common_code` 공통 코드 (확장)
@@ -2228,6 +2229,8 @@ Redis
 | `risk:pause:{memberId}` | SET |  | 시스템 | 이 회원을 멈춘 케이스 ID들. TTL 없음 — 관리자가 판정하면 그 케이스 ID만 뺀다 | 한 회원이 CI·카드·기기 케이스 여러 개에 묶일 수 있어, 하나를 닫아도 다른 케이스가 열려 있으면 계속 멈춤 |
 | `risk:pass:{memberId}` | STRING+TTL |  | 시스템 | 본인 재확인 통과 표시. TTL = jejari.risk.self-check.pass-sec (기본 900초) | 지금 잡은 좌석 결제만 이어 가게 짧게 |
 | `risk:selfcheck:{memberId}:{yyyyMMdd}` | STRING+TTL |  | 시스템 | 오늘(Asia/Seoul) 본인 재확인을 쓴 횟수 (INCR). TTL 2일. 한도 jejari.risk.self-check.per-day (기본 1) | 동시에 두 번 눌러도 INCR이라 한 번만 통과. 두 번째부터는 관리자 판정 |
+| `captcha:fail:{memberId}:{reservationId}` | STRING+TTL |  | 시스템 | 같은 예약의 캡챠 실패 횟수 (INCR). TTL 1시간. jejari.captcha.max-fails(기본 3)번째면 좌석 반환 | 예약마다 따로 세어 다른 예약의 실패가 섞이지 않게 |
+| `captcha:pending` | ZSET |  | 시스템 | 캡챠 풀이 마감. 멤버 {memberId}:{reservationId}, 점수 = 마감 시각(epoch ms). 처음 요구할 때 ZADD NX, 통과·반환 때 ZREM, 끄면 DEL. TTL 없음 | 캡챠를 그냥 두고 좌석만 쥐는 봇: 2분(jejari.captcha.solve-timeout-sec) 지나면 스위퍼가 좌석 반환 |
 | `risk:dirty` | SET |  | 시스템 | 다시 계산할 대상 ({subjectType}:{hash}) | 새 신호가 생긴 대상만 배치가 계산한다. 행동 로그 적재·예약 확정·취소 이벤트·감쇠 갱신이 SADD |
 | `risk:dirty:work` | SET |  | 시스템 | 이번 회차가 넘겨받은 대상 | work가 비었을 때만 RENAMENX risk:dirty → risk:dirty:work로 통째로 넘겨받는다. 계산 중 들어온 새 표시는 새 risk:dirty에 쌓여 SREM에 지워지지 않는다 |
 | `risk:batch:lock` | STRING+TTL |  | 시스템 | 배치 단독 실행 리스 (값은 실행 토큰) | 앱이 여러 대여도 한 대만 돈다. SET NX PX로 잡고 자기 토큰일 때만 Lua로 푼다 |
@@ -2620,6 +2623,7 @@ Oracle
 | v41 | 결제 거절 반복 신호(카드 대입, 강다인 요청): app_policy risk.rule.declined_cards_min(3)·declined_cards_points(30). 명의가 1시간에 서로 다른 카드로 거절 3장 이상 → 30점, 점수만(케이스 아님). PG_로 시작하는 실패 사유는 PG 장애라 세지 않음. 기존 DB는 db/patch/v41.sql |
 | v42 | 승객 유형 할인율 (김성원 요청, 팀 확정): app_policy fare.child_discount_rate 0.5·fare.senior_discount_rate 0.3 (어른 운임에서 뺄 비율, 100원 미만 버림, 허용 0~0.7). 코드 기본값과 같아 넣기 전후 동작 같음. DB는 db/patch/v42.sql |
 | v43 | 걸린 사람 처리 흐름 Redis 키 3개 (길동현 요청): risk:pause:{memberId}(멈춘 케이스 ID SET, TTL 없음)·risk:pass:{memberId}(본인 재확인 통과, 15분)·risk:selfcheck:{memberId}:{yyyyMMdd}(오늘 재확인 횟수, 2일). Oracle 변경 없음 — 서버 DB 패치 필요 없음 |
+| v44 | 결제 전 캡챠: app_policy payment.captcha_enabled(Y/N, 기본 N) · Redis captcha:fail·captcha:pending (길동현 요청). 테이블 변경 없음. 기존 DB는 db/patch/v44.sql |
 
 ## 참고 자료
 
