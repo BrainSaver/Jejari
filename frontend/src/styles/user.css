@@ -414,3 +414,23 @@
 }
 .user .grp-chk.wrap{white-space:normal;align-items:flex-start;line-height:1.5}
 .user .grp-list li{font-size:14.5px}
+
+/* 시연용 매크로 (Macro.jsx) — 진행 서버가 켜진 PC에서만 보이는 버튼과 창 */
+.user .sb-macro{display:inline-flex;align-items:center;gap:6px;background:var(--ink);color:#fff;border:0;font:inherit;cursor:pointer;border-radius:12px;padding:7px 14px;font-weight:900}
+.dlg.macro{width:min(680px,100%)}
+.dlg.macro .mc-warn{font-size:14px;color:var(--mut);margin:12px 0}
+.dlg.macro fieldset{border:0;padding:0;margin:12px 0}
+.dlg.macro legend{font-weight:900;margin-bottom:6px}
+.dlg.macro .mc-bot,.dlg.macro .mc-run{display:flex;gap:10px;align-items:flex-start;border:2px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer;font-size:14.5px;line-height:1.45}
+.dlg.macro .mc-run{align-items:center;padding:8px 12px}
+.dlg.macro .mc-bot.on,.dlg.macro .mc-run.on{border-color:var(--ink);background:rgba(22,36,54,.05)}
+.dlg.macro .mc-bot.off{opacity:.55;cursor:not-allowed}
+.dlg.macro .mc-exp{font-size:13px;font-weight:700}
+.dlg.macro .mc-bad{font-size:13px;color:var(--stop);font-weight:700}
+.dlg.macro .mc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+.dlg.macro .mc-grid label{display:flex;flex-direction:column;gap:4px;font-size:13.5px;font-weight:800}
+.dlg.macro .mc-grid label.wide{grid-column:1/-1}
+.dlg.macro .mc-grid select,.dlg.macro .mc-grid input{min-height:40px;font:inherit;font-weight:600;border:2px solid var(--line);border-radius:10px;padding:4px 8px;background:var(--card);color:var(--ink)}
+.dlg.macro .mc-checks{display:flex;flex-direction:column;gap:6px;font-size:14px;margin:8px 0 4px}
+.dlg.macro .mc-run-now{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.dlg.macro .mc-log{background:#101b29;color:#d7e3f4;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.5;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:8px 0}
