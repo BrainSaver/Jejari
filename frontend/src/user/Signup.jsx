@@ -13,7 +13,7 @@ import { BUSY_MESSAGE, isBusy } from '../lib/busy.js';
  * 서버는 이름·휴대폰으로 CI 해시를 만들어 매수 제한을 사람 단위로 묶는다. 시험용 모의 인증이라 실제 정보를 넣지 않는다.
  * 비밀번호 규칙은 서버(PasswordPolicy)와 같은 것을 입력 중에 미리 보여 준다. 최종 판정은 서버.
  */
-const PROVIDERS = [['MOCK_PASS', '모의 PASS'], ['MOCK_PHONE', '모의 휴대폰']];
+export const PROVIDERS = [['MOCK_PASS', '모의 PASS'], ['MOCK_PHONE', '모의 휴대폰']];
 
 export default function Signup() {
   const [params] = useSearchParams();
@@ -142,7 +142,7 @@ export default function Signup() {
  * 서버 PasswordPolicy와 같은 규칙 (흔한 비밀번호 목록은 서버만 본다).
  * 화면이 서버보다 엄격하면 서버가 받는 비밀번호도 [가입하기]가 막히므로, 기준을 서버와 똑같이 둔다.
  */
-function pwRules(pw, email) {
+export function pwRules(pw, email) {
   const local = (email.trim().split('@')[0] || '').toLowerCase();
   const lower = pw.toLowerCase();
   const len = [...pw].length;
@@ -187,7 +187,7 @@ function longestCommon(a, b) {
   return best;
 }
 
-const maskPhone = (p) => {
+export const maskPhone = (p) => {
   const d = p.replace(/\D/g, '');
   return d.length >= 8 ? `${d.slice(0, 3)}-****-${d.slice(-4)}` : p;
 };
