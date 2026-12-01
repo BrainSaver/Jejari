@@ -96,7 +96,8 @@
 .admin .live .st{flex:none;padding:3px 10px}
 .admin .live code,.admin .reqlog code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:var(--line2);padding:1px 6px;border-radius:6px;color:var(--ink2)}
 .admin .reqlog td{padding:6px 10px;font-size:12.5px}
-.admin .reqlog td:nth-child(2){overflow-wrap:anywhere}
+.admin .reqlog td:nth-child(2){overflow-wrap:anywhere;min-width:180px} /* 폰 폭에서 요청 칸이 한 글자씩 세로로 쪼개지던 것: 칸 최소 폭을 두고 넘치면 패널이 옆으로 스크롤 */
+.admin .reqlog code{white-space:nowrap}
 .admin .reqlog td:last-child{white-space:nowrap}
 .admin .reqlog .ok{color:var(--go-d);font-weight:800}
 .admin .reqlog .bad{color:var(--stop);font-weight:800}
@@ -224,3 +225,5 @@
 /* 트래픽 KPI: 긴 값(예: 10,000ms)이 칸을 넘지 않게 */
 .admin .tr-kpis .kpi{min-width:0;container-type:inline-size}
 .admin .tr-kpis .kpi .n{white-space:nowrap;font-size:min(34px,calc(100cqw / (var(--len,4) * .64)))}
+/* 기준 데이터·운행 표: 폰 폭에서 칸이 좁아 "특실 1, 일반실 9" 같은 값이 여러 줄로 접히던 것 → 표 최소 폭을 두고 패널이 옆으로 스크롤 */
+@media (max-width:720px){.admin .wide-tbl{min-width:620px}}

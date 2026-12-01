@@ -49,7 +49,7 @@ export default function AdminLayout() {
       <Layout>
         <Layout.Header className="adm-header">
           <Typography.Text type="secondary">
-            {here ? here.g : '관리자'} / <span style={{ color: C.ink }}>{here ? here.label : ''}</span>
+            <span className="crumb-g">{here ? here.g : '관리자'} / </span><span style={{ color: C.ink }}>{here ? here.label : ''}</span>
           </Typography.Text>
           <span style={{ flex: 1 }} />
           <Space size={12}>
@@ -71,8 +71,10 @@ export default function AdminLayout() {
 export function Who({ claims }) {
   return (
     <div className="who">
-      <i>{(claims?.adm || '?')[0]}</i>관리자 #{claims?.sub}
-      <span style={{ color: 'var(--faint)' }}>{ko(ROLE, claims?.adm)}</span>
+      <i>{(claims?.adm || '?')[0]}</i>
+      {/* 좁은 화면에서는 글자를 숨겨 화면 이름이 잘리지 않게 (머리 글자 원은 남김, title로 전체 확인) */}
+      <span className="who-t" title={`관리자 #${claims?.sub} ${ko(ROLE, claims?.adm)}`}>관리자 #{claims?.sub}
+        <span style={{ color: 'var(--faint)' }}> {ko(ROLE, claims?.adm)}</span></span>
     </div>
   );
 }

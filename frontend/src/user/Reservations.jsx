@@ -148,10 +148,10 @@ function ResCard({ r, i, open, onToggle, onCancel, onChanged }) {
         {ticket && <div className="kv"><span>승차권</span><span className="num" style={{ fontSize: 16, fontWeight: 600 }}>{ticket}</span></div>}
         {msg && <p style={{ color: 'var(--stop)', fontWeight: 700, fontSize: 13.5, margin: '6px 0 0' }}>{msg}</p>}
         {hold && (
-          <>
-            <button className="btn" type="button" style={{ marginTop: 10 }} onClick={() => navigate(`/pay/${r.reservationId}`)}>결제하기</button>
-            <ConfirmButton className="btn ghost sm" confirm="한 번 더 누르면 좌석을 놓아요" onConfirm={releaseHold}>선점 취소</ConfirmButton>
-          </>
+          <div className="res-acts">
+            <button className="btn" type="button" onClick={() => navigate(`/pay/${r.reservationId}`)}>결제하기</button>
+            <ConfirmButton className="btn ghost" confirm="한 번 더 누르면 놓아요" onConfirm={releaseHold}>선점 취소</ConfirmButton>
+          </div>
         )}
         {r.status === 'PAYMENT_PENDING' && (
           <Link className="btn ghost" to={`/pay/${r.reservationId}/result`} style={{ marginTop: 10 }}>결제 결과 보기</Link>
