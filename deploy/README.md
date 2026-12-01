@@ -19,7 +19,7 @@ VM 1대(e2-standard-4, 서울)에 로컬과 같은 `compose.yaml`을 올리고, 
 | `setup-server.sh` | **서버에서 한 번**: 패키지·docker 그룹·도메인·systemd (앱 1대 + 자동 배포 타이머) + 시간표 타이머 · 서비스 명령 sudo 허용) |
 | `deploy.sh` | 배포: main(또는 `DEPLOY_SHA`) 빌드 → 켜 둔 앱만 재시작 → 배포한 커밋 기록 |
 | `auto-deploy.sh` · `jejari-autodeploy.{service,timer}` | **자동 배포**: 10분마다 (관리자 화면 "배포" 버튼으로 바로도), CI 성공 + DB·인프라 변경 없음일 때만 `deploy.sh` |
-| `tago-refresh.sh` · `jejari-tago.{service,timer}` | 실제 KTX 시간표(앞뒤 7일) 매일 갱신 |
+| `tago-refresh.sh` · `jejari-tago.{service,timer}` | 실제 KTX 시간표(오늘 ~ 2개월) 매일 갱신 |
 | `model-refresh.sh` · `jejari-model.{service,timer}` · `ml/Dockerfile` | 위험 점수 모델 보조 의견 매시간 갱신 (최근 행동 로그 → `model_score`) |
 | `model-retrain.sh` · `jejari-model-retrain.{service,timer}` · `model-lib.sh` | 위험 점수 모델 주간 재학습 + 자동 시험 (일요일 새벽, 통과하면 꺼진 후보 → A-09) |
 | `grafana-alerting/` · `grafana-team-user.sh` · `sudoers-jejari` | Discord 경보 · Grafana 팀 계정 · 앱 주인의 좁은 sudo |
@@ -148,7 +148,7 @@ nc -zv -w 3 <외부IP> 8080; nc -zv -w 3 <외부IP> 1521   # 둘 다 실패해�
   매시간 정합성 점검: `deploy/integrity-check.sh` (매시간 41분 `jejari-integrity.timer`, 읽기만, 몇 초) → Pushgateway `jejari_integrity_*`. 지금 한 번 `sudo systemctl start jejari-integrity`
 
 - **위험 점수 모델 보조 의견** (11-19~, `deploy/model-refresh.sh`, 매시간 17분 `jejari-model.timer`): 최근 1일 행동 로그가 있는 회원을 꺼내(`tools/ml/export_live.sh --recent 1`) 컨테이너(`deploy/ml/Dockerfile`, 서버에 파이썬 라이브러리를 깔지 않음)에서 `data/ml/model`로 점수를 매기고 `tools/ml/load_scores.sh`로 MongoDB `model_score`에 넣는다. **등록된 버전마다** 따로 매긴다 (`MODELS`, 기본 `ens-2026.11-01=data/ml/model ens-2026.11-02=data/ml/model-next`). 어느 버전을 보여 줄지는 관리자 화면 **A-09 모델 관리**에서 비교해 고른다 (처음 한 번, 사용 중인 버전이 없을 때만 첫 번째를 켬). 관리자 케이스 화면(A-06)의 "모델 보조 의견" 카드에 나온다. **보조 의견뿐 — 대기열 순번·이용 제한·케이스 열기에는 쓰지 않는다.** 처음 한 번 필요: DB에 `db/patch/v25.sql`·`v31.sql`(model_run 행), 그리고 `bash deploy/setup-server.sh`(타이머 설치) 또는 아래 수동 설치. 첫 실행은 이미지 빌드(torch CPU) 때문에 몇 분 걸림. 숨기려면 앱 설정 `jejari.model.show=false`
-- **실제 KTX 시간표** (11-18~, `deploy/tago-refresh.sh`, 매일 새벽 4:30 `jejari-tago.timer`): 시드 운행은 "넣은 날 + 3일" 하루뿐이라, 길동현 님 `tools/load-tago-schedule.js`(공공데이터포털 TAGO)로 **오늘 기준 앞뒤 7일** 실제 KTX를 매일 다시 넣음 (MERGE라 중복 없음, run_id 400000~). 서버에 Node 없이 Node 22 컨테이너로. **`.env`의 `DATA_GO_KR_KEY_DEC` 또는 `DATA_GO_KR_KEY`(공공데이터포털 서비스 키) 필요**. 지금 한 번: `sudo systemctl start jejari-tago`, 결과: `journalctl -u jejari-tago -n 20`
+- **실제 KTX 시간표** (11-18~, `deploy/tago-refresh.sh`, 매일 새벽 4:30 `jejari-tago.timer`): 시드 운행은 "넣은 날 + 3일" 하루뿐이라, 길동현 님 `tools/load-tago-schedule.js`(공공데이터포털 TAGO)로 **오늘 ~ 2개월 뒤**(코레일 2개월 전 예매, 12-01~) 실제 KTX를 매일 넣음. 받은 날짜는 캐시라 평소 API는 맨 끝 하루만 부름 (MERGE라 중복 없음, run_id 400000~). 서버에 Node 없이 Node 22 컨테이너로. **`.env`의 `DATA_GO_KR_KEY_DEC` 또는 `DATA_GO_KR_KEY`(공공데이터포털 서비스 키) 필요**. 지금 한 번: `sudo systemctl start jejari-tago`, 결과: `journalctl -u jejari-tago -n 20`
 
   같은 경보는 4시간마다만 다시 오고, 해결되면 "해결됨"이 옴. 웹훅 주소를 바꾸면 `.env` 수정 뒤 `docker compose -f compose.yaml -f deploy/compose.server.yaml up -d grafana`
 - **Caddyfile·`prometheus.server.yml`을 바꾼 뒤에는 그 컨테이너를 재시작** (`docker compose -f compose.yaml -f deploy/compose.server.yaml restart caddy`). 파일 하나를 bind mount한 것이라 git이 파일을 새로 쓰면 실행 중인 컨테이너는 옛 파일을 계속 봄. compose 환경 변수를 바꿨으면 `up -d grafana`처럼 다시 만듦
