@@ -263,6 +263,9 @@ export default function LoadTestPanel({ canWrite, lt, agent }) {
             <button type="button" className="btn ghost sm" onClick={agent.quit} disabled={agent.running}>실행기 끄기</button>
           </div>
           {!agent.bash && <div className="alert amber">Git Bash를 찾지 못했어요. Git for Windows를 설치하거나 실행기를 DEMO_BASH=bash.exe 경로로 켜세요.</div>}
+          {agent.version >= 2 && agent.k6 === 'docker-off' && <div className="alert amber">이 PC에 k6가 없고 Docker Desktop은 꺼져 있어요. Docker Desktop을 켜거나 k6를 설치하세요 (<code>winget install k6 --source winget</code>).</div>}
+          {agent.version >= 2 && agent.k6 === null && <div className="alert amber">이 PC에 k6도 Docker도 없어요. k6를 설치하세요 (<code>winget install k6 --source winget</code>, Mac은 <code>brew install k6</code>). 설치 뒤 30초 안에 저절로 잡혀요.</div>}
+          {agent.version === 1 && <div className="alert amber">실행기가 옛 버전이에요. <code>git pull</code> 뒤 [실행기 끄기] → 다시 켜세요.</div>}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <ConfirmButton className="btn" confirm={`한 번 더 누르면 이 PC를 ${hours}시간 해제하고 계정 ${v.USERS}개를 준비해요`}
               onConfirm={lt.prepare} disabled={agent.running || !tagOk}>
@@ -283,8 +286,13 @@ export default function LoadTestPanel({ canWrite, lt, agent }) {
       ) : (
         <>
           <div className="alert sky" style={{ marginBottom: 8 }}>
-            이 PC 실행기가 꺼져 있어요. 저장소의 <code>loadtest/tools/demo-agent.cmd</code>를 더블클릭하면(창 없이 뜸) 버튼만으로 돌릴 수 있어요.
-            {agent.checked && ' 지금은 아래처럼 명령을 만들어 터미널에 붙여 넣는 방식만 돼요.'}
+            이 PC 실행기가 꺼져 있어요. 켜면 터미널 없이 버튼만으로 돌아가요 (누구 PC든 같음).
+            <ol style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+              <li>처음 한 번: 이 저장소를 받고(<code>git pull</code>) Node, Git for Windows, k6(<code>winget install k6 --source winget</code>) 또는 Docker Desktop을 준비</li>
+              <li>Windows는 <code>loadtest/tools/demo-agent.cmd</code> 더블클릭, Mac은 <code>sh loadtest/tools/demo-agent.sh</code></li>
+              <li>브라우저가 "로컬 네트워크 기기 접근"을 물으면 <b>허용</b> — 몇 초 안에 여기가 "이 PC 실행기 연결됨"으로 바뀌어요</li>
+            </ol>
+            {agent.checked && <div style={{ marginTop: 6 }}>켜기 전에는 아래처럼 명령을 만들어 터미널에 붙여 넣는 방식만 돼요.</div>}
           </div>
           <ConfirmButton className="btn wide" confirm={`한 번 더 누르면 이 PC를 ${hours}시간 해제하고 명령을 만들어요`} onConfirm={lt.relaxNow}
             disabled={!runId || !tagOk}>

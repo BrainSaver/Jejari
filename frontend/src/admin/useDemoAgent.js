@@ -19,12 +19,12 @@ async function call(path, body) {
 }
 
 export function useDemoAgent() {
-  const [st, setSt] = useState({ up: false, checked: false, bash: false, job: null });
+  const [st, setSt] = useState({ up: false, checked: false, bash: false, k6: undefined, version: 0, job: null });
 
   const refresh = useCallback(async () => {
     try {
       const s = await call('/status');
-      setSt({ up: true, checked: true, bash: s.bash, job: s.job });
+      setSt({ up: true, checked: true, bash: s.bash, k6: s.k6, version: s.version || 1, job: s.job });
     } catch {
       setSt((o) => ({ ...o, up: false, checked: true }));
     }
