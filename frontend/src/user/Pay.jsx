@@ -27,7 +27,7 @@ import { useMember } from './useMember.js';
  *   (POST /api/v1/me/risk-check)을 통과하면 자동으로 다시 결제한다. 하루 한 번, 두 번째부터는 관리자가 확인
  * - 결제 전 캡챠 (11-30, 기본 끔): 403 PAYMENT_CAPTCHA_REQUIRED면 Cloudflare Turnstile 상자를 띄우고, 통과 토큰을
  *   본문 captchaToken에 붙여 자동으로 다시 결제한다. 좌석은 그대로. 같은 예약에서 3번 틀리면 서버가 좌석을 푼다
- *   (PAYMENT_CAPTCHA_RELEASED). 사이트 키는 GET /api/v1/captcha/config
+ *   (PAYMENT_CAPTCHA_RELEASED), 처음 요구한 뒤 2분 안에 안 풀어도 푼다(12-01). 사이트 키는 GET /api/v1/captcha/config
  */
 /**
  * 시험 카드는 회원마다 번호가 다르다 (4111 + 회원 ID 11자리 + 끝자리). 모두 같은 번호를 쓰면 카드 한 장에 붙는
@@ -254,7 +254,7 @@ export default function Pay() {
                 <section className="card" style={{ order: 2 }} aria-labelledby="cap-h">
                   <div className="row" style={{ marginBottom: 8 }}><b className="grow" id="cap-h">사람인지 확인</b></div>
                   <p className="mut" style={{ margin: '0 0 10px', fontSize: 14 }}>
-                    잠시만 기다리면 대부분 저절로 확인돼요. 상자가 나오면 한 번 눌러 주세요. 확인되면 바로 결제해요.
+                    잠시만 기다리면 대부분 저절로 확인돼요. 상자가 나오면 한 번 눌러 주세요. 확인되면 바로 결제해요. <b>2분 안에</b> 확인하지 않으면 잡아 둔 좌석이 풀려요.
                   </p>
                   <Turnstile key={cap.round} siteKey={cap.siteKey} onToken={onCaptcha} />
                   <button className="btn ghost sm" type="button" style={{ marginTop: 8 }}

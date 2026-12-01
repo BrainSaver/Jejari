@@ -227,7 +227,13 @@ function Editor({ p, canWrite, onSaved }) {
       {error && <ApiError error={error} onClose={() => setError(null)} style={{ marginBottom: 12 }} />}
       {error?.code === 'POLICY_VERSION_CONFLICT' && <Button size="small" style={{ marginBottom: 12 }} onClick={onSaved}>다시 읽기</Button>}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-        <Input aria-label="새 값" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canWrite} />
+        {p.value === 'Y' || p.value === 'N' ? (
+          // 켜고 끄는 값(Y/N: payment.captcha_enabled, guest.enabled 등)은 고르기만 하게
+          <Select aria-label="새 값" value={value} onChange={setValue} disabled={!canWrite} style={{ flex: 1 }}
+            options={[{ value: 'Y', label: '켬 (Y)' }, { value: 'N', label: '끔 (N)' }]} />
+        ) : (
+          <Input aria-label="새 값" value={value} onChange={(e) => setValue(e.target.value)} disabled={!canWrite} />
+        )}
         <Popconfirm
           title="이 값으로 저장할까요?"
           description={`${p.value} → ${value}`}
