@@ -140,7 +140,11 @@
 .admin .tr-seg button+button{border-left:1px solid var(--line)}
 .admin .tr-seg button[aria-pressed=true]{background:var(--ink);color:#fff}
 /* 상태 줄: 왼쪽 띠 없이 테두리만. 상태는 앞의 배지가 말하고, 주의·위험일 때만 바탕·테두리에 색 */
-.admin .tr-health{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;border-radius:12px;margin-bottom:16px;background:var(--card);border:1px solid var(--line)}
+.admin .tr-health{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 14px;border-radius:12px;margin-bottom:16px;background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
+.admin .tr-health>.tr-live{margin:0 -2px 0 2px}
+.admin .tr-live.stale{background:var(--faint);animation:none}
+.admin .tr-next{position:absolute;left:0;right:0;bottom:0;height:3px}
+.admin .tr-next i{display:block;height:100%;background:var(--ink2);opacity:.22;transform-origin:left;transform:scaleX(0)}
 .admin .tr-health.amber{border-color:#EAD48A;background:var(--amber-t)}
 .admin .tr-health.stop{border-color:#F0B4B4;background:var(--stop-t)}
 .admin .tr-reasons{display:flex;flex-wrap:wrap;gap:6px 14px;flex:1;min-width:0;font-size:13.5px;font-weight:600}

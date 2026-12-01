@@ -45,6 +45,26 @@ function useNow(ms) {
   return now;
 }
 
+/**
+ * 값이 바뀐 순간에만 [true, 끄기]. 처음 받은 값에는 켜지지 않는다.
+ * 짧은 애니메이션을 한 번만 돌리려고 쓴다 (끝나면 onAnimationEnd로 끔 → 다음 변화 때 다시 돈다)
+ */
+function useChanged(value) {
+  const prev = useRef(value);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (prev.current !== undefined && prev.current !== value) setOn(true);
+    prev.current = value;
+  }, [value]);
+  return [on, () => setOn(false)];
+}
+
+/** 숫자: 값이 바뀌면 살짝 올라오며 바뀐다 (.n.up) */
+function Num({ className = 'n', children }) {
+  const [up, done] = useChanged(children);
+  return <div className={className + (up ? ' up' : '')} onAnimationEnd={done}>{children}</div>;
+}
+
 /** 브라우저 탭 제목에 상태를 붙인다 — 다른 탭을 보고 있어도 "위험"이 보이게 (관제실 화면의 흔한 장치) */
 function useTabTitle(level) {
   useEffect(() => {
@@ -134,6 +154,7 @@ function HealthBar({ v, error, stale, age }) {
   if (stale) {
     return (
       <div className="tr-health sky" role="status">
+        <span className="tr-live stale" aria-hidden="true" />
         <span className="st sky">연결 끊김</span>
         <span className="tr-reasons">
           <span>{age}초째 새 값이 안 와요{error ? ` (${error.message})` : ''}. 아래 숫자는 마지막으로 받은 값이에요</span>
@@ -145,7 +166,7 @@ function HealthBar({ v, error, stale, age }) {
   const [cls, label] = LEVEL[lv] || LEVEL.UNKNOWN;
   const reasons = v.available ? v.health.reasons : [{ level: 'CRIT', text: v.reason }];
   return (
-    <div className={`tr-health ${cls}`} role="status" aria-live="polite">
+    <HealthLine cls={cls} at={v.at}>
       <span className={`st ${cls}`}>{label}</span>
       <span className="tr-reasons">
         {reasons.length === 0 && <span>모든 지표가 정상 범위예요</span>}
@@ -156,6 +177,21 @@ function HealthBar({ v, error, stale, age }) {
         ))}
       </span>
       <span className="faint tr-at">{hhmm(v.at, true)} 기준{age != null ? ` · ${age}초 전 받음` : ''}</span>
+    </HealthLine>
+  );
+}
+
+/**
+ * 상태 줄 틀: 상태가 바뀌는 순간 한 번 둘레가 번쩍(.changed), 왼쪽 라이브 점,
+ * 아래 얇은 막대가 다음 갱신(10초)까지 차오른다. 새 값(at)이 올 때마다 막대를 처음부터
+ */
+function HealthLine({ cls, at, children }) {
+  const [changed, done] = useChanged(cls);
+  return (
+    <div className={`tr-health ${cls}` + (changed ? ' changed' : '')} role="status" aria-live="polite" onAnimationEnd={(e) => e.target === e.currentTarget && done()}>
+      <span className="tr-live" aria-hidden="true" />
+      {children}
+      <span className="tr-next" aria-hidden="true"><i key={at} /></span>
     </div>
   );
 }
@@ -180,7 +216,7 @@ function Kpis({ n, charts }) {
       {tiles.map(([l, v, d, bad, spark]) => (
         <div key={l} className={'kpi' + (bad === 'surge' ? ' surge' : bad ? ' alarm' : '')}>
           <div className="l">{l}</div>
-          <div className="n">{v}</div>
+          <Num>{v}</Num>
           <div className="d">{d}</div>
           {spark && <Spark v={spark} />}
         </div>
@@ -249,6 +285,18 @@ const UNIT = { rps: '/초', ms: 'ms', pct: '%', people: '명', count: '건' };
  */
 const REASON = { malformed: '형식 오류', retries_exhausted: '재시도 소진', handler_failed: '처리 실패' };
 
+/** 데이터 놓침 칸: 상태(lv)가 바뀌면 바탕만 잠깐 진해졌다 돌아온다 (여러 칸이 같이 바뀌어도 요란하지 않게) */
+function DataCell({ l, v, d, lv }) {
+  const [changed, done] = useChanged(lv);
+  return (
+    <div className={`tr-dcell ${lv}` + (changed ? ' changed' : '')} onAnimationEnd={(e) => e.target === e.currentTarget && done()}>
+      <div className="l">{l}</div>
+      <Num className="n num">{v}</Num>
+      <div className="d">{d}</div>
+    </div>
+  );
+}
+
 function DataLoss({ p }) {
   const n0 = (v) => (v == null ? '—' : Math.round(v).toLocaleString());
   const qLv = p.queuePct == null ? '' : p.queuePct >= 90 ? 'crit' : p.queuePct >= 50 ? 'warn' : 'ok';
@@ -271,13 +319,7 @@ function DataLoss({ p }) {
     <section className="panel">
       <h2>데이터 놓침 · 밀림 <span className="mut tr-h-sub">몰릴 때 봇 탐지 재료를 버리거나 이벤트 처리가 늦어지는지</span></h2>
       <div className="tr-data">
-        {cells.map(([l, v, d, lv]) => (
-          <div key={l} className={`tr-dcell ${lv}`}>
-            <div className="l">{l}</div>
-            <div className="n num">{v}</div>
-            <div className="d">{d}</div>
-          </div>
-        ))}
+        {cells.map(([l, v, d, lv]) => <DataCell key={l} l={l} v={v} d={d} lv={lv} />)}
       </div>
       {p.lagMeasured === false && (
         <div className="alert amber">메시지 전달 장치에 닿지 못해 밀림을 잴 수 없어요. 예약 알림·행동 로그 처리가 멈췄을 수 있어요.</div>

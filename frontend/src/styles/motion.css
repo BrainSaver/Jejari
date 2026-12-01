@@ -118,3 +118,14 @@
 .admin .tl li{animation:jj-enter .3s both;animation-delay:calc(var(--i,0) * 25ms)}
 .admin .btn.armed{animation:jj-shake .4s both}
 .user .btn.armed{animation:jj-shake .4s both}
+/* A-10 트래픽: 값이 "바뀐 순간"에만 움직인다 (관제 화면은 오래 켜 두므로 계속 도는 움직임은 없음) */
+.admin .tr-health.changed{animation:tr-ring 1.4s cubic-bezier(.2,.8,.2,1)}
+.admin .tr-health.go{--ring:rgba(21,128,61,.35)}.admin .tr-health.amber{--ring:rgba(242,183,5,.55)}.admin .tr-health.stop{--ring:rgba(185,28,28,.45)}
+@keyframes tr-ring{0%{box-shadow:0 0 0 0 var(--ring)}25%{box-shadow:0 0 0 6px var(--ring)}100%{box-shadow:0 0 0 12px transparent}}
+.admin .tr-dcell.changed{animation:tr-tint 1.4s ease-out}
+.admin .tr-dcell.ok{--tint:#CFEBD8}.admin .tr-dcell.warn{--tint:#F7DC85}.admin .tr-dcell.crit{--tint:#F6BDBD}
+@keyframes tr-tint{from{background:var(--tint)}}
+.admin .tr-dcell .n.up{animation:jj-up .6s cubic-bezier(.3,1.6,.5,1)}
+.admin .tr-next i{animation:tr-next 10s linear both}
+@keyframes tr-next{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.admin .tr-share i{transition:width .7s cubic-bezier(.2,.8,.2,1),background-color .3s}
