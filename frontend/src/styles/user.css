@@ -557,6 +557,8 @@
 .sm-panel.done .sm-final,.sm-panel.stopped .sm-final{background:#3a4a60}
 .sm-panel .sm-blocks{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
 .sm-panel .sm-blocks li{background:rgba(225,29,46,.18);border-left:4px solid #e11d2e;border-radius:6px;padding:4px 8px;font-weight:700;color:#ffd5d9}
+.sm-panel .sm-vs{margin:8px 0 0;display:flex;flex-direction:column;gap:2px;background:rgba(255,255,255,.07);border-radius:8px;padding:6px 10px;font-weight:700}
+.sm-panel .sm-vs b{color:#fff}
 .sm-panel .sm-log{margin:8px 0 0;padding:0 0 0 18px;color:#b8c7dc;font-size:12px;max-height:150px;overflow:hidden}
 @media (max-width:600px){.sm-panel{left:8px;right:8px;bottom:8px;width:auto;font-size:12px}.sm-panel .sm-log{max-height:84px}}
 @media (prefers-reduced-motion:reduce){#__screen_macro_cursor{transition:none}}

@@ -16,6 +16,9 @@ import { seoulToday } from '../lib/time.js';
  *   3. 같은 날 다른 열차를 빠르게 계속 산다 → 사람 손으로 불가능한 속도·직선 마우스가 위험 점수에 잡혀 케이스가 열리면
  *      결제 직전 "이용 확인이 필요해요"(본인 재확인) 또는 결제·선점 차단으로 최종 막힘 (위험 점수 배치는 1분마다)
  *
+ * 같이 예매할 일반 사람(기본 10명, 실행기가 있을 때): 시작 전에 실행기(POST /api/macro/humans)가 사람 무리를 처음 고른 열차에 띄우고,
+ * 이 패널이 실행기 상태를 물어 "매크로 N석 / 일반 사람 몇 명 중 몇 명이 표"를 나란히 보여 준다. 사람이 산 표는 돌려주지 않는다.
+ *
  * 커서는 직선·일정 속도로 움직이고 진짜 mousemove·click 이벤트를 보낸다 → 화면 녹화(recorder)에 기계적인 움직임으로 남는다.
  * 캡챠가 켜져 있으면 결제 직전에 막히므로 시연 때는 운영 설정 payment.captcha_enabled = N.
  */
@@ -38,16 +41,52 @@ export default function ScreenMacro() {
     const onStart = (e) => {
       if (run?.status === 'running') return;
       ctl.current = { stop: false };
-      const state = { status: 'running', step: '준비', lines: [], blocks: [], final: null, opts: e.detail };
+      const o = e.detail;
+      const state = { status: 'running', step: '준비', lines: [], blocks: [], final: null, opts: o, seats: 0,
+        humans: o.humans ? { want: o.humans, done: false } : null };
       setRun(state);
-      engine(e.detail, navigate, ctl.current, (patch) => setRun((r) => ({ ...r, ...patch(r) })));
+      engine(o, navigate, ctl.current, (patch) => setRun((r) => ({ ...r, ...patch(r) })));
     };
     window.addEventListener(SCREEN_MACRO_EVENT, onStart);
     return () => window.removeEventListener(SCREEN_MACRO_EVENT, onStart);
   }, [run?.status, navigate]);
 
+  // 같이 예매하는 일반 사람: 실행기 상태를 3초마다 물어 끝나면 결과(표를 받은 사람·좌석)를 패널에 (GET은 로그인 없이 됨)
+  const humansWatching = !!run?.humans && !run.humans.done;
+  const runnerBase = run?.opts?.runner ?? '';
+  useEffect(() => {
+    if (!humansWatching) return undefined;
+    let alive = true;
+    const until = Date.now() + 35 * 60_000; // 실행기는 30분에 멈춤
+    const tick = async () => {
+      try {
+        const s = await fetch(runnerBase + '/api/macro').then((r) => r.json());
+        const c = s?.current;
+        if (!alive || c?.bot !== 'humans') return;
+        const h = c.compare?.humans;
+        if (!s.running) setRun((r) => r && ({ ...r, humans: { ...r.humans, done: true, stopped: c.stopped, people: h?.people, got: h?.got, seats: h?.seats } }));
+      } catch { /* 실행기가 잠깐 안 받으면 다음 차례 */ }
+      if (alive && Date.now() > until) setRun((r) => r && ({ ...r, humans: { ...r.humans, done: true } }));
+    };
+    const t = setInterval(tick, 3000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [humansWatching, runnerBase]);
+
   if (!run) return null;
   const done = run.status !== 'running';
+  const hu = run.humans;
+  const stopAll = () => {
+    ctl.current.stop = true;
+    if (hu && !hu.done) {
+      // 사람 무리도 같이 멈춤 (공용 서버는 매크로 창에서 로그인한 관리자 토큰으로)
+      const t = run.opts.runnerToken;
+      fetch(runnerBase + '/api/macro/stop', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: '{}' })
+        .catch(() => {});
+    }
+  };
   return (
     <div className={'sm-panel ' + run.status} role="status" aria-live="polite">
       <div className="sm-head">
@@ -55,9 +94,19 @@ export default function ScreenMacro() {
         <span className="sm-step">{run.status === 'running' ? run.step : run.status === 'blocked' ? '막혔어요' : run.status === 'stopped' ? '멈춤' : run.status === 'error' ? '오류' : '끝'}</span>
         {done
           ? <button type="button" onClick={() => { removeCursor(); setRun(null); }}>닫기</button>
-          : <button type="button" onClick={() => { ctl.current.stop = true; }}>멈추기</button>}
+          : <button type="button" onClick={stopAll}>멈추기</button>}
       </div>
       {run.final && <div className="sm-final">🛑 {run.final}</div>}
+      {hu && (
+        <div className="sm-vs">
+          <span>🤖 매크로 <b>{run.seats}석</b></span>
+          {hu.done
+            ? (hu.got != null
+              ? <span>👥 일반 사람 {hu.people}명 중 <b>{hu.got}명</b>이 표 · <b>{hu.seats}석</b>{hu.stopped ? ' (멈춤)' : ''}</span>
+              : <span>👥 일반 사람 결과를 못 받았어요{hu.stopped ? ' (멈춤)' : ''}</span>)
+            : <span>👥 일반 사람 {hu.want}명이 같은 열차를 예매하는 중…</span>}
+        </div>
+      )}
       {run.blocks.length > 0 && (
         <ul className="sm-blocks">
           {run.blocks.map((b, i) => <li key={i}>막힘 {i + 1} · {b}</li>)}
@@ -274,7 +323,26 @@ async function engine(o, navigate, ctl, patch) {
         for (let i = 0; i < 9 && /명까지 예매할 수 있어요/.test(holdBtn()?.textContent || ''); i++) await click(minus, i ? null : '인원 줄이기');
       }
       const need = Number((holdBtn().textContent.match(/(\d+)석 더/) || [])[1] || 0);
-      const free = $$('button.seat.free').filter(shown).slice(0, need);
+      const freeSeats = () => $$('button.seat.free').filter(shown).slice(0, need);
+      let free = freeSeats();
+      if (free.length < need) {
+        // 지금 호차에 빈 좌석이 모자라면 빈 좌석이 넉넉한 다른 호차로 (일반실 먼저). 사람처럼 호차를 옮기는 것이지 방어에 막힌 게 아니다.
+        // 전에는 여기서 "막힘"으로 끝내 1호차가 찬 열차(같이 예매하는 일반 사람이 있으면 더 자주)에서 첫 회차가 늘 실패했다 (12-01)
+        const pick = $$('[role=tablist][aria-label="호차"] [role=tab]').filter(shown)
+          .filter((t) => t.getAttribute('aria-selected') !== 'true')
+          .map((t) => ({ t, n: Number([...t.querySelectorAll('span')].pop()?.textContent || 0), first: /특실/.test(t.textContent) }))
+          .filter((x) => x.n >= need)
+          .sort((a, b) => a.first - b.first || b.n - a.n)[0];
+        if (pick) {
+          await click(pick.t, `${pick.t.textContent.match(/\d+호차/)?.[0] || '다른 호차'}로 옮김`);
+          try {
+            await waitFor(() => freeSeats().length >= need && freeSeats(), 5000, '다른 호차 좌석');
+          } catch (e) {
+            if (e instanceof Stopped) throw e; // 시간이 지난 것만 아래에서 모자람으로 처리
+          }
+          free = freeSeats();
+        }
+      }
       if (free.length < need) {
         block('이 호차에 빈 좌석이 모자라요');
         return { id, result: 'blocked' };
@@ -302,6 +370,7 @@ async function engine(o, navigate, ctl, patch) {
       }
       await waitFor(() => /표가 확정|확인하고 있어요/.test(document.body.textContent), 30000, '결제 결과');
       paidIds.push(path().split('/')[2]); // /pay/{예약 번호}/result
+      patch((r) => ({ seats: (r.seats || 0) + need }));
       log(`✅ ${id}번 운행 ${need}석 결제`);
       return { id, result: 'paid', seats: need };
     };
