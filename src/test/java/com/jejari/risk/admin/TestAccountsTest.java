@@ -8,7 +8,18 @@ import org.junit.jupiter.api.Test;
 class TestAccountsTest {
 
 	@Test
-	void 화면_매크로_계정() {
+	void 화면_매크로_계정은_모두_같은_비밀번호() {
+		assertThat(TestAccounts.password("macrok3m9xq@loadtest.example.com")).isEqualTo("macro1234!");
+		assertThat(TestAccounts.password("macro1@loadtest.example.com")).isEqualTo("macro1234!");
+	}
+
+	@Test
+	void 가입_규칙을_통과한다() {
+		com.jejari.member.password.PasswordPolicy.validate("macro1234!", "macrok3m9xq@loadtest.example.com");
+	}
+
+	@Test
+	void 화면_매크로_옛_계정() {
 		String email = "screenk3m9xq@loadtest.example.com";
 		assertThat(TestAccounts.email(email)).isEqualTo(email);
 		assertThat(TestAccounts.password(email)).isEqualTo("Zq9!k3m9xqMc#7vL2");
