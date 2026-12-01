@@ -152,6 +152,9 @@ nc -zv -w 3 <외부IP> 8080; nc -zv -w 3 <외부IP> 1521   # 둘 다 실패해�
 
   같은 경보는 4시간마다만 다시 오고, 해결되면 "해결됨"이 옴. 웹훅 주소를 바꾸면 `.env` 수정 뒤 `docker compose -f compose.yaml -f deploy/compose.server.yaml up -d grafana`
 - **Caddyfile·`prometheus.server.yml`을 바꾼 뒤에는 그 컨테이너를 재시작** (`docker compose -f compose.yaml -f deploy/compose.server.yaml restart caddy`). 파일 하나를 bind mount한 것이라 git이 파일을 새로 쓰면 실행 중인 컨테이너는 옛 파일을 계속 봄. compose 환경 변수를 바꿨으면 `up -d grafana`처럼 다시 만듦
+- **발표 시연용 매크로 실행기** (12-01, 발표 때만 켬): 사용자 화면의 [매크로] 버튼이 부르는 봇 실행기. 프로필 `demo`라 평소 배포에는 뜨지 않음.
+  켜기 `docker compose -f compose.yaml -f deploy/compose.server.yaml --profile demo up -d macro` · 끄기 `… stop macro` (끄면 `/api/macro` 502 → 버튼이 사라짐).
+  봇 시작은 관리자 SUPERVISOR 로그인 뒤에만, 봇은 사재기·botrotate만. 처음 한 번은 Caddyfile이 바뀌었으니 `restart caddy`. [기능 문서](../docs/강동균/features/시연용-매크로.md)
 - **`docker/mongo/mongo-init.js`가 바뀌면** (새 컬렉션·인덱스, 자동 배포가 BLOCKED로 멈춤): 기존 Mongo에 직접 반영. 같은 이유로 컨테이너 안 파일은 옛것이라 **저장소 파일을 표준 입력으로** 넣음 (createIndex는 여러 번 돌려도 안전)
   ```bash
   docker compose -f compose.yaml -f deploy/compose.server.yaml exec -T mongo bash -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < docker/mongo/mongo-init.js
