@@ -3,7 +3,10 @@ package com.jejari.payment.captcha;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +16,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import com.jejari.common.policy.PolicyBounds;
 import com.jejari.payment.PaymentRiskGuard.Verdict;
 import com.jejari.risk.check.RiskCheckStore;
 
@@ -32,18 +36,32 @@ import io.micrometer.core.instrument.MeterRegistry;
  * </ul>
  * 빼는 사람: 본인 재확인을 통과한 지 15분 안({@code risk:pass}) — 이미 더 강한 확인을 했다.
  *
+ * <h2>켜고 끄기</h2>
+ * 관리자 운영 설정(A-07)의 {@code app_policy} {@code payment.captcha_enabled} = Y/N (12-01). 앱을 다시 켜지 않아도 1초 안에 반영된다.
+ * 그 행이 없으면 {@code jejari.captcha.enabled}(.env {@code JEJARI_CAPTCHA_ENABLED}). 어느 쪽이든 사이트 키·비밀 키가 .env에 있어야 실제로 켜진다.
+ *
  * <h2>안 막는 경우</h2>
  * 꺼짐(기본) · 비밀 키 없음 · Cloudflare가 응답 없음 · 가입일을 못 읽음. 캡챠 때문에 예매가 멈추지 않게 한다.
  *
  * <h2>Redis</h2>
- * {@code captcha:fail:{memberId}:{reservationId}} 실패 횟수 (INCR, TTL 1시간). {@code max-fails}(기본 3)번째 실패면 좌석을 돌려준다.
- * 지표 {@code jejari_payment_captcha_total{result=off|not_needed|required|passed|failed|released|unavailable}}
+ * <ul>
+ *   <li>{@code captcha:fail:{memberId}:{reservationId}} 실패 횟수 (INCR, TTL 1시간). {@code max-fails}(기본 3)번째 실패면 좌석을 돌려준다.</li>
+ *   <li>{@code captcha:pending} (ZSET, 멤버 {@code memberId:reservationId}, 점수 = 풀어야 하는 시각 epoch ms).
+ *       처음 캡챠를 요구할 때 {@code ZADD NX}로 넣고, 통과·좌석 반환 때 뺀다. {@code solve-timeout-sec}(기본 120초) 안에 못 풀면
+ *       {@link CaptchaTimeoutSweeper}가 좌석을 돌려준다. 12-01 로컬 시험에서 botc가 캡챠 상자를 그냥 둔 채 좌석 4석씩을
+ *       결제 기한 10분 내내 쥐고 있어서 넣었다 (틀린 토큰을 보내지 않으니 실패 횟수로는 못 잡음).</li>
+ * </ul>
+ * 지표 {@code jejari_payment_captcha_total{result=off|not_needed|required|passed|failed|released|unavailable|timeout}}
  */
 @Component
-public class PaymentCaptcha {
+public class PaymentCaptcha implements PolicyBounds {
 
 	private static final Logger log = LoggerFactory.getLogger(PaymentCaptcha.class);
 	static final Duration FAIL_TTL = Duration.ofHours(1);
+	static final String PENDING_KEY = "captcha:pending";
+	/** 관리자 화면에서 켜고 끄는 값 Y/N. 행이 없으면 jejari.captcha.enabled */
+	public static final String POLICY_KEY = "payment.captcha_enabled";
+	private static final long POLICY_CACHE_NANOS = 1_000_000_000L;
 
 	public enum Outcome {
 		/** 캡챠가 필요 없거나 통과 → 결제를 이어 간다 */
@@ -66,11 +84,16 @@ public class PaymentCaptcha {
 	private final ObjectProvider<RiskCheckStore> checks;
 	private final MeterRegistry meters;
 	private final Clock clock;
-	private final boolean enabled;
+	private final boolean keys;
+	private final boolean enabledByConfig;
 	private final String siteKey;
+	private volatile boolean cachedOn;
+	private volatile long cachedUntil = System.nanoTime();
+	private volatile boolean loaded;
 	private final int scoreThreshold;
 	private final int newAccountDays;
 	private final int maxFails;
+	private final Duration solveTimeout;
 
 	public PaymentCaptcha(CaptchaVerifier verifier, StringRedisTemplate redis, JdbcTemplate jdbc,
 			ObjectProvider<RiskCheckStore> checks, MeterRegistry meters, Clock clock,
@@ -79,26 +102,71 @@ public class PaymentCaptcha {
 			@Value("${jejari.captcha.secret-key:}") String secretKey,
 			@Value("${jejari.captcha.score-threshold:30}") int scoreThreshold,
 			@Value("${jejari.captcha.new-account-days:7}") int newAccountDays,
-			@Value("${jejari.captcha.max-fails:3}") int maxFails) {
+			@Value("${jejari.captcha.max-fails:3}") int maxFails,
+			@Value("${jejari.captcha.solve-timeout-sec:120}") int solveTimeoutSec) {
 		this.verifier = verifier;
 		this.redis = redis;
 		this.jdbc = jdbc;
 		this.checks = checks;
 		this.meters = meters;
 		this.clock = clock;
-		boolean keys = siteKey != null && !siteKey.isBlank() && secretKey != null && !secretKey.isBlank();
+		this.keys = siteKey != null && !siteKey.isBlank() && secretKey != null && !secretKey.isBlank();
 		if (enabled && !keys) {
 			log.warn("결제 전 캡챠를 켰지만 사이트 키·비밀 키가 없어 끕니다 (JEJARI_TURNSTILE_SITE_KEY·_SECRET_KEY)");
 		}
-		this.enabled = enabled && keys;
-		this.siteKey = this.enabled ? siteKey : "";
+		this.enabledByConfig = enabled;
+		this.siteKey = keys ? siteKey : "";
 		this.scoreThreshold = scoreThreshold;
 		this.newAccountDays = newAccountDays;
 		this.maxFails = Math.max(1, maxFails);
+		this.solveTimeout = Duration.ofSeconds(Math.max(10, solveTimeoutSec));
+	}
+
+	/** 지금 켜져 있나: 키가 있고, 관리자 설정(없으면 .env)이 Y */
+	public boolean enabled() {
+		return keys && switchedOn();
+	}
+
+	/** 키가 있어 관리자 화면에서 켤 수 있는가 */
+	public boolean configured() {
+		return keys;
+	}
+
+	private boolean switchedOn() {
+		long now = System.nanoTime();
+		if (now - cachedUntil < 0) {
+			return cachedOn;
+		}
+		boolean on = enabledByConfig;
+		try {
+			List<String> v = jdbc.queryForList("SELECT policy_value FROM app_policy WHERE policy_key = ?", String.class,
+					POLICY_KEY);
+			if (!v.isEmpty() && v.get(0) != null) {
+				on = "Y".equalsIgnoreCase(v.get(0).strip());
+			}
+		} catch (RuntimeException e) {
+			on = loaded ? cachedOn : enabledByConfig; // DB를 못 읽으면 마지막 값 (처음이면 .env)
+			log.warn("캡챠 켜짐 설정({}) 읽기 실패 → {}: {}", POLICY_KEY, on ? "켬" : "끔", e.toString());
+		}
+		cachedOn = on;
+		loaded = true;
+		cachedUntil = now + POLICY_CACHE_NANOS;
+		return on;
+	}
+
+	@Override
+	public Map<String, Range> bounds() {
+		return Map.of();
+	}
+
+	@Override
+	public Map<String, Set<String>> allowedValues() {
+		return Map.of(POLICY_KEY, Set.of("Y", "N"));
 	}
 
 	public Config config() {
-		return new Config(enabled, siteKey);
+		boolean on = enabled();
+		return new Config(on, on ? siteKey : "");
 	}
 
 	public static String failKey(long memberId, long reservationId) {
@@ -110,7 +178,7 @@ public class PaymentCaptcha {
 	 * 토큰이 있으면 Cloudflare에 확인한다.
 	 */
 	public Outcome check(long memberId, long reservationId, Verdict risk, String token) {
-		if (!enabled) {
+		if (!enabled()) {
 			count("off");
 			return Outcome.PROCEED;
 		}
@@ -120,23 +188,26 @@ public class PaymentCaptcha {
 		}
 		if (token == null || token.isBlank()) {
 			count("required");
+			startClock(memberId, reservationId);
 			return Outcome.REQUIRED;
 		}
 		CaptchaVerifier.Result r = verifier.verify(token);
 		if (r == CaptchaVerifier.Result.PASSED) {
 			count("passed");
-			clearFails(memberId, reservationId);
+			clear(memberId, reservationId);
 			return Outcome.PROCEED;
 		}
 		if (r == CaptchaVerifier.Result.UNAVAILABLE) {
 			count("unavailable");
+			clear(memberId, reservationId);
 			return Outcome.PROCEED;
 		}
+		startClock(memberId, reservationId); // 토큰부터 보낸 경우에도 시간을 잰다 (이미 있으면 그대로)
 		long fails = fail(memberId, reservationId);
 		if (fails >= maxFails) {
 			count("released");
 			log.info("결제 전 캡챠 {}번 실패 member={} reservation={} → 좌석 반환", fails, memberId, reservationId);
-			clearFails(memberId, reservationId);
+			clear(memberId, reservationId);
 			return Outcome.RELEASE;
 		}
 		count("failed");
@@ -190,15 +261,64 @@ public class PaymentCaptcha {
 		}
 	}
 
-	private void clearFails(long memberId, long reservationId) {
+	/** 처음 요구한 시각부터 잰다. NX라 다시 요구해도 마감이 뒤로 밀리지 않는다 (토큰 없이 계속 보내 버티기 방지) */
+	private void startClock(long memberId, long reservationId) {
 		try {
-			redis.delete(failKey(memberId, reservationId));
+			double due = clock.millis() + solveTimeout.toMillis();
+			redis.opsForZSet().addIfAbsent(PENDING_KEY, memberId + ":" + reservationId, due);
 		} catch (RuntimeException e) {
-			log.debug("캡챠 실패 횟수 정리 실패 (TTL로 사라짐): {}", e.toString());
+			log.warn("캡챠 마감 기록 실패 member={} reservation={} → 결제 기한까지 둠: {}", memberId, reservationId, e.toString());
 		}
 	}
 
-	private void count(String result) {
+	private void clear(long memberId, long reservationId) {
+		try {
+			redis.delete(failKey(memberId, reservationId));
+			redis.opsForZSet().remove(PENDING_KEY, memberId + ":" + reservationId);
+		} catch (RuntimeException e) {
+			log.debug("캡챠 기록 정리 실패 (실패 횟수는 TTL로 사라짐, 마감은 스위퍼가 HOLD가 아니면 그냥 지움): {}", e.toString());
+		}
+	}
+
+	/**
+	 * 마감이 지난 캡챠를 최대 {@code limit}건 가져간다. ZREM이 1인 것만 돌려주므로 앱이 여러 대여도 한 대만 처리한다.
+	 *
+	 * @return {memberId, reservationId}
+	 */
+	public List<long[]> claimExpired(int limit) {
+		List<long[]> out = new ArrayList<>();
+		Set<String> due = redis.opsForZSet().rangeByScore(PENDING_KEY, 0, clock.millis(), 0, limit);
+		if (due == null) {
+			return out;
+		}
+		for (String m : due) {
+			Long removed = redis.opsForZSet().remove(PENDING_KEY, m);
+			if (removed == null || removed == 0) {
+				continue; // 다른 앱이 가져감, 또는 그 사이 통과
+			}
+			int i = m.indexOf(':');
+			try {
+				long memberId = Long.parseLong(m.substring(0, i));
+				long reservationId = Long.parseLong(m.substring(i + 1));
+				redis.delete(failKey(memberId, reservationId));
+				out.add(new long[] {memberId, reservationId});
+			} catch (RuntimeException e) {
+				log.warn("캡챠 마감 항목을 읽지 못해 버림: {}", m);
+			}
+		}
+		return out;
+	}
+
+	/** 꺼졌을 때: 마감 목록을 통째로 지운다 (키가 없으면 아무것도 안 함) */
+	public void dropPending() {
+		try {
+			redis.delete(PENDING_KEY);
+		} catch (RuntimeException e) {
+			log.debug("캡챠 마감 목록 정리 실패: {}", e.toString());
+		}
+	}
+
+	void count(String result) {
 		meters.counter("jejari.payment.captcha", "result", result).increment();
 	}
 }

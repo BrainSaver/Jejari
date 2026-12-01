@@ -17,6 +17,8 @@ import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.LinkedHashSet;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -26,6 +28,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -54,6 +57,10 @@ class PaymentCaptchaTest {
 	RiskCheckStore store = mock(RiskCheckStore.class);
 	SimpleMeterRegistry meters = new SimpleMeterRegistry();
 	Map<String, Long> fails = new HashMap<>();
+	@SuppressWarnings("unchecked")
+	ZSetOperations<String, String> zset = mock(ZSetOperations.class);
+	Map<String, Double> pending = new TreeMap<>(); // captcha:pending
+	com.jejari.seat.SeatReleaseService seatRelease = mock(com.jejari.seat.SeatReleaseService.class);
 
 	@SuppressWarnings("unchecked")
 	ObjectProvider<RiskCheckStore> checks = mock(ObjectProvider.class);
@@ -64,6 +71,19 @@ class PaymentCaptchaTest {
 		when(ops.increment(anyString())).thenAnswer(a -> fails.merge(a.getArgument(0), 1L, Long::sum));
 		when(redis.delete(anyString())).thenAnswer(a -> fails.remove(a.getArgument(0)) != null);
 		when(checks.getIfAvailable()).thenReturn(store);
+		when(redis.opsForZSet()).thenReturn(zset);
+		when(zset.addIfAbsent(eq(PaymentCaptcha.PENDING_KEY), anyString(), org.mockito.ArgumentMatchers.anyDouble()))
+				.thenAnswer(a -> pending.putIfAbsent(a.getArgument(1), a.getArgument(2)) == null);
+		when(zset.remove(eq(PaymentCaptcha.PENDING_KEY), any())).thenAnswer(a -> pending.remove((String) a.getArgument(1)) != null ? 1L : 0L);
+		when(zset.rangeByScore(eq(PaymentCaptcha.PENDING_KEY), org.mockito.ArgumentMatchers.anyDouble(),
+				org.mockito.ArgumentMatchers.anyDouble(), anyLong(), anyLong())).thenAnswer(a -> {
+					double max = a.getArgument(2);
+					var out = new LinkedHashSet<String>();
+					pending.forEach((k, v) -> {
+						if (v <= max) out.add(k);
+					});
+					return out;
+				});
 		joined(NOW.minusDays(30)); // 기본: 오래된 계정
 	}
 
@@ -73,7 +93,11 @@ class PaymentCaptchaTest {
 	}
 
 	PaymentCaptcha captcha(boolean enabled) {
-		return new PaymentCaptcha(verifier, redis, jdbc, checks, meters, CLOCK, enabled, "site", "secret", 30, 7, 3);
+		return new PaymentCaptcha(verifier, redis, jdbc, checks, meters, CLOCK, enabled, "site", "secret", 30, 7, 3, 120);
+	}
+
+	PaymentCaptcha captchaAt(Clock clock) {
+		return new PaymentCaptcha(verifier, redis, jdbc, checks, meters, clock, true, "site", "secret", 30, 7, 3, 120);
 	}
 
 	static Verdict score(double s) {
@@ -98,7 +122,7 @@ class PaymentCaptchaTest {
 
 		@Test
 		void 켰어도_키가_없으면_끈다() {
-			var c = new PaymentCaptcha(verifier, redis, jdbc, checks, meters, CLOCK, true, "", "", 30, 7, 3);
+			var c = new PaymentCaptcha(verifier, redis, jdbc, checks, meters, CLOCK, true, "", "", 30, 7, 3, 120);
 			assertThat(c.config().enabled()).isFalse();
 			assertThat(c.check(M, R, score(99), null)).isEqualTo(Outcome.PROCEED);
 		}
@@ -195,6 +219,134 @@ class PaymentCaptchaTest {
 		void 필요_없는_사람은_토큰을_확인하지_않는다() {
 			captcha(true).check(M, R, score(10), "anything");
 			verify(verifier, never()).verify(anyString());
+		}
+	}
+
+	@Nested
+	@DisplayName("시간 안에 안 풀면 좌석 반환 (12-01, botc가 상자를 그냥 두고 좌석을 쥠)")
+	class Deadline {
+
+		static final String MR = M + ":" + R;
+
+		@Test
+		void 처음_요구할_때_2분_마감을_건다() {
+			assertThat(captcha(true).check(M, R, score(35), null)).isEqualTo(Outcome.REQUIRED);
+			assertThat(pending).containsEntry(MR, (double) CLOCK.millis() + 120_000);
+		}
+
+		@Test
+		void 토큰_없이_다시_보내도_마감은_뒤로_밀리지_않는다() {
+			captcha(true).check(M, R, score(35), null);
+			captchaAt(Clock.offset(CLOCK, java.time.Duration.ofSeconds(90))).check(M, R, score(35), null);
+			assertThat(pending).containsEntry(MR, (double) CLOCK.millis() + 120_000);
+		}
+
+		@Test
+		void 통과하면_마감을_지운다() {
+			when(verifier.verify("good")).thenReturn(Result.PASSED);
+			var c = captcha(true);
+			c.check(M, R, score(35), null);
+			c.check(M, R, score(35), "good");
+			assertThat(pending).isEmpty();
+		}
+
+		@Test
+		void 틀려도_마감은_그대로다() {
+			when(verifier.verify("bad")).thenReturn(Result.FAILED);
+			var c = captcha(true);
+			c.check(M, R, score(35), null);
+			c.check(M, R, score(35), "bad");
+			assertThat(pending).containsKey(MR);
+		}
+
+		@Test
+		void 마감이_지난_것만_한_번_가져간다() {
+			captcha(true).check(M, R, score(35), null);
+			var later = captchaAt(Clock.offset(CLOCK, java.time.Duration.ofSeconds(119)));
+			assertThat(later.claimExpired(100)).isEmpty();
+			var after = captchaAt(Clock.offset(CLOCK, java.time.Duration.ofSeconds(121)));
+			assertThat(after.claimExpired(100)).singleElement().satisfies(x -> assertThat(x).containsExactly(M, R));
+			assertThat(after.claimExpired(100)).isEmpty();
+		}
+
+		@Test
+		void 스위퍼가_좌석을_풀고_세어_둔다() {
+			captcha(true).check(M, R, score(35), null);
+			var after = captchaAt(Clock.offset(CLOCK, java.time.Duration.ofMinutes(3)));
+			when(seatRelease.releaseForRiskBlock(M, R)).thenReturn(true);
+			new CaptchaTimeoutSweeper(after, seatRelease).sweep();
+			verify(seatRelease).releaseForRiskBlock(M, R);
+			assertThat(count("timeout")).isEqualTo(1);
+		}
+
+		@Test
+		void 꺼져_있으면_스위퍼는_아무것도_안_한다() {
+			new CaptchaTimeoutSweeper(captcha(false), seatRelease).sweep();
+			verify(seatRelease, never()).releaseForRiskBlock(anyLong(), anyLong());
+		}
+	}
+
+	@Nested
+	@DisplayName("관리자 화면에서 켜고 끄기 (app_policy payment.captcha_enabled, 12-01)")
+	class Switch {
+
+		void policy(String v) {
+			when(jdbc.queryForList(anyString(), eq(String.class), eq(PaymentCaptcha.POLICY_KEY))).thenReturn(v == null ? List.of() : List.of(v));
+		}
+
+		@Test
+		void 설정이_N이면_env가_켜져_있어도_끈다() {
+			policy("N");
+			var c = captcha(true);
+			assertThat(c.enabled()).isFalse();
+			assertThat(c.check(M, R, score(35), null)).isEqualTo(Outcome.PROCEED);
+			assertThat(c.config().siteKey()).isEmpty();
+		}
+
+		@Test
+		void 설정이_Y이면_env가_꺼져_있어도_켠다() {
+			policy("Y");
+			var c = captcha(false);
+			assertThat(c.enabled()).isTrue();
+			assertThat(c.check(M, R, score(35), null)).isEqualTo(Outcome.REQUIRED);
+			assertThat(c.config().siteKey()).isEqualTo("site");
+		}
+
+		@Test
+		void 설정_행이_없으면_env를_따른다() {
+			policy(null);
+			assertThat(captcha(true).enabled()).isTrue();
+			assertThat(captcha(false).enabled()).isFalse();
+		}
+
+		@Test
+		void 키가_없으면_Y여도_꺼진다() {
+			policy("Y");
+			var c = new PaymentCaptcha(verifier, redis, jdbc, checks, meters, CLOCK, true, "", "", 30, 7, 3, 120);
+			assertThat(c.enabled()).isFalse();
+			assertThat(c.configured()).isFalse();
+		}
+
+		@Test
+		void 설정을_못_읽으면_env를_따른다() {
+			when(jdbc.queryForList(anyString(), eq(String.class), eq(PaymentCaptcha.POLICY_KEY)))
+					.thenThrow(new DataAccessResourceFailureException("db down"));
+			assertThat(captcha(true).enabled()).isTrue();
+		}
+
+		@Test
+		void 관리자_화면은_Y_N만_받는다() {
+			assertThat(captcha(true).allowedValues()).containsEntry(PaymentCaptcha.POLICY_KEY, java.util.Set.of("Y", "N"));
+		}
+
+		@Test
+		void 끄면_기다리던_사람의_좌석을_풀지_않는다() {
+			captcha(true).check(M, R, score(35), null);
+			policy("N");
+			var after = captchaAt(Clock.offset(CLOCK, java.time.Duration.ofMinutes(3)));
+			new CaptchaTimeoutSweeper(after, seatRelease).sweep();
+			verify(seatRelease, never()).releaseForRiskBlock(anyLong(), anyLong());
+			verify(redis).delete(PaymentCaptcha.PENDING_KEY);
 		}
 	}
 }
