@@ -14,6 +14,7 @@ import Waitlist from './user/Waitlist.jsx';
 import Groups from './user/Groups.jsx';
 import Seats from './user/Seats.jsx';
 import Signup from './user/Signup.jsx';
+import PasswordReset from './user/PasswordReset.jsx';
 import NotFound from './user/NotFound.jsx';
 import UserLayout, { AuthLayout } from './user/UserLayout.jsx';
 
@@ -43,6 +44,7 @@ export default function App() {
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/password/reset" element={<PasswordReset />} />
         <Route path="/guest" element={<Guest />} />
         <Route path="/guest/lookup" element={<GuestLookup />} />
       </Route>

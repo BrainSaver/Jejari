@@ -362,4 +362,81 @@ class MemberAuthInfraTest {
 		String e = signedUp("홍길동", "01012345678");
 		assertThat(code(login(e, "x".repeat(100_000)))).isEqualTo("AUTH_INVALID_CREDENTIALS");
 	}
+
+	// ---- 비밀번호 재설정 (AUTH-08) ----
+
+	static final String NEW_PW = "Green-Otter-77";
+
+	MvcResult reset(String token, String email, String pw) throws Exception {
+		return call("password/reset", java.util.Map.of("verificationToken", token, "email", email, "newPassword", pw));
+	}
+
+	@Test
+	void 본인인증으로_비밀번호를_재설정하면_새_비밀번호로만_로그인되고_기존_세션은_끊긴다() throws Exception {
+		String e = signedUp("홍길동", "01012345678");
+		assertThat(login(e, PW).getResponse().getStatus()).isEqualTo(200);
+
+		MvcResult r = reset(verify("홍길동", "010-1234-5678"), e, NEW_PW);
+		assertThat(r.getResponse().getStatus()).isEqualTo(200);
+		assertThat(r.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
+		assertThat(json(r).get("email").asText()).doesNotContain(e.substring(0, e.indexOf('@')));
+
+		assertThat(code(login(e, PW))).isEqualTo("AUTH_INVALID_CREDENTIALS");
+		assertThat(login(e, NEW_PW).getResponse().getStatus()).isEqualTo(200);
+		assertThat(jdbc.queryForObject("""
+				SELECT COUNT(*) FROM auth_session s JOIN member m ON m.member_id = s.member_id
+				 WHERE m.email = ? AND s.revoked_at IS NOT NULL""", Integer.class, e))
+				.as("재설정 전에 로그인한 세션은 폐기").isEqualTo(1);
+	}
+
+	@Test
+	void 재설정하면_로그인_잠금도_풀린다() throws Exception {
+		String e = signedUp("홍길동", "01012345678");
+		for (int i = 0; i < 5; i++) {
+			login(e, "Wrong-Whale-42");
+		}
+		assertThat(code(login(e, PW))).isEqualTo("AUTH_LOCKED");
+
+		assertThat(reset(verify("홍길동", "01012345678"), e, NEW_PW).getResponse().getStatus()).isEqualTo(200);
+		assertThat(login(e, NEW_PW).getResponse().getStatus()).isEqualTo(200);
+		assertThat(jdbc.queryForObject("SELECT failed_count FROM member_credential c JOIN member m"
+				+ " ON m.member_id = c.member_id WHERE m.email = ?", Integer.class, e)).isZero();
+	}
+
+	@Test
+	void 다른_사람의_본인인증으로는_재설정할_수_없고_비밀번호도_그대로() throws Exception {
+		String e = signedUp("홍길동", "01012345678");
+		MvcResult r = reset(verify("김철수", "01087654321"), e, NEW_PW);
+		assertThat(code(r)).isEqualTo("AUTH_RESET_MISMATCH");
+		assertThat(login(e, PW).getResponse().getStatus()).isEqualTo(200);
+	}
+
+	@Test
+	void 이메일을_틀려도_토큰을_잃지_않고_고쳐서_이어서_재설정() throws Exception {
+		String e = signedUp("홍길동", "01012345678");
+		String token = verify("홍길동", "01012345678");
+		assertThat(code(reset(token, "nobody" + DOMAIN, NEW_PW))).isEqualTo("AUTH_RESET_MISMATCH");
+		assertThat(code(reset(token, e, "1234567890"))).isEqualTo("AUTH_PASSWORD_POLICY");
+		assertThat(reset(token, e, NEW_PW).getResponse().getStatus()).isEqualTo(200);
+		assertThat(code(reset(token, e, "Brown-Bear-55"))).as("성공하면 토큰은 한 번으로 끝").isEqualTo("AUTH_VERIFY_FAILED");
+	}
+
+	@Test
+	void 같은_사람의_다른_계정은_건드리지_않는다() throws Exception {
+		String a = signedUp("홍길동", "01012345678");
+		String b = signedUp("홍길동", "01012345678");
+		assertThat(reset(verify("홍길동", "01012345678"), a, NEW_PW).getResponse().getStatus()).isEqualTo(200);
+		assertThat(login(b, PW).getResponse().getStatus()).isEqualTo(200);
+	}
+
+	@Test
+	void 탈퇴_계정은_재설정할_수_없고_정지_계정은_정지를_알린다() throws Exception {
+		String gone = signedUp("홍길동", "01012345678");
+		jdbc.update("UPDATE member SET withdrawn_at = SYSTIMESTAMP WHERE email = ?", gone);
+		assertThat(code(reset(verify("홍길동", "01012345678"), gone, NEW_PW))).isEqualTo("AUTH_RESET_MISMATCH");
+
+		String banned = signedUp("김철수", "01087654321");
+		jdbc.update("UPDATE member SET status = 'BANNED' WHERE email = ?", banned);
+		assertThat(code(reset(verify("김철수", "01087654321"), banned, NEW_PW))).isEqualTo("AUTH_BANNED");
+	}
 }
