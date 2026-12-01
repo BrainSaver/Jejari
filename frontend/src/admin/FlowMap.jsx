@@ -36,9 +36,10 @@ function groupLevel(g) {
 }
 
 /** 노드·선 배치. 넓으면 왼→오, 좁으면(모바일) 위→아래 */
-function layout(w, groups, stores) {
+function layout(w, groups, stores, tall = 440) {
   const narrow = w < 640;
-  const h = narrow ? 600 : 440;
+  const h = narrow ? 600 : tall;
+  const gap = Math.min(92, (h - 64) / 4); // 저장소 4개 간격 (낮은 화면에서는 좁힘)
   const nodes = {};
   const edges = [];
   if (narrow) {
@@ -48,9 +49,9 @@ function layout(w, groups, stores) {
     stores.forEach((s, i) => (nodes['s' + i] = { x: (w * (i * 2 + 1)) / 8, y: 530, r: 20 }));
   } else {
     nodes.user = { x: Math.max(70, w * 0.07), y: h / 2, r: 30 };
-    groups.forEach((g, i) => (nodes['g' + i] = { x: w * 0.36, y: 46 + (i * (h - 92)) / 5, r: 20 }));
+    groups.forEach((g, i) => (nodes['g' + i] = { x: w * 0.36, y: 46 + (i * (h - 92)) / 5, r: h < 400 ? 15 : 20 }));
     nodes.app = { x: w * 0.64, y: h / 2, r: 36 };
-    stores.forEach((s, i) => (nodes['s' + i] = { x: w * 0.84, y: h / 2 + (i - 1.5) * 92, r: 24 }));
+    stores.forEach((s, i) => (nodes['s' + i] = { x: w * 0.84, y: h / 2 + (i - 1.5) * gap, r: 24 }));
   }
   groups.forEach((g, i) => {
     edges.push({ id: 'ug' + i, a: 'user', b: 'g' + i, rate: (f) => f.groups[i]?.rps ?? 0, mix: (f) => f.groups[i] });
@@ -107,7 +108,8 @@ function sprite(color, r, hollow) {
   return { img: s, size };
 }
 
-export default function FlowMap({ flow, error, stale, age }) {
+/** height: 넓은 화면의 그림 높이 (기본 440, A-14 빅데이터 시연은 낮게) */
+export default function FlowMap({ flow, error, stale, age, height }) {
   const box = useRef(null);
   const canvas = useRef(null);
   const target = useRef(null);
@@ -122,7 +124,7 @@ export default function FlowMap({ flow, error, stale, age }) {
   const groups = flow?.groups?.length ? flow.groups : [];
   const stores = flow?.stores?.length ? flow.stores : [];
   const lay = useRef(null);
-  lay.current = layout(width, groups, stores);
+  lay.current = layout(width, groups, stores, height);
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
