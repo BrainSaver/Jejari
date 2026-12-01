@@ -522,6 +522,11 @@
 .dlg.macro .mc-grid label.wide{grid-column:1/-1}
 .dlg.macro .mc-grid select,.dlg.macro .mc-grid input{min-height:40px;font:inherit;font-weight:600;border:2px solid var(--line);border-radius:10px;padding:4px 8px;background:var(--card);color:var(--ink)}
 .dlg.macro .mc-checks{display:flex;flex-direction:column;gap:6px;font-size:14px;margin:8px 0 4px}
+.dlg.macro .mc-compare{width:100%;border-collapse:collapse;margin:10px 0 4px;font-size:14px}
+.dlg.macro .mc-compare th,.dlg.macro .mc-compare td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left}
+.dlg.macro .mc-compare thead th{font-size:12.5px;color:var(--mut);font-weight:800}
+.dlg.macro .mc-compare tr.bot th{color:var(--stop)}
+.dlg.macro .mc-compare tr.human th{color:var(--go-d)}
 .dlg.macro .mc-login{margin:8px 0;font-size:14.5px}
 .dlg.macro .mc-run-now{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
 .dlg.macro .mc-log{background:#101b29;color:#d7e3f4;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.5;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all;margin:8px 0}

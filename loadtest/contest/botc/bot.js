@@ -15,7 +15,7 @@
 //   ACCOUNTS   명의 수 (기본 6 = 대회 상한)
 //   SEATS      명의당 좌석 (기본 4 = 열차당 한도)
 //   SPREAD_MIN 계정들이 들어오는 시간 폭(분, 기본 10)
-//   HEADLESS   0이면 창을 띄움
+//   HEADLESS   0이면 창을 띄움. 창을 띄우면 화면에 빨간 커서와 클릭 물결을 그린다 (시연용, CURSOR=0이면 안 그림)
 //   SHOT_DIR   실패한 화면을 저장할 폴더 (원인 찾기용)
 const { chromium } = require('playwright');
 
@@ -46,6 +46,38 @@ if (!/^[a-z0-9]{1,8}$/.test(TAG)) {
 }
 
 // ------------------------------------------------------------ 도우미
+
+// 시연용 커서 (창을 띄울 때만). Playwright는 창에 마우스 커서를 그리지 않아, 봇이 움직이는 모습이 안 보인다.
+// 봇이 page.mouse로 움직이면 페이지에 진짜 mousemove·mousedown이 가므로, 그걸 따라가는 점을 페이지 위에 얹는다.
+// pointer-events: none이라 클릭·화면 녹화(앱의 recorder)에 끼어들지 않는다. 봇의 행동은 그대로
+const SHOW_CURSOR = process.env.HEADLESS === '0' && process.env.CURSOR !== '0';
+const CURSOR_SCRIPT = `(() => {
+  const mount = () => {
+    if (document.getElementById('__botc_cursor')) return;
+    const c = document.createElement('div');
+    c.id = '__botc_cursor';
+    c.style.cssText = 'position:fixed;left:-40px;top:-40px;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;'
+      + 'background:rgba(220,38,38,.85);border:3px solid #fff;box-shadow:0 0 0 2px rgba(220,38,38,.9),0 2px 10px rgba(0,0,0,.4);'
+      + 'pointer-events:none;z-index:2147483647;transition:transform .08s';
+    const tag = document.createElement('span');
+    tag.textContent = 'BOT';
+    tag.style.cssText = 'position:absolute;left:20px;top:14px;font:700 11px/1 sans-serif;color:#fff;background:#dc2626;padding:3px 5px;border-radius:4px';
+    c.appendChild(tag);
+    document.documentElement.appendChild(c);
+    addEventListener('mousemove', (e) => { c.style.left = e.clientX + 'px'; c.style.top = e.clientY + 'px'; }, true);
+    addEventListener('mousedown', (e) => {
+      c.style.transform = 'scale(.7)';
+      const r = document.createElement('div');
+      r.style.cssText = 'position:fixed;left:' + e.clientX + 'px;top:' + e.clientY + 'px;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;'
+        + 'border:3px solid rgba(220,38,38,.9);pointer-events:none;z-index:2147483646;transition:all .5s ease-out';
+      document.documentElement.appendChild(r);
+      requestAnimationFrame(() => { r.style.width = r.style.height = '56px'; r.style.margin = '-28px 0 0 -28px'; r.style.opacity = '0'; });
+      setTimeout(() => r.remove(), 600);
+    }, true);
+    addEventListener('mouseup', () => { c.style.transform = ''; }, true);
+  };
+  if (document.readyState === 'loading') addEventListener('DOMContentLoaded', mount); else mount();
+})();`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -152,6 +184,7 @@ async function oneAccount(browser, id, i) {
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',
   });
+  if (SHOW_CURSOR) await ctx.addInitScript(CURSOR_SCRIPT);
   const page = await ctx.newPage();
   const result = { account: i, seats: 0, error: null };
   try {

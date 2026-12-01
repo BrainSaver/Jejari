@@ -69,8 +69,9 @@ const kstDate = (n = 0) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).t
 const kstNow = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 19);
 
 function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BASE_URL, WIN, requireAdmin = false, allowedBots = null }) {
-  let current = null; // {bot, title, tag, runId, mode, accounts, seats, startedAt, endedAt, code, stopped}
-  let child = null;
+  let current = null; // {bot, title, tag, runId, mode, accounts, seats, humans, startedAt, endedAt, code, stopped, compare}
+  let kids = [];        // 지금 띄운 프로세스: 매크로 하나 + (고르면) 일반 사람 무리 하나
+  const alive = () => kids.some((k) => k.code === null);
   let starting = false; // 한도 해제를 기다리는 사이 두 번 눌러 두 개가 뜨지 않게
   let making = false;
   const lines = [];
@@ -96,7 +97,7 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       name: b.name, owner: b.owner, ok: b.ok, problem: b.problem, needs: b.needs, ...MACROS[b.name], env: undefined,
     }));
     if (allowed('hoard')) bots.push({ name: 'hoard', owner: '연습 봇', ok: true, problem: '', needs: [], ...MACROS.hoard, maxSeats: 9 });
-    return { baseUrl: BASE_URL, bots, running: !!child || starting, current, contestRunning: contestRunning(), needLogin: requireAdmin };
+    return { baseUrl: BASE_URL, bots, running: alive() || starting, current, contestRunning: contestRunning(), needLogin: requireAdmin };
   }
 
   // ── 관리자 ──────────────────────────────────────────────────────
@@ -198,7 +199,7 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
 
   // ── 실행 ────────────────────────────────────────────────────────
   async function start(b, token) {
-    if (child || starting) throw new Error('매크로가 이미 돌고 있습니다. 먼저 멈추세요');
+    if (alive() || starting) throw new Error('매크로가 이미 돌고 있습니다. 먼저 멈추세요');
     if (contestRunning()) throw new Error('봇 대회가 진행 중이라 매크로를 시작하지 않습니다');
     if (!allowed(b.bot)) throw new Error(`이 서버에서는 ${b.bot}를 돌리지 않습니다`);
     const hoard = b.bot === 'hoard' ? HOARD[b.style] || HOARD.big : null;
@@ -217,12 +218,15 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       accounts: Math.min(6, Math.max(1, Number(b.accounts) || 3)),
       seats: Math.min(hoard ? 9 : 4, Math.max(1, Number(b.seats) || 2)),
       fast: b.fast !== false, show: !!b.show && !requireAdmin, // 서버에는 화면이 없다
+      humans: mode === 'signup' ? 0 : Math.min(30, Math.max(0, Math.floor(Number(b.humans) || 0))),
     };
     lines.length = 0;
     current = { bot: bot.name, title: MACROS[bot.name].title + (hoard ? ` · ${hoard.title}` : ''), tag, runId: runId || null, mode,
-      accounts: o.accounts, seats: o.seats, startedAt: new Date().toISOString(), endedAt: null, code: null, stopped: false };
+      accounts: o.accounts, seats: o.seats, humans: o.humans, startedAt: new Date().toISOString(), endedAt: null, code: null,
+      stopped: false, compare: null };
     emit({ type: 'state', state: state() });
-    say(`${bot.name} (${current.title}) 시작 — 태그 ${tag} · 운행 ${runId || '-'} · 명의 ${o.accounts} × ${o.seats}석 · ${mode}${o.fast ? ' · 시연용 빠르게' : ''}`);
+    say(`${bot.name} (${current.title}) 시작 — 태그 ${tag} · 운행 ${runId || '-'} · 명의 ${o.accounts} × ${o.seats}석 · ${mode}${o.fast ? ' · 시연용 빠르게' : ''}`
+      + (o.humans ? ` · 일반 사람 ${o.humans}명이 같은 열차를 동시에` : ''));
     starting = true;
     try {
       if (b.relax) await relax(token);
@@ -238,36 +242,87 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       NODE_PATH: nodePath(discoverBots()), MSYS_NO_PATHCONV: '1',
     };
     for (const k of Object.keys(env)) env[k] = String(env[k]);
+    if (hoard) env.SUMMARY_JSON = '1';
+    kids = [];
     const [cmd, ...args] = bot.cmd;
-    child = spawn(cmd, args, { cwd: bot.dir, env, detached: !WIN, windowsHide: true });
+    launch('macro', cmd, args, bot.dir, env, '');
+
+    // 일반 사람 무리: 연습 실행기의 사람 유형 (사람처럼 둘러보고 쉬고, 화면 녹화도 보냄). 같은 열차를 매크로와 동시에.
+    // 혼자 1석(humansolo)·가족 2~4석(humanparty)을 조금 섞고 나머지는 기본 사람(human). 태그는 매크로와 따로 (끝에 h)
+    if (o.humans) {
+      const k = Math.min(6, Math.floor(o.humans / 4));
+      const henv = {
+        ...process.env, BASE_URL, RUN_ID: String(runId), TAG: tag.slice(0, 6) + 'h', MODE: 'all',
+        FROM: env.FROM, TO: env.TO, HUMANS: String(o.humans - 2 * k), ACCOUNTS: String(Math.max(1, k)),
+        PROFILES: k ? 'human,humansolo,humanparty' : 'human', SUMMARY_JSON: '1', NODE_PATH: env.NODE_PATH, MSYS_NO_PATHCONV: '1',
+      };
+      launch('humans', 'node', ['run.mjs'], PRACTICE, henv, '[사람] ');
+    }
+  }
+
+  /** 프로세스 하나를 띄우고 줄마다 로그. 모두 끝나면 정리·비교 */
+  function launch(name, cmd, args, cwd, env, prefix) {
+    const k = { name, child: null, out: '', code: null };
+    kids.push(k);
+    const p = spawn(cmd, args, { cwd, env, detached: !WIN, windowsHide: true });
+    k.child = p;
     let buf = '';
     const onData = (chunk) => {
-      buf += chunk.toString('utf8');
+      const text = chunk.toString('utf8');
+      k.out += text;
+      buf += text;
       const parts = buf.split('\n');
       buf = parts.pop();
-      for (const l of parts) say(l);
+      for (const l of parts) if (!l.startsWith('SUMMARY_PRACTICE ')) say(prefix + l);
     };
-    child.stdout.on('data', onData);
-    child.stderr.on('data', onData);
-    child.on('error', (e) => say(`실행 실패: ${e.message}`));
-    const limit = setTimeout(() => { say('30분이 지나 멈춥니다'); killTree(child); }, 30 * 60000);
-    child.on('close', (code) => {
+    p.stdout.on('data', onData);
+    p.stderr.on('data', onData);
+    p.on('error', (e) => say(`${prefix}실행 실패: ${e.message}`));
+    const limit = setTimeout(() => { say(`${prefix}30분이 지나 멈춥니다`); killTree(p); }, 30 * 60000);
+    p.on('close', (code) => {
       clearTimeout(limit);
-      if (buf.trim()) say(buf);
-      current.endedAt = new Date().toISOString();
-      current.code = code ?? -1;
-      say(current.stopped ? '멈췄습니다' : code === 0 ? '끝났습니다' : `끝났습니다 (종료 코드 ${code})`);
-      say(`결과 보기: 관리자 화면 위험 사용자(A-05)·케이스(A-06), 또는 loadtest/tools/eval_contest.sh ${tag} ${current.runId || '<운행>'}`);
-      child = null;
-      emit({ type: 'state', state: state() });
+      if (buf.trim() && !buf.startsWith('SUMMARY_PRACTICE ')) say(prefix + buf);
+      k.code = code ?? -1;
+      if (!alive()) finish();
     });
   }
 
+  /** 매크로가 산 좌석 수 (봇마다 끝 줄 모양이 다름) */
+  function macroSeats(out) {
+    const practice = out.match(/^SUMMARY_PRACTICE (.*)$/m);
+    if (practice) return JSON.parse(practice[1]).reduce((a, r) => a + r.seats, 0);
+    const m = out.match(/결제 좌석 (\d+)/) || out.match(/합계 (\d+)석/) || out.match(/확보 (\d+)석/);
+    return m ? Number(m[1]) : null;
+  }
+
+  function finish() {
+    const m = kids.find((k) => k.name === 'macro');
+    const h = kids.find((k) => k.name === 'humans');
+    current.endedAt = new Date().toISOString();
+    current.code = m ? m.code : -1;
+    let humans = null;
+    const hs = h && h.out.match(/^SUMMARY_PRACTICE (.*)$/m);
+    if (hs) {
+      const rows = JSON.parse(hs[1]);
+      humans = { people: rows.reduce((a, r) => a + r.accounts, 0), got: rows.reduce((a, r) => a + r.got, 0), seats: rows.reduce((a, r) => a + r.seats, 0) };
+    }
+    const seats = m ? macroSeats(m.out) : null;
+    current.compare = { macro: { title: current.title, accounts: current.accounts, tried: current.accounts * current.seats, seats }, humans };
+    say(current.stopped ? '멈췄습니다' : current.code === 0 ? '끝났습니다' : `끝났습니다 (종료 코드 ${current.code})`);
+    if (humans || seats != null) {
+      say('── 결과 비교 ──');
+      say(`매크로 ${current.title}: 명의 ${current.accounts}개로 ${current.accounts * current.seats}석 노림 → ${seats ?? '?'}석`);
+      if (humans) say(`일반 사람 ${humans.people}명: ${humans.got}명이 표를 받음 · ${humans.seats}석`);
+    }
+    say(`결과 보기: 관리자 화면 위험 사용자(A-05)·케이스(A-06), 또는 loadtest/tools/eval_contest.sh ${current.tag} ${current.runId || '<운행>'}`);
+    emit({ type: 'state', state: state() });
+  }
+
   function stop() {
-    if (!child) return;
+    if (!alive()) return;
     current.stopped = true;
     say('멈추는 중…');
-    killTree(child);
+    for (const k of kids) if (k.code === null) killTree(k.child);
   }
 
   // ── HTTP ───────────────────────────────────────────────────────
@@ -353,7 +408,7 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
     return true;
   }
 
-  return { handle, stop, running: () => !!child };
+  return { handle, stop, running: () => alive() };
 }
 
 module.exports = { create, MACROS };

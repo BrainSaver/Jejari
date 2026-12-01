@@ -95,7 +95,7 @@ function MacroDialog({ onClose }) {
     let tag = '';
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
-      tag: tag || newTag(), fast: true, show: false, relax: true };
+      tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10 };
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
@@ -323,6 +323,9 @@ function MacroDialog({ onClose }) {
               <label>{f.bot === 'hoard' ? '한 번에 잡을 좌석' : '명의당 좌석'}<select value={f.seats} onChange={(e) => set('seats', Number(e.target.value))}>
                 {Array.from({ length: bot?.maxSeats || 4 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}석</option>)}
               </select></label>
+              <label>같이 예매할 일반 사람<select value={f.mode === 'signup' ? 0 : f.humans} disabled={f.mode === 'signup'} onChange={(e) => set('humans', Number(e.target.value))}>
+                {[0, 5, 10, 20, 30].map((n) => <option key={n} value={n}>{n ? `${n}명 (동시에)` : '없음'}</option>)}
+              </select></label>
               <label className="wide">태그 (같은 명의를 다시 쓰려면 같게)
                 <span className="row" style={{ gap: 6 }}>
                   <input value={f.tag} maxLength={7} onChange={(e) => set('tag', e.target.value.toLowerCase().replace(/[^a-z0-9]/g, ''))} />
@@ -350,7 +353,28 @@ function MacroDialog({ onClose }) {
               <b className="grow">{cur.bot === 'hoard' ? '사재기' : cur.bot} · {cur.title}</b>
               <span className={'st ' + (running ? 'amber' : cur.code === 0 ? 'go' : 'stop')}>{running ? '실행 중' : cur.stopped ? '멈춤' : cur.code === 0 ? '끝남' : `끝남(${cur.code})`}</span>
             </div>
-            <div className="mut" style={{ fontSize: 13.5 }}>태그 {cur.tag} · 운행 {cur.runId || '-'} · 명의 {cur.accounts} × {cur.seats}석</div>
+            <div className="mut" style={{ fontSize: 13.5 }}>태그 {cur.tag} · 운행 {cur.runId || '-'} · 명의 {cur.accounts} × {cur.seats}석{cur.humans ? ` · 일반 사람 ${cur.humans}명 동시에` : ''}</div>
+            {cur.compare && (cur.compare.humans || cur.compare.macro.seats != null) && (
+              <table className="mc-compare">
+                <thead><tr><th /><th>노린 좌석</th><th>산 좌석</th><th>표를 받은 사람</th></tr></thead>
+                <tbody>
+                  <tr className="bot">
+                    <th>매크로 · {cur.compare.macro.title}</th>
+                    <td>{cur.compare.macro.tried}석 (명의 {cur.compare.macro.accounts})</td>
+                    <td><b>{cur.compare.macro.seats ?? '?'}석</b></td>
+                    <td>—</td>
+                  </tr>
+                  {cur.compare.humans && (
+                    <tr className="human">
+                      <th>일반 사람 {cur.compare.humans.people}명</th>
+                      <td>—</td>
+                      <td><b>{cur.compare.humans.seats}석</b></td>
+                      <td><b>{cur.compare.humans.got}</b> / {cur.compare.humans.people}명</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            )}
             <pre ref={logBox} className="mc-log">{lines.join('\n') || '로그를 기다리는 중…'}</pre>
             {running && <button type="button" className="pill" onClick={stop}>멈추기</button>}
           </section>
