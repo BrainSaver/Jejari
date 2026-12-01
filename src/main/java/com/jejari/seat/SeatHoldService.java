@@ -26,6 +26,7 @@ import com.jejari.common.config.AppPolicy;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
 import com.jejari.payment.PaymentRiskGuard;
+import com.jejari.risk.check.InstantStepGuard;
 import com.jejari.queue.QueueErrorCode;
 import com.jejari.seat.HoldPlan.SeatLine;
 import com.jejari.seat.PurchaseLimits.Limits;
@@ -118,6 +119,7 @@ public class SeatHoldService {
 		}
 		String ciHash = memberCiHash(memberId);
 		forbidRisky(memberId);
+		forbidInhumanStep(memberId, run.runId(), ciHash);
 		List<SeatLine> seats = priceSeats(run, cmd);
 
 		// 0. 1회 한도: 카운터 없이 값만 비교 (§2.1-0)
@@ -315,6 +317,23 @@ public class SeatHoldService {
 		if (v.selfCheck()) {
 			log.info("선점 허용, 결제에서 본인 재확인 member={} 점수 {} 기준 {} 자동 멈춤 {}", memberId, v.score(), v.threshold(),
 					v.paused());
+		}
+	}
+
+	private InstantStepGuard instant; // 없으면(단위 시험) 단계 속도를 보지 않음
+
+	@Autowired(required = false)
+	void setInstantStepGuard(InstantStepGuard instant) {
+		this.instant = instant;
+	}
+
+	/**
+	 * §2.1-0b 사람 손으로 불가능한 단계 속도를 그 자리에서: 좌석표를 본 뒤 1초 안에 선점하는 일이 명의별 두 번째면 막는다.
+	 * 위험 점수(1분 배치)를 기다리면 새 계정·새 기기 매크로는 이미 다 사고 끝난다. Redis·DB에 쓰기 전이라 되돌릴 것이 없다
+	 */
+	private void forbidInhumanStep(long memberId, long runId, String ciHash) {
+		if (instant != null && instant.holdTooFast(memberId, runId, ciHash)) {
+			throw new BusinessException(SeatErrorCode.SEAT_RISK_BLOCKED);
 		}
 	}
 

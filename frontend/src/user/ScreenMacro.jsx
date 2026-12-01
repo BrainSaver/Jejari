@@ -279,8 +279,10 @@ async function engine(o, navigate, ctl, patch) {
       await click(hb, '이 좌석 잡기');
       await waitFor(() => path().startsWith('/pay/') || (path().includes('/seats') && alertText()), 20000, '좌석 잡기');
       if (!path().startsWith('/pay/')) {
-        block(alertText());
-        return { id, result: 'blocked' };
+        const t = alertText();
+        block(t);
+        // 선점 단계 차단(SEAT_RISK_BLOCKED: 위험 점수·사람 손으로 불가능한 단계 속도)이면 매크로를 끝냄
+        return { id, result: /이상 이용|제한/.test(t || '') ? 'risk' : 'blocked' };
       }
       // 결제
       step(`${label}: 결제`);

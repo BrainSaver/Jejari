@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -24,6 +25,7 @@ import com.jejari.member.MemberStatusGuard;
 import com.jejari.payment.PaymentStartTx.Started;
 import com.jejari.payment.captcha.PaymentCaptcha;
 import com.jejari.payment.pg.PgClient;
+import com.jejari.risk.check.InstantStepGuard;
 import com.jejari.payment.pg.PgClient.ApproveResult;
 import com.jejari.payment.pg.PgClient.Outcome;
 import com.jejari.seat.SeatErrorCode;
@@ -100,6 +102,13 @@ public class PaymentService {
 		return start(memberId, reservationId, idempotencyKey, cardNumber, null);
 	}
 
+	private InstantStepGuard instant; // 없으면(단위 시험) 단계 속도를 보지 않음
+
+	@Autowired(required = false)
+	void setInstantStepGuard(InstantStepGuard instant) {
+		this.instant = instant;
+	}
+
 	/** @param captchaToken 결제 전 캡챠를 요구받은 뒤 화면이 붙여 보내는 Turnstile 토큰 (없으면 null) */
 	public PaymentResult start(long memberId, long reservationId, String idempotencyKey, String cardNumber,
 			String captchaToken) {
@@ -144,6 +153,16 @@ public class PaymentService {
 			boolean released = seatRelease.releaseForRiskBlock(memberId, reservationId);
 			log.info("결제 단계 차단 member={} reservation={} 점수 {} ≥ 기준 {} → 좌석 {}", memberId, reservationId,
 					risk.score(), risk.threshold(), released ? "해제" : "해제할 HOLD 없음");
+			throw new BusinessException(PaymentErrorCode.PAYMENT_RISK_BLOCKED);
+		}
+
+		// 1-1a. 사람 손으로 불가능한 단계 속도 (§7.5-9, 12-01, InstantStepGuard): 선점 뒤 1초 안에 결제를 시작하는 일이 명의별 두 번째면
+		//       위험 점수(1분 배치)를 기다리지 않고 여기서 막는다. 결제 단계 차단과 같이 좌석을 바로 돌려준다
+		if (instant != null && instant.payTooFast(memberId, reservationId)) {
+			deleteIdem(idem, mine);
+			boolean released = seatRelease.releaseForRiskBlock(memberId, reservationId);
+			log.info("결제 단계 차단(단계 속도) member={} reservation={} → 좌석 {}", memberId, reservationId,
+					released ? "해제" : "해제할 HOLD 없음");
 			throw new BusinessException(PaymentErrorCode.PAYMENT_RISK_BLOCKED);
 		}
 
