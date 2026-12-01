@@ -372,6 +372,13 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
   function cors(req, res) {
     if (requireAdmin) return true; // 서버 모드는 같은 주소(Caddy 뒤)에서만 부른다. CORS 헤더를 내보내지 않는다
     const origin = req.headers.origin;
+    // 같은 주소에서 연 화면(공용 서버에서 Caddy 뒤)은 관리자 확인을 꺼도(MACRO_REQUIRE_ADMIN=no) 통과.
+    // 브라우저는 POST에 Origin을 붙이므로, 이게 없으면 버튼은 보이는데 시작이 403이었다 (12-01). CORS 헤더는 필요 없음
+    if (origin && req.headers.host) {
+      try {
+        if (new URL(origin).host === req.headers.host) return true;
+      } catch { /* 이상한 Origin은 아래 규칙으로 */ }
+    }
     if (origin && LOCAL_ORIGIN.test(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
