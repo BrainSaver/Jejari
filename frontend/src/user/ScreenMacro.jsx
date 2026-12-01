@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { logout, post as apiPost, switchToFreshDevice } from '../api/client.js';
+import { logout, post as apiPost, switchToFreshDevice, tokenClaims } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 
 /**
@@ -106,6 +106,11 @@ export default function ScreenMacro() {
               : <span>👥 일반 사람 결과를 못 받았어요{hu.stopped ? ' (멈춤)' : ''}</span>)
             : <span>👥 일반 사람 {hu.want}명이 같은 열차를 예매하는 중…</span>}
         </div>
+      )}
+      {done && run.memberId && (
+        <a className="sm-replay" href={`/admin/cases?member=${encodeURIComponent(run.memberId)}`} target="_blank" rel="noopener">
+          ▶ 관리자 화면에서 이 매크로의 녹화 다시 보기
+        </a>
       )}
       {run.blocks.length > 0 && (
         <>
@@ -302,6 +307,7 @@ async function engine(o, navigate, ctl, patch) {
     await type($('#pw'), password);
     await click(button(/^로그인$/), '로그인');
     await waitFor(() => !path().startsWith('/login'), 15000, '로그인');
+    patch(() => ({ memberId: tokenClaims()?.sub || null }));
 
     const buyOnce = async (runId, people, label, skip = [], date = o.date) => {
       // 검색 → 열차 카드의 [예매하기]
@@ -437,7 +443,7 @@ async function engine(o, navigate, ctl, patch) {
     } else {
       patch(() => ({ status: 'done', final: '정해진 횟수를 다 돌았어요 (위험 점수 차단은 아직 안 걸림 — 배치가 1분마다라 조금 더 돌려 보세요)' }));
     }
-    log('관리자 화면 위험 사용자(A-05)·케이스(A-06)에서 이 계정과 화면 녹화를 볼 수 있어요');
+    log('아래 [녹화 다시 보기]로 관리자 화면 케이스(A-06)에서 이 커서의 움직임을 재생할 수 있어요 (관리자 로그인)');
   } catch (e) {
     if (e instanceof Stopped) patch(() => ({ status: 'stopped', step: '멈춤' }));
     else {

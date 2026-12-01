@@ -289,6 +289,9 @@ function MacroDialog({ runnerOk, onClose }) {
     }
     setError(null);
     setStartingScreen(true);
+    // 실행기가 있으면 이 브라우저 주소의 가입 한도를 먼저 1시간 풀어 둔다 (실행마다 새 계정 → 한 시간에 5번째부터 429였음).
+    // 실패해도 시작은 한다 (실행기에 관리자 계정이 없거나 이미 풀려 있음)
+    if (runnerOk && st && (!needLogin || token)) await runner('/api/macro/relax', {}, token).catch(() => {});
     try {
       if (screenHumans) {
         await runner('/api/macro/humans', { runId: Number(f.runId), from: f.from, to: f.to, humans: screenHumans }, token);

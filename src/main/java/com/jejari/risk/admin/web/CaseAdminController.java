@@ -51,10 +51,11 @@ public class CaseAdminController {
 
 	@GetMapping
 	public ResponseEntity<CasePage> list(@RequestParam(required = false) String status,
-			@RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+			@RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+			@RequestParam(required = false) Long memberId) {
 		int p = page == null ? 0 : page;
 		int n = size == null ? CaseAdminService.DEFAULT_SIZE : size;
-		if (p < 0 || p > 10_000 || n < 1 || n > CaseAdminService.MAX_SIZE) {
+		if (p < 0 || p > 10_000 || n < 1 || n > CaseAdminService.MAX_SIZE || (memberId != null && memberId < 1)) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
 		Set<String> st = new LinkedHashSet<>();
@@ -67,7 +68,7 @@ public class CaseAdminController {
 				st.add(v);
 			}
 		}
-		return noStore(service.list(st, p, n));
+		return noStore(service.list(st, memberId, p, n));
 	}
 
 	@GetMapping("/{caseId}")

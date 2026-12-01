@@ -9,7 +9,8 @@
 //
 //   GET  /api/macro              봇 목록·지금 실행 상태 (화면은 이 응답이 와야 버튼을 보인다)
 //   POST /api/macro/start        {bot, style, runId, from, to, accounts, seats, mode, tag, fast, show, relax}
-//   POST /api/macro/humans       {runId, from, to, humans} 일반 사람만 띄우기 (화면 매크로와 같은 열차를 동시에, 매크로 봇 없음)
+//   POST /api/macro/relax        화면 매크로 시작 전: 누른 브라우저 주소(+ 실행기 주소)의 가입·로그인 한도를 1시간 풀기
+//   POST /api/macro/humans      {runId, from, to, humans} 일반 사람만 띄우기 (화면 매크로와 같은 열차를 동시에, 매크로 봇 없음)
 //   POST /api/macro/ticket       서버 모드: 로그 보기 표 (EventSource는 헤더를 못 붙여서)
 //   GET  /api/macro/events       실시간 로그 (SSE). 서버 모드는 ?ticket=
 //   POST /api/macro/stop
@@ -147,11 +148,12 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
   }
 
   /** 가입·로그인 한도를 봇이 들어오는 주소만 1시간 풀기 (day.sh relax_start와 같음). 실패해도 매크로는 시작한다 */
-  async function relax(given) {
+  async function relax(given, viewerIp = null) {
     try {
       const token = await adminToken(given);
       const local = /:\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(BASE_URL);
-      for (const ip of local ? ['', '127.0.0.1', '0:0:0:0:0:0:0:1'] : ['']) {
+      // viewerIp: 화면 매크로를 누른 브라우저의 주소 (화면 매크로는 그 브라우저에서 가입한다)
+      for (const ip of local ? ['', '127.0.0.1', '0:0:0:0:0:0:0:1'] : ['', ...(viewerIp ? [viewerIp] : [])]) {
         await admin(token, 'POST', '/api/v1/admin/auth-relax', { hours: 1, reason: 'demo macro, auto off in 1h', ip });
       }
       say('가입·로그인 한도를 봇 주소만 1시간 풀었습니다 (시간이 지나면 저절로 평소 한도)');
@@ -435,6 +437,13 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       } else if (url.pathname === '/api/macro/start') {
         await start(await body(req), given);
         json(res, 200, { ok: true, state: state() });
+      } else if (url.pathname === '/api/macro/relax') {
+        // 화면 매크로 시작 전: 누른 브라우저 주소의 가입·로그인 한도를 1시간 풀기 (매크로가 실행마다 새 계정을 만들어서).
+        // 서버는 Caddy 뒤라 X-Forwarded-For의 마지막 값이 Caddy가 붙인 실제 주소
+        const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean).pop();
+        const ip = /^[0-9a-fA-F:.]{3,45}$/.test(xff || '') ? xff : null;
+        await relax(given, ip);
+        json(res, 200, { ok: true });
       } else if (url.pathname === '/api/macro/humans') {
         await startHumans(await body(req), given);
         json(res, 200, { ok: true, state: state() });

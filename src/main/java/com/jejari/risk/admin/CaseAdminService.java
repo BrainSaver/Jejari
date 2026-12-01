@@ -86,8 +86,20 @@ public class CaseAdminService {
 			  LEFT JOIN risk_score s ON s.subject_type = c.subject_type AND s.subject_hash = c.subject_hash""";
 
 	public CasePage list(Set<String> statuses, int page, int size) {
+		return list(statuses, null, page, size);
+	}
+
+	/**
+	 * @param memberId 있으면 그 회원이 묶인 케이스만 (열 때 박아 둔 case_session 기준. 시연 화면 매크로가 끝난 뒤
+	 *                 "이 계정의 녹화 다시 보기"로 바로 가려고, 2026-12-01). ix_case_session_member_id 인덱스를 탄다
+	 */
+	public CasePage list(Set<String> statuses, Long memberId, int page, int size) {
 		StringBuilder sql = new StringBuilder(CASE_SELECT).append(" WHERE 1 = 1");
 		List<Object> args = new ArrayList<>();
+		if (memberId != null) {
+			sql.append(" AND EXISTS (SELECT 1 FROM case_session cs WHERE cs.case_id = c.case_id AND cs.member_id = ?)");
+			args.add(memberId);
+		}
 		if (statuses != null && !statuses.isEmpty()) {
 			sql.append(" AND c.status IN (").append(String.join(", ", Collections.nCopies(statuses.size(), "?")))
 					.append(')');
@@ -121,9 +133,11 @@ public class CaseAdminService {
 	 *
 	 * @param linkReason 왜 묶였나: 케이스를 열 때 박아 둔 {@code case_session.link_reason} 중 가장 강한 것
 	 *                   (TRIGGER &gt; SAME_CI·SAME_DEVICE·SAME_PAYMENT). 열 때는 없었고 지금 연결돼 있으면 {@code AFTER_OPEN}
+	 * @param testEmail    시험 계정(@loadtest.example.com, 가짜 도메인)이면 가리지 않은 이메일, 아니면 null ({@link TestAccounts})
+	 * @param testPassword 화면 매크로·k6 시험 계정이면 그 도구의 규칙으로 만든 비밀번호, 아니면 null
 	 */
 	public record Account(String label, long memberId, String maskedName, String status, Instant createdAt,
-			String linkReason) {
+			String linkReason, String testEmail, String testPassword) {
 	}
 
 	public record ScorePoint(Instant at, BigDecimal score) {
@@ -187,13 +201,15 @@ public class CaseAdminService {
 		String snapshot = reasonOf.isEmpty() ? "" : " OR member_id IN (SELECT member_id FROM case_session WHERE case_id = ?)";
 		Object[] args = reasonOf.isEmpty() ? new Object[] { hash } : new Object[] { hash, caseId };
 		jdbc.query("""
-				SELECT member_id, name, status, created_at FROM member
+				SELECT member_id, name, status, created_at, email FROM member
 				 WHERE member_id IN (""" + RiskInputReader.membersOf(type) + ")" + snapshot + """
 				 ORDER BY created_at, member_id FETCH FIRST %d ROWS ONLY""".formatted(MAX_ACCOUNTS),
 				rs -> {
 					long id = rs.getLong(1);
+					String email = rs.getString(5);
 					out.add(new Account("계정 " + (out.size() + 1), id, PiiMasker.name(rs.getString(2)),
-							rs.getString(3), instant(rs.getTimestamp(4)), reasonOf.getOrDefault(id, "AFTER_OPEN")));
+							rs.getString(3), instant(rs.getTimestamp(4)), reasonOf.getOrDefault(id, "AFTER_OPEN"),
+							TestAccounts.email(email), TestAccounts.password(email)));
 				}, args);
 		return out;
 	}
