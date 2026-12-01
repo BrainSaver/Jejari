@@ -628,3 +628,5 @@
 .dlg .cal-grid .d.soon:disabled{background:var(--line2);color:var(--faint);opacity:.75}
 .dlg .cal-key{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:12.5px;color:var(--mut)}
 .dlg .cal-key i{width:14px;height:14px;border-radius:4px;background:var(--line2);border:1px solid var(--line)}
+.user .sb-macro.go{background:#c81e2e}
+.user .sb-macro:disabled{opacity:.6;cursor:progress}

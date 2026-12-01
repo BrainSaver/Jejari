@@ -102,30 +102,52 @@ async function runner(path, body, token) {
   return j;
 }
 
+/**
+ * 버튼이 보이는 곳: ?demo=1로 연 브라우저, 또는 관리자 운영 설정 demo.macro_button = Y인 동안 모든 방문자 (팀장 요청 12-02:
+ * "다른 사람들도 버튼만 누르면 바로"). [▶ 매크로 바로 실행]은 설정 창 없이 기본값(서울→부산 내일 첫 열차, 9명, 빠르게,
+ * 실행기가 켜져 있으면 일반 사람 10명 동시)으로 화면 매크로를 바로 시작하고, [⚙]은 지금까지의 설정 창.
+ */
 export default function MacroButton() {
-  const [on] = useState(demoOn); // ?demo=1로 연 브라우저만. 화면 매크로는 실행기가 없어도 된다
-  const [info, setInfo] = useState(null); // 실행기 응답 (서버 봇은 이게 있어야)
-  const [open, setOpen] = useState(false);
+  const [on, setOn] = useState(demoOn);
+  const [info, setInfo] = useState(null); // 실행기 응답 (서버 봇·일반 사람 동시 예매는 이게 있어야)
+  const [open, setOpen] = useState(null); // null | 'auto' | 'settings'
+  const [probing, setProbing] = useState(false);
   useEffect(() => {
-    if (!on || !open) return undefined;
+    if (on) return undefined;
     let alive = true;
-    runner('/api/macro').then((s) => alive && setInfo(s)).catch(() => alive && setInfo(null));
+    fetch('/api/v1/demo/config', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((c) => alive && c?.macroButton && setOn(true))
+      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [on, open]);
+  }, [on]);
   if (!on) return null;
+  // 실행기가 켜져 있는지 먼저 물어 보고(최대 2초) 창을 연다 — 바로 실행이 일반 사람 동시 예매를 넣을지 정하려고
+  const openAs = async (mode) => {
+    setProbing(true);
+    const s = await Promise.race([runner('/api/macro').catch(() => null), sleep(2000).then(() => null)]);
+    setInfo(s);
+    setProbing(false);
+    setOpen(mode);
+  };
   return (
     <>
-      <button type="button" className="sb-macro" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <span aria-hidden="true">⚙</span>매크로{info?.running ? ' · 실행 중' : ''}
+      <button type="button" className="sb-macro go" disabled={probing} onClick={() => openAs('auto')}>
+        <span aria-hidden="true">▶</span>{probing ? '준비 중…' : '매크로 바로 실행'}{info?.running ? ' · 실행 중' : ''}
       </button>
-      {open && <MacroDialog runnerOk={!!info} onClose={() => setOpen(false)} />}
+      <button type="button" className="sb-macro" aria-haspopup="dialog" aria-label="매크로 설정" title="매크로 설정"
+        disabled={probing} onClick={() => openAs('settings')}>
+        <span aria-hidden="true">⚙</span>
+      </button>
+      {open && <MacroDialog runnerOk={!!info} auto={open === 'auto'} onClose={() => setOpen(null)} />}
     </>
   );
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function MacroDialog({ runnerOk, onClose }) {
+function MacroDialog({ runnerOk, auto = false, onClose }) {
   const [where, setWhere] = useState('screen'); // screen: 이 탭에서 빨간 커서 · server: 실행기의 봇
   const [wantAdmin, setWantAdmin] = useState(false); // 화면 매크로에서 명절 운행을 만들려고 관리자 로그인을 띄움
   const [st, setSt] = useState(null);
@@ -307,6 +329,26 @@ function MacroDialog({ runnerOk, onClose }) {
     } }));
     onClose();
   };
+  // [▶ 매크로 바로 실행]: 역·열차(첫 예매 가능)·실행기 상태가 채워지면 기본값으로 한 번만 시작. 열차가 없으면 설정 창으로 남는다
+  const fired = useRef(false);
+  const [autoNote, setAutoNote] = useState(auto ? '기본 설정으로 바로 시작하는 중…' : null);
+  useEffect(() => {
+    if (!auto || fired.current) return;
+    if (runnerOk && !st) return; // 실행기 상태를 아직 못 받음
+    if (screenHumans && needLogin && !token) {
+      set('screenHumans', 0); // 관리자 로그인이 필요한 실행기면 일반 사람 없이
+      return;
+    }
+    if (runs === null || !f.from || !f.to) return;
+    if (!f.runId) {
+      fired.current = true;
+      setAutoNote(`${f.date}에 예매할 수 있는 열차가 없어요. 날짜·열차를 골라 [화면 매크로 시작]을 누르세요`);
+      return;
+    }
+    fired.current = true;
+    startScreen();
+  }, [auto, runnerOk, st, runs, f.runId, f.from, f.to, screenHumans, needLogin, token]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const picker = (
     <>
     <div className="mc-grid">
@@ -361,6 +403,7 @@ function MacroDialog({ runnerOk, onClose }) {
             <b>서버 봇</b><span>{runnerOk ? '사재기·botrotate 등을 여러 명의로 + 일반 사람 동시 예매 (화면 없음)' : '매크로 실행기가 꺼져 있어 쓸 수 없어요'}</span>
           </label>
         </div>
+        {autoNote && <div className="alert amber" role="status">{autoNote}</div>}
         {where === 'server' && <p className="mc-warn">발표 시연용이에요. {LOCAL ? <>이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에</> : <>서버의 매크로 실행기가 <b>이 사이트</b>에</>} 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>}
         {error && <div className="alert stop" role="alert">{error.message}</div>}
         {where === 'server' && st?.contestRunning && <div className="alert amber">봇 대회가 진행 중이라 매크로를 시작할 수 없어요.</div>}
