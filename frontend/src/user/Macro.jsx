@@ -106,6 +106,11 @@ function MacroDialog({ onClose }) {
   useEffect(() => {
     runner('/api/macro').then(setSt).catch(setError);
   }, []);
+  // 결제 전 캡챠가 켜져 있으면 새로 만든 봇·가짜 사람 계정(가입 7일 이내)은 모두 결제 직전에 막힌다 → 미리 알림
+  const [captchaOn, setCaptchaOn] = useState(false);
+  useEffect(() => {
+    get('/api/v1/captcha/config').then((c) => setCaptchaOn(!!c?.enabled)).catch(() => {});
+  }, []);
   const needLogin = !!st?.needLogin;
   // 고른 봇이 이 실행기에 없으면(공용 서버는 사재기·botrotate만) 첫 봇으로
   useEffect(() => {
@@ -232,6 +237,13 @@ function MacroDialog({ onClose }) {
         <p className="mc-warn">발표 시연용이에요. {LOCAL ? <>이 PC의 진행 서버가 <b>{st?.baseUrl || '앱'}</b>에</> : <>서버의 매크로 실행기가 <b>이 사이트</b>에</>} 봇을 보내요. 결과는 관리자 화면의 위험 사용자·케이스에서 봐요.</p>
         {error && <div className="alert stop" role="alert">{error.message}</div>}
         {st?.contestRunning && <div className="alert amber">봇 대회가 진행 중이라 매크로를 시작할 수 없어요.</div>}
+        {captchaOn && (
+          <div className="alert amber">
+            <span><b>결제 전 캡챠가 켜져 있어요.</b> 매크로가 만드는 봇과 가짜 사람은 모두 방금 가입한 계정이라(가입 7일 이내) 결제 직전 캡챠에서 <b>둘 다</b> 막혀요
+              (`PAYMENT_CAPTCHA_REQUIRED`). 진짜 사람은 풀 수 있지만 가짜 사람 스크립트는 못 풀어요.
+              봇과 사람을 비교하려면 관리자 운영 설정에서 <code>payment.captcha_enabled</code>를 <b>N</b>으로, 캡챠로 막히는 장면을 보여 줄 땐 <b>Y</b>로 두세요.</span>
+          </div>
+        )}
 
         {needLogin && !token && (
           <form className="mc-login" onSubmit={doLogin}>

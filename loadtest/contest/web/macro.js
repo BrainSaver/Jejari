@@ -224,14 +224,16 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
     current = { bot: bot.name, title: MACROS[bot.name].title + (hoard ? ` · ${hoard.title}` : ''), tag, runId: runId || null, mode,
       accounts: o.accounts, seats: o.seats, humans: o.humans, startedAt: new Date().toISOString(), endedAt: null, code: null,
       stopped: false, compare: null };
+    // 봇이 뜨기 전(한도 해제 중)에도 "실행 중"으로 보이게. 전에는 여기서 running=false가 나가 화면이 끝남(null)으로 남았다 (12-01 서버)
+    starting = true;
     emit({ type: 'state', state: state() });
     say(`${bot.name} (${current.title}) 시작 — 태그 ${tag} · 운행 ${runId || '-'} · 명의 ${o.accounts} × ${o.seats}석 · ${mode}${o.fast ? ' · 시연용 빠르게' : ''}`
       + (o.humans ? ` · 일반 사람 ${o.humans}명이 같은 열차를 동시에` : ''));
-    starting = true;
     try {
       if (b.relax) await relax(token);
-    } finally {
+    } catch (e) {
       starting = false;
+      throw e;
     }
 
     const env = {
@@ -258,6 +260,8 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       };
       launch('humans', 'node', ['run.mjs'], PRACTICE, henv, '[사람] ');
     }
+    starting = false;
+    emit({ type: 'state', state: state() });
   }
 
   /** 프로세스 하나를 띄우고 줄마다 로그. 모두 끝나면 정리·비교 */
@@ -283,7 +287,13 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
       clearTimeout(limit);
       if (buf.trim() && !buf.startsWith('SUMMARY_PRACTICE ')) say(prefix + buf);
       k.code = code ?? -1;
-      if (!alive()) finish();
+      if (!alive()) {
+        finish();
+      } else {
+        // 하나만 끝남 (보통 매크로가 먼저, 사람은 생각하며 천천히). 화면에 "아직 진행 중"을 알린다
+        say(name === 'macro' ? '매크로는 끝났고 일반 사람들이 아직 예매 중입니다…' : '일반 사람들은 끝났고 매크로가 아직 돌고 있습니다…');
+        emit({ type: 'state', state: state() });
+      }
     });
   }
 
