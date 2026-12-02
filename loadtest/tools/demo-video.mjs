@@ -18,8 +18,8 @@
 //   4) 끝: 나눠 보기 (예매 완료 화면 + 관제를 한 화면에)
 // LAYOUT=split: 처음부터 위·아래로 나눠 보고, 예매 뒤 가운데 막대를 내려 관제를 키움 (예전 방식)
 //
-// 마우스 표시(빨간 점·클릭 원)는 없다 (12-02). 관제를 짚을 때만 빨간 네모 테두리가 그 부분을 감싸고 설명이 붙는다.
-// 예매 화면에서는 빨간 표시를 끄고 아래쪽 자막으로만 설명한다 (화면을 가리지 않게).
+// 빨간 점 = 마우스(예매 화면에서도). 관제를 짚을 때는 점이 빨간 네모 테두리로 커져 그 부분을 감싸고 설명이 붙는다 (바깥을 어둡게 하지 않음 — 깜박임 없음).
+// 예매 화면 설명은 아래쪽 자막으로.
 // 녹화 파일: loadtest/results/video/bigdata-<시각>.webm (1920×1080)
 //
 // 준비 (녹화 전, 화면에 안 나옴): 관리자 로그인 → 이 PC 인증 제한 해제 → k6 계정 N개 준비 → 예매할 새 계정 만들고 로그인
@@ -175,8 +175,9 @@ await ctx.addInitScript(() => {
       background:rgba(255,45,45,.88);border:3px solid #fff;box-shadow:0 0 0 2px rgba(255,45,45,.55),0 4px 14px rgba(0,0,0,.35);
       transition-property:left,top,width,height,border-radius,background,border-width,box-shadow;transition-timing-function:cubic-bezier(.3,.7,.2,1);
       transition-duration:.6s;box-sizing:border-box}
+    /* 12-02: 바깥을 어둡게 하던 그림자(화면 전체가 깜박여 보임)는 뺐다. 테두리·빛만 */
     #rec-mark.box{background:rgba(255,45,45,.06);border:5px solid #FF2D2D;border-radius:14px;
-      box-shadow:0 0 0 9999px rgba(8,14,22,.42),0 0 26px rgba(255,45,45,.75)}
+      box-shadow:0 0 26px rgba(255,45,45,.75)}
     #rec-mark.press{transform:scale(.7);transition:transform .12s,left .6s,top .6s}
     #rec-label{position:fixed;z-index:2147483647;pointer-events:none;left:0;top:0;opacity:0;transform:translateY(6px);
       transition:opacity .35s,transform .35s;background:#FF2D2D;color:#fff;font:800 22px/1.3 'Pretendard','Noto Sans KR',sans-serif;
@@ -207,9 +208,7 @@ await ctx.addInitScript(() => {
       add();
       const m = $('rec-mark');
       m.style.transitionDuration = `${ms}ms`;
-      // 마우스 점은 보이지 않게 둔다 (12-02: 빨간 마우스 표시 빼기). 위치만 따라가다 짚을 때 네모 테두리로 나타남
-      m.classList.remove('box');
-      m.classList.add('off');
+      m.classList.remove('box', 'off');
       Object.assign(m.style, { left: `${x - 13}px`, top: `${y - 13}px`, width: '26px', height: '26px' });
       $('rec-label').classList.remove('on');
     },
@@ -232,7 +231,6 @@ await ctx.addInitScript(() => {
       c.classList.toggle('on', !!text);
     },
     click(x, y) {
-      return; // 클릭 원도 표시하지 않음 (12-02)
       add();
       const r = $('rec-ring');
       Object.assign(r.style, { left: `${x - 13}px`, top: `${y - 13}px` });
@@ -248,7 +246,6 @@ await ctx.addInitScript(() => {
       const pad = 12;
       const m = $('rec-mark');
       m.style.transitionDuration = `${ms}ms`;
-      m.classList.remove('off');
       m.classList.add('box');
       Object.assign(m.style, { left: `${b.x - pad}px`, top: `${b.y - pad}px`, width: `${b.width + pad * 2}px`, height: `${b.height + pad * 2}px` });
       const l = $('rec-label');
@@ -318,23 +315,10 @@ async function clickOn(loc, pause = 350) {
   await page.mouse.click(x, y);
   await sleep(250);
 }
-/** 예매 화면 조작: 빨간 점·클릭 원 없이 실제 마우스만 움직여 누른다 */
-async function userClick(loc, pause = 350) {
-  await loc.waitFor({ state: 'visible', timeout: 30000 });
-  await loc.scrollIntoViewIfNeeded().catch(() => {});
-  let b = await stableBox(loc);
-  let [x, y] = center(b);
-  await page.mouse.move(x, y, { steps: 12 });
-  await sleep(pause);
-  b = await stableBox(loc);
-  [x, y] = center(b);
-  await page.mouse.click(x, y);
-  mx = x;
-  my = y;
-  await sleep(250);
-}
+/** 예매 화면 조작도 빨간 커서를 보이며 누른다 (12-02: 커서가 있어야 보기 편함) */
+const userClick = (loc, pause = 350) => clickOn(loc, pause);
 const caption = (t) => page.evaluate((t) => window.__rec.caption(t), t);
-const hideMark = () => page.evaluate(() => window.__rec.hide());
+const hideMark = () => page.evaluate(([x, y]) => window.__rec.dot(x, y, 300), [mx, my]); // 네모·라벨을 접고 커서로
 const setView = async (v, ms = 900) => {
   await page.evaluate((v) => window.__bdView?.(v), v);
   await sleep(ms);
