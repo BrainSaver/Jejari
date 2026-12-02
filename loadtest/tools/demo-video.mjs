@@ -2,12 +2,20 @@
 //
 //   node loadtest/tools/demo-video.mjs
 //
-// 시나리오
-//   1) 아래 관제의 [▶ 몰림 시작 N명] → k6가 이 PC에서 N명을 보냄 (이 PC 실행기 demo-agent.js가 켜져 있어야 함)
-//   2) 위 실제 사용자 화면에서 사람이 직접: 열차 찾기 → 예매하기 → 대기열 → 좌석 → 결제 → 완료
-//   3) 가운데 막대를 내려 아래 관제를 크게 → 숫자를 하나씩 짚음 (빨간 점이 네모 테두리로 커지며 설명)
+// 시나리오 (LAYOUT=win, 기본) — 창 배치: 예매 화면은 왼쪽 크게, 대시보드는 오른쪽 빈 곳에 세로로(숫자만)
+//   1) 오른쪽 대시보드 창의 [▶ 몰림 시작] → 몰려드는 사람 수를 짚음
+//   2) 왼쪽 예매 화면에서 직접 예매 (빨간 표시 없음, 자막만). 대기열에서 기다리는 동안 오른쪽 대기열 숫자를 짚음
+//   3) 예매가 끝나면 대시보드만 크게 → 흐름도·그래프·숫자를 하나씩 짚음
+//   4) 끝: 다시 창 배치 (예매 완료 화면 + 숫자)
+// LAYOUT=full: 대시보드만 크게 → 예매 화면만 크게 → 대시보드만 크게 → 나눠 보기
+//   1) 대시보드만 크게 → [▶ 몰림 시작 N명] → k6가 이 PC에서 N명을 보냄 (이 PC 실행기 demo-agent.js가 켜져 있어야 함)
+//   2) 예매 화면만 크게 (실제 크기보다 조금 키움) → 사람이 직접: 열차 찾기 → 예매하기 → 대기열 → 좌석 → 결제 → 완료
+//   3) 다시 대시보드만 크게 → 숫자를 하나씩 짚음 (빨간 점이 네모 테두리로 커지며 설명)
+//   4) 끝: 나눠 보기 (예매 완료 화면 + 관제를 한 화면에)
+// LAYOUT=split: 처음부터 위·아래로 나눠 보고, 예매 뒤 가운데 막대를 내려 관제를 키움 (예전 방식)
 //
-// 화면의 빨간 점 = 마우스. 짚을 때는 점이 네모로 커져 그 부분을 감싸고, 다음으로 옮길 때 다시 점이 된다.
+// 빨간 점 = 마우스, 관제에서만 보인다. 짚을 때는 점이 네모로 커져 그 부분을 감싸고, 다음으로 옮길 때 다시 점이 된다.
+// 예매 화면에서는 빨간 표시를 끄고 아래쪽 자막으로만 설명한다 (화면을 가리지 않게).
 // 녹화 파일: loadtest/results/video/bigdata-<시각>.webm (1920×1080)
 //
 // 준비 (녹화 전, 화면에 안 나옴): 관리자 로그인 → 이 PC 인증 제한 해제 → k6 계정 N개 준비 → 예매할 새 계정 만들고 로그인
@@ -17,6 +25,7 @@
 //   USERS     몰리는 사람 수 (기본 300, 상한 300)     SPREAD  도착을 흩뜨리는 초 (기본 20)
 //   RUN_ID    운행 (기본 9001)   DATE  그 운행 날짜 (기본 2027-01-07)   FROM·TO  역 ID (기본 서울 3900023 → 부산 3900114)
 //   ADMIN_ID·ADMIN_PW  관리자 (없으면 .env의 JEJARI_ADMIN_BOOTSTRAP_ID·_PASSWORD)
+//   LAYOUT    win(기본, 창 배치) | full(예매 크게 → 관제 크게) | split(위·아래 나눠서)
 //   HEADLESS=1 창 없이 (기본은 창을 띄워 보여 줌)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +54,7 @@ const TO = process.env.TO || '3900114';
 const ADMIN_ID = process.env.ADMIN_ID || env.JEJARI_ADMIN_BOOTSTRAP_ID;
 const ADMIN_PW = process.env.ADMIN_PW || env.JEJARI_ADMIN_BOOTSTRAP_PASSWORD;
 const AGENT = 'http://127.0.0.1:8097';
+const LAYOUT = ['split', 'full'].includes(process.env.LAYOUT) ? process.env.LAYOUT : 'win';
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 const p2 = (n) => String(n).padStart(2, '0');
 const now = new Date();
@@ -136,6 +146,7 @@ if (pp.url().includes('/admin/login')) {
 await pp.evaluate(() => {
   localStorage.setItem('jejari.bigdata.split', '64'); // 처음엔 위(예매)를 크게
   localStorage.setItem('jejari.bigdata.fold', '0');
+  localStorage.removeItem('jejari.bigdata.win'); // 창 배치는 처음 배치로
 });
 const state = await prep.storageState();
 await prep.close();
@@ -164,13 +175,18 @@ await ctx.addInitScript(() => {
     #rec-label.on{opacity:1;transform:none}
     #rec-ring{position:fixed;z-index:2147483646;pointer-events:none;width:26px;height:26px;border-radius:50%;border:3px solid #FF2D2D;opacity:0}
     #rec-ring.go{animation:rec-ring .55s ease-out}
+    #rec-mark.off{opacity:0!important;transition:opacity .25s}
+    #rec-cap{position:fixed;z-index:2147483647;pointer-events:none;left:50%;bottom:44px;transform:translate(-50%,10px);opacity:0;
+      transition:opacity .35s,transform .35s;background:rgba(12,20,31,.86);color:#fff;font:700 26px/1.35 'Pretendard','Noto Sans KR',sans-serif;
+      padding:12px 26px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.35);white-space:nowrap}
+    #rec-cap.on{opacity:1;transform:translate(-50%,0)}
     @keyframes rec-ring{from{opacity:.9;transform:scale(1)}to{opacity:0;transform:scale(3)}}`;
   const add = () => {
     if (document.getElementById('rec-mark')) return;
     const st = document.createElement('style');
     st.textContent = css;
     document.head.appendChild(st);
-    for (const id of ['rec-ring', 'rec-mark', 'rec-label']) {
+    for (const id of ['rec-ring', 'rec-mark', 'rec-label', 'rec-cap']) {
       const d = document.createElement('div');
       d.id = id;
       document.body.appendChild(d);
@@ -182,9 +198,22 @@ await ctx.addInitScript(() => {
       add();
       const m = $('rec-mark');
       m.style.transitionDuration = `${ms}ms`;
-      m.classList.remove('box');
+      m.classList.remove('box', 'off');
       Object.assign(m.style, { left: `${x - 13}px`, top: `${y - 13}px`, width: '26px', height: '26px' });
       $('rec-label').classList.remove('on');
+    },
+    // 빨간 표시 끄기 (예매 화면을 조작하는 동안)
+    hide() {
+      add();
+      $('rec-mark').classList.add('off');
+      $('rec-label').classList.remove('on');
+    },
+    // 아래쪽 자막 (빨간색 아님). null이면 내림
+    caption(text) {
+      add();
+      const c = $('rec-cap');
+      if (text) c.textContent = text;
+      c.classList.toggle('on', !!text);
     },
     click(x, y) {
       add();
@@ -271,6 +300,27 @@ async function clickOn(loc, pause = 350) {
   await page.mouse.click(x, y);
   await sleep(250);
 }
+/** 예매 화면 조작: 빨간 점·클릭 원 없이 실제 마우스만 움직여 누른다 */
+async function userClick(loc, pause = 350) {
+  await loc.waitFor({ state: 'visible', timeout: 30000 });
+  await loc.scrollIntoViewIfNeeded().catch(() => {});
+  let b = await stableBox(loc);
+  let [x, y] = center(b);
+  await page.mouse.move(x, y, { steps: 12 });
+  await sleep(pause);
+  b = await stableBox(loc);
+  [x, y] = center(b);
+  await page.mouse.click(x, y);
+  mx = x;
+  my = y;
+  await sleep(250);
+}
+const caption = (t) => page.evaluate((t) => window.__rec.caption(t), t);
+const hideMark = () => page.evaluate(() => window.__rec.hide());
+const setView = async (v, ms = 900) => {
+  await page.evaluate((v) => window.__bdView?.(v), v);
+  await sleep(ms);
+};
 async function spot(loc, label, hold = 2600) {
   await loc.waitFor({ state: 'visible', timeout: 15000 });
   const b = await stableBox(loc);
@@ -298,35 +348,49 @@ log('촬영 시작');
 try {
 await sleep(1200);
 
-// 1) 몰림 시작
+// 1) 몰림 시작 (full: 대시보드만 크게 · win: 오른쪽 대시보드 창에서)
+if (LAYOUT === 'full') await setView('board', 1200);
+if (LAYOUT === 'win') await setView('win', 1200);
+const kpi = (i) => page.locator('.bd-kpi').nth(i);
 await clickOn(page.locator('.bd-board-head button:has-text("몰림 시작")'), 600);
 log(`몰림 시작 ${USERS}명`);
 await sleep(2500);
-await spot(page.locator('.bd-side .bd-card').nth(1), `지금 ${USERS}명이 한꺼번에 예매하러 몰려요`, 2600);
+await spot(LAYOUT === 'win' ? kpi(6) : page.locator('.bd-side .bd-card').nth(1), `지금 ${USERS}명이 한꺼번에 예매하러 몰려요`, 2600);
 
-// 2) 위 화면에서 직접 예매
-await clickOn(fr.locator('button:has-text("열차 찾기")'));
+// 2) 사용자 화면에서 직접 예매 (빨간 표시 없이, 아래 자막만)
+await hideMark();
+if (LAYOUT === 'full') await setView('user', 1200);
+await caption('그 사이 실제 사용자 화면에서 직접 예매해 볼게요');
+await sleep(1600);
+await userClick(fr.locator('button:has-text("열차 찾기")'));
 const card = fr.locator(`[data-run-id="${RUN_ID}"]`);
 await card.waitFor({ timeout: 20000 });
 await sleep(900);
-await clickOn(card.locator('button', { hasText: /^예매하기$/ }), 500);
+await userClick(card.locator('button', { hasText: /^예매하기$/ }), 500);
 log('예매하기 → 대기열');
-await sleep(1500);
+await sleep(1200);
 if (framePath().includes('/queue') || !framePath().includes('/seats')) {
-  await spot(page.locator('.bd-user-view'), '나도 같은 대기열에 줄 섰어요', 2200).catch(() => {});
+  await caption(`나도 ${USERS}명과 같은 대기열에 줄 섰어요`);
+  if (LAYOUT === 'win') {
+    // 기다리는 동안 오른쪽 숫자를 짚는다 (대시보드 쪽이라 빨간 표시 사용)
+    await sleep(800);
+    await spot(kpi(1), '대기열 — 지금 같이 기다리는 사람', 2400).catch(() => {});
+    await hideMark();
+  }
 }
 await waitPath((p) => p.startsWith(`/runs/${RUN_ID}/seats`), 180000, '대기열');
 log('좌석 화면');
+await caption('차례가 되어 좌석을 골라요');
 await fr.locator('button.seat.free >> visible=true').first().waitFor({ timeout: 20000 });
 await sleep(1200);
-// 300명이 같은 열차를 동시에 사서 고른 좌석을 먼저 뺏길 수 있다 → 안내가 뜨면 다른 빈 좌석으로 다시 (사람도 그렇게 함)
+// 사람이 많으면 고른 좌석을 먼저 뺏길 수 있다 → 안내가 뜨면 다른 빈 좌석으로 다시 (사람도 그렇게 함)
 for (let tryNo = 1; ; tryNo++) {
   const seats = fr.locator('button.seat.free >> visible=true');
   const n = await seats.count();
   if (!n) throw new Error('빈 좌석이 없음 (매진)');
-  await clickOn(seats.nth(Math.min(n - 1, Math.floor(Math.random() * Math.min(n, 12)))), 450);
+  await userClick(seats.nth(Math.min(n - 1, Math.floor(Math.random() * Math.min(n, 12)))), 450);
   await sleep(500);
-  await clickOn(fr.locator('button:visible', { hasText: /좌석 잡기/ }).first(), 400);
+  await userClick(fr.locator('button:visible', { hasText: /좌석 잡기/ }).first(), 400);
   // 결제 화면으로 넘어가거나, 안내가 뜨고 버튼이 다시 눌리는 상태가 될 때까지 (서버가 바쁘면 "좌석 잡는 중…"이 오래 감)
   const t1 = Date.now();
   let moved = false;
@@ -344,37 +408,48 @@ for (let tryNo = 1; ; tryNo++) {
     log(`  좌석 잡기 ${tryNo}번째 안 됨: ${alert.join(' / ').slice(0, 120) || '(안내 없음)'}`);
     await page.screenshot({ path: path.join(OUT, `seat-fail-${tryNo}.png`) });
     if (tryNo >= 4) throw e;
+    await caption('다른 사람이 먼저 잡았어요 — 다른 좌석으로');
     await sleep(800);
   }
 }
 log('결제 화면');
+await caption('좌석을 잡았어요 — 결제');
 await sleep(1500);
-await clickOn(fr.locator('button:visible', { hasText: /결제하기$/ }).first(), 600);
+await userClick(fr.locator('button:visible', { hasText: /결제하기$/ }).first(), 600);
 await waitPath((p) => p.endsWith('/result'), 40000, '결제');
 log('결제 결과');
-await sleep(1800);
+await sleep(1200);
 const resultText = await fr.locator('main').innerText().catch(() => '');
 ok = !/승인 안 됨|실패|막혔|제한/.test(resultText.slice(0, 400));
-await spot(page.locator('.bd-user-view'), ok ? '예매 완료! 몰리는 중에도 내 표는 정상으로' : '결제 결과', 2800);
+await caption(ok ? '예매 완료! 몰리는 중에도 내 표는 정상으로' : '결제 결과');
+await sleep(3200);
+await caption(null);
 
-// 3) 아래 관제를 크게
-const bar = page.locator('.bd-bar');
-const bb = await bar.boundingBox();
-await moveTo(bb.x + bb.width / 2, bb.y + bb.height / 2, 700);
-await page.mouse.down();
-const toY = H * 0.3;
-for (let i = 1; i <= 30; i++) {
-  const y = bb.y + bb.height / 2 + ((toY - (bb.y + bb.height / 2)) * i) / 30;
-  await page.mouse.move(mx, y);
-  await page.evaluate(([x, y]) => window.__rec.dot(x, y, 30), [mx, y]);
-  await sleep(25);
+// 3) 관제를 크게
+if (LAYOUT === 'full' || LAYOUT === 'win') {
+  await setView('board', 1400);
+  await page.evaluate(([x, y]) => window.__rec.dot(x, y, 400), [W / 2, H / 2]);
+  mx = W / 2;
+  my = H / 2;
+  await sleep(500);
+} else {
+  const bar = page.locator('.bd-bar');
+  const bb = await bar.boundingBox();
+  await moveTo(bb.x + bb.width / 2, bb.y + bb.height / 2, 700);
+  await page.mouse.down();
+  const toY = H * 0.3;
+  for (let i = 1; i <= 30; i++) {
+    const y = bb.y + bb.height / 2 + ((toY - (bb.y + bb.height / 2)) * i) / 30;
+    await page.mouse.move(mx, y);
+    await page.evaluate(([x, y]) => window.__rec.dot(x, y, 30), [mx, y]);
+    await sleep(25);
+  }
+  my = toY;
+  await page.mouse.up();
+  await sleep(1400);
 }
-my = toY;
-await page.mouse.up();
-await sleep(1400);
 log('관제 짚기');
 
-const kpi = (i) => page.locator('.bd-kpi').nth(i);
 await spot(kpi(0), '초당 요청 — 지금 서버로 몰리는 양', 2800);
 await spot(kpi(1), '대기열 — 순서대로 줄 세워 받음', 2600);
 await spot(page.locator('.bd-flow'), '요청 하나하나가 점: 사용자 → 업무 → 앱 → Redis·Oracle·MongoDB·Kafka', 3600);
@@ -384,7 +459,16 @@ await spot(kpi(5), '행동 로그 — Kafka → MongoDB로 한 건도 안 놓치
 await spot(page.locator('.bd-charts'), '몰린 순간부터의 흐름', 2800);
 await spot(page.locator('.bd-side .bd-card').nth(0), '좌석이 실시간으로 팔려 나감', 2600);
 await spot(page.locator('.bd-side .bd-card').nth(2), '이 서버 실측: 동시 600명 · 오류 0%', 3000);
-await moveTo(W / 2, H * 0.62, 900);
+// 4) 끝: 예매 완료 화면과 관제를 한 화면에
+if (LAYOUT === 'full' || LAYOUT === 'win') {
+  await hideMark();
+  await setView(LAYOUT === 'win' ? 'win' : 'split', 1600);
+  await caption('예매 완료 화면과 그 순간의 서버 — 한 화면에');
+  await sleep(3500);
+  await caption(null);
+} else {
+  await moveTo(W / 2, H * 0.62, 900);
+}
 await sleep(2000);
 } catch (e) {
   failed = e;
