@@ -1,0 +1,68 @@
+[
+ {
+  "n": 1,
+  "id": "system",
+  "title": "시스템 구조 — 무엇이 무엇과 이야기하나",
+  "file": "png/01-system.png"
+ },
+ {
+  "n": 2,
+  "id": "deploy",
+  "title": "배포 구조 — 클라우드 VM 한 대에 전부",
+  "file": "png/02-deploy.png"
+ },
+ {
+  "n": 3,
+  "id": "erd-map",
+  "title": "ERD 한눈에 — 12개 영역, 저장소 3종",
+  "file": "png/03-erd-map.png"
+ },
+ {
+  "n": 4,
+  "id": "erd-core",
+  "title": "ERD 상세 ① — 예매 핵심 (Oracle)",
+  "file": "png/04-erd-core.png"
+ },
+ {
+  "n": 5,
+  "id": "erd-trust",
+  "title": "ERD 상세 ② — 이벤트 신뢰성 · 위험 점수 · 녹화",
+  "file": "png/05-erd-trust.png"
+ },
+ {
+  "n": 6,
+  "id": "booking-seq",
+  "title": "예매 한 번의 흐름 — 줄 서기부터 확정까지",
+  "file": "png/06-booking-seq.png"
+ },
+ {
+  "n": 7,
+  "id": "state",
+  "title": "예약 상태 — 다섯 개, 앞으로만 간다",
+  "file": "png/07-state.png"
+ },
+ {
+  "n": 8,
+  "id": "events",
+  "title": "이벤트 흐름 — 잃지 않고, 두 번 하지 않고, 순서는 지킨다",
+  "file": "png/08-events.png"
+ },
+ {
+  "n": 9,
+  "id": "seat-hold",
+  "title": "좌석 선점 — 두 단계 판정, DB를 지키는 쪽을 골랐다",
+  "file": "png/09-seat-hold.png"
+ },
+ {
+  "n": 10,
+  "id": "bots",
+  "title": "봇·매크로 — 막고, 잡고, 돕는 세 층",
+  "file": "png/10-bots.png"
+ },
+ {
+  "n": 11,
+  "id": "ops",
+  "title": "장애를 버티는 법 — 멈추더라도 틀리지 않게",
+  "file": "png/11-ops.png"
+ }
+]
