@@ -238,10 +238,15 @@ export const SCENARIOS = [
         return { blocked: true, final: `화면 없는 선점이 거절됐어요 (${errCode(e)})` };
       }
       ui.log(`API로 좌석 #${seat.seatId} 선점 (예약 ${resv.reservationId}) — 이 세션에는 화면 녹화가 없음`);
-      for (let left = 17; left > 0; left -= 1) {
+      for (let left = 18; left > 0; left -= 1) {
         ui.step(`서버가 "녹화 없는 선점"을 알아보기를 기다림 ${left}초`);
         await k.wait(1000);
       }
+      // 서버는 선점 15초 뒤부터 센다. 그 전에 1분 배치가 0점으로 계산하고 "다시 계산할 목록"에서 빼면, 결제 직전 계산(RiskScoreNow)은
+      // 목록에 있는 대상만 보므로 그대로 통과했다 (12-02 촬영) → 조회를 한 번 더 보내 목록에 다시 올린 뒤 결제
+      await s.get(searchPath(k.o)).catch(() => {});
+      ui.log('API로 다시 조회 → 결제');
+      await k.wait(3000);
       const card = `4111${String(Number(k.tokenClaims()?.sub || 1) % 1e11).padStart(11, '0')}1`;
       for (let i = 0; i < 2; i++) {
         try {
