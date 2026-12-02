@@ -1003,9 +1003,10 @@ Kafka at-least-once 대응. 이미 처리한 이벤트는 skip → 멱등 소비
 | `initial_rank` | Long |  | 시스템 | 조정 전 순번 | 조정이 의도대로 됐는지 검증 |
 | `adjusted_rank` | Long |  | 시스템 | 조정 후 순번 |  |
 | `admitted_at` | Date |  | 시스템 | 입장 시각 | 실제 대기 시간 vs 예상 대기 시간 비교 |
+| `left_at` | Date |  | 시스템 | 이탈 시각 (left_reason = LEFT일 때) | 관리자 "대기열 다시 보기"(A-04)가 이 시각에 그 사람을 줄에서 뺌 (v47) |
 | `left_reason` | String |  | 시스템 | ADMITTED / TIMEOUT / LEFT / REJECTED_DUPLICATE | 이탈률, 중복 대기 차단 |
 
-> **제약·비고** 인덱스: { run_id: 1, entered_at: 1 } (순번 조정 검증) · TTL { expire_at: 1 }, expireAfterSeconds: 0 · 점선은 논리 참조 · 절차: concurrency.md §13
+> **제약·비고** 인덱스: { run_id: 1, entered_at: 1 } (순번 조정 검증) · { run_id: 1, member_id: 1 } ix_run_member (입장·이탈 때 그 회원의 진입 문서를 찾아 갱신) · { left_reason: 1, entered_at: 1 } ix_open_entered (5분마다 결과 없는 오래된 진입을 TIMEOUT으로) · TTL { expire_at: 1 }, expireAfterSeconds: 0 · 적재는 Kafka 없이 앱이 MongoDB에 직접 비동기 저장(MongoQueueLogSink, 진입 한 번 = 문서 한 개) · 점선은 논리 참조 · 절차: concurrency.md §13
 
 ### 4.8 가상 데이터
 
@@ -1286,7 +1287,7 @@ CCTV 녹화 단위. 로그인 세션과 1:1. 평시 샘플링, 위험 사용자�
 | 컬렉션 | 인덱스 | 보관 (`expire_at` + TTL `expireAfterSeconds: 0`) | 적재 |
 |---|---|---|---|
 | behavior_log | `{ci_hash: 1, ts: -1}`, `{run_id: 1, ts: 1}`, `{expire_at: 1}` TTL. 타임라인(ADM-05)용 `{member_id: 1, ts: 1}` | `ts` + 180일 | 앱 → Kafka `jejari.behavior` → insertMany 1000건 |
-| queue_log | `{expire_at: 1}` TTL. 순번 검증용 `{run_id: 1, entered_at: 1}` | `entered_at` + 30일 | 같은 경로 |
+| queue_log | `{expire_at: 1}` TTL. 순번 검증용 `{run_id: 1, entered_at: 1}`, 갱신용 `{run_id: 1, member_id: 1}`, TIMEOUT 표시용 `{left_reason: 1, entered_at: 1}` (v47, 앱 기동 때도 만듦) | `entered_at` + 30일 | **Kafka를 거치지 않고** 앱이 MongoDB에 직접 비동기 저장 (전용 스레드, 큐 5만 건, 최대 500건씩 bulk). `ENTERED`·`REJECTED_DUPLICATE`는 insert, `ADMITTED`·`LEFT`는 같은 문서 갱신. 위험 점수에 쓰지 않는 분석 기록이라 큐가 차거나 저장이 실패하면 버림 (앱이 갑자기 죽으면 1초 이내 분량 유실) |
 | login_attempt | `{ip_hash: 1, ts: -1}`, `{email_hash: 1, ts: -1}`, `{expire_at: 1}` TTL | `ts` + 30일 | 로그인 처리 중 비동기 |
 
 
@@ -1303,6 +1304,8 @@ CCTV 녹화 단위. 로그인 세션과 1:1. 평시 샘플링, 위험 사용자�
 | `queue:active:{runId}` | ZSET | 입장한 회원, score=토큰 만료 시각 | | QUE-03 |
 | `queue:throughput:{runId}` | STRING | 초당 입장 수 | | QUE-02 |
 | `queue:pass:{runId}:{memberId}` | STRING | 입장 토큰 | `queue.pass_ttl_sec` | QUE-03·04 |
+| `queue:passext:{runId}:{memberId}` | STRING | 토큰을 이미 한 번 연장했다는 표시(값 1). 연장은 1회만 (v47) | 연장된 토큰과 같음 (`queue.pass_extend_sec`) | QUE-03 |
+| `queue:runs` | SET | 줄 선 사람·입장 중인 사람이 있는 운행 목록. 입장 스케줄러가 이 운행만 처리. 비면 admit.lua가 빼고 reconcile.lua가 1분마다 맞춤 (v47) | 없음 | QUE-02 |
 | `idem:{memberId}:{key}` | STRING | reservation_id | `idem.ttl_sec` | RSV-02 |
 | `idem:pay:{reservationId}:{key}` | STRING | payment_id | `idem.ttl_sec` | PAY-01 |
 | `seat:hold:{runId}:{seatId}:{segNo}` | STRING | `R` / `SOLD:R` / `REOFFER:R` | 결제 기한 / 출발 시각 / 60초 | RSV-02, PAY-02, CNL-02, WL-03 |

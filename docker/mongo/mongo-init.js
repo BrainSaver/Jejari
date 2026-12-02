@@ -36,6 +36,8 @@ ensure('behavior_log', [
 // 대기열 로그 (entered_at + 30일)
 ensure('queue_log', [
   [{ run_id: 1, entered_at: 1 }, { name: 'ix_run_entered' }], // 순번 검증
+  [{ run_id: 1, member_id: 1 }, { name: 'ix_run_member' }], // 입장·이탈 때 그 진입 문서 찾기 (MongoQueueLogSink, ERD v47)
+  [{ left_reason: 1, entered_at: 1 }, { name: 'ix_open_entered' }], // 결과 없는 오래된 진입 → TIMEOUT 표시 (ERD v47)
   [{ expire_at: 1 }, Object.assign({ name: 'ttl_expire_at' }, TTL)],
 ]);
 

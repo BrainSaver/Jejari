@@ -26,6 +26,8 @@ public class PolicyProvider implements PolicyBounds {
 	public static final String ENTRY_TTL_SEC = "queue.entry_ttl_sec";
 	public static final String PENALTY_MS_PER_POINT = "risk.penalty_ms_per_point";
 	public static final String MEMBER_PENALTY_RULE = "risk.member_penalty_rule";
+	/** queue_log(MongoDB) 보관 일수. expire_at = entered_at + 이 값 (ERD v10) */
+	public static final String LOG_RETENTION_DAYS = "queue_log.retention_days";
 
 	private static final Map<String, String> DEFAULTS = Map.of(
 			ADMIT_PER_SEC, "200",
@@ -33,7 +35,8 @@ public class PolicyProvider implements PolicyBounds {
 			PASS_EXTEND_SEC, "300",
 			ENTRY_TTL_SEC, "3600",
 			PENALTY_MS_PER_POINT, "1000",
-			MEMBER_PENALTY_RULE, "MAX");
+			MEMBER_PENALTY_RULE, "MAX",
+			LOG_RETENTION_DAYS, "30");
 
 	private record Cached(String value, long expiresAtNanos) {}
 

@@ -1,4 +1,4 @@
--- 제자리 Oracle DDL (ERD 편집기에서 생성, 스키마 v46)
+-- 제자리 Oracle DDL (ERD 편집기에서 생성, 스키마 v47)
 -- 공통 컬럼 created_at, updated_at 자동 포함 (수정 없는 테이블은 updated_at 생략) · 제약 이름은 30자 이내로 축약
 -- 상태 코드 CHECK 제약은 컬럼 설명이 "A / B / C" 형식일 때 자동 생성
 -- 확장 예정이라 제외: ticket_transfer, member_push_token, password_reset_token, common_code
@@ -1456,6 +1456,7 @@ INSERT INTO app_policy (policy_key, policy_value, version, value_type, descripti
 INSERT INTO app_policy (policy_key, policy_value, version, value_type, description) VALUES ('payment.captcha_enabled', 'N', 1, 'STRING', 'Y면 결제 전 캡챠(Cloudflare Turnstile) 사용, N이면 끔. .env에 Turnstile 키가 있어야 실제로 켜짐 (concurrency.md §7.5-8)');
 INSERT INTO app_policy (policy_key, policy_value, version, value_type, description) VALUES ('risk.rule.instant_step_window_sec', '3600', 1, 'NUMBER', '사람 손으로 불가능한 단계 속도를 그 자리에서 셀 때 명의별 횟수를 들고 있는 시간(초, 60~86400). 기준은 risk.rule.inhuman_step_ms·inhuman_step.t1');
 INSERT INTO app_policy (policy_key, policy_value, version, value_type, description) VALUES ('demo.macro_button', 'N', 1, 'STRING', 'Y면 사용자 화면의 [매크로 바로 실행] 버튼이 모든 방문자에게 보임(발표·리허설 동안만), N이면 ?demo=1로 연 브라우저만');
+INSERT INTO app_policy (policy_key, policy_value, version, value_type, description) VALUES ('queue.pass_extend_sec', '300', 1, 'NUMBER', '입장 토큰(좌석 고르는 시간) 1회 연장 길이(초, 60~1800)');
 INSERT INTO group_fee_policy (fee_policy_id, min_minutes_before, max_minutes_before, fee_rate, fixed_amount, description) VALUES (1, 2880, NULL, NULL, 400, '출발 2일 전까지 1인 400원');
 INSERT INTO group_fee_policy (fee_policy_id, min_minutes_before, max_minutes_before, fee_rate, fixed_amount, description) VALUES (2, 0, 2880, 0.1, NULL, '1일 전 ~ 출발 전 10%');
 INSERT INTO group_fee_policy (fee_policy_id, min_minutes_before, max_minutes_before, fee_rate, fixed_amount, description) VALUES (3, -20, 0, 0.15, NULL, '출발 후 20분까지 15%');

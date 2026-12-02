@@ -2,7 +2,7 @@
 
 명절 열차 공정 예매 시스템의 전체 데이터 구조입니다. 짧은 시간에 몰리는 예매 트래픽을 대기열로 제어하고, 좌석을 중복 없이 공정한 순서로 판매하며, 되팔이·반복 취소가 의심되는 이용자를 행동 데이터로 찾아 대기 순번을 뒤로 미루고 CCTV처럼 되돌아볼 수 있게 하는 데 필요한 테이블을 모았습니다.
 
-> 스키마 v46 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-12-01
+> 스키마 v47 · ERD 편집기(`docs/erd/jejari-erd.html`)에서 생성 · 생성일 2026-12-02
 > 이 문서는 편집기에서 자동 생성됩니다. 내용을 바꾸려면 편집기 HTML을 고친 뒤 `node tools/erd-md.js`로 다시 만드세요.
 > 예매·결제·취소·이벤트 발행의 트랜잭션 순서와 SQL은 [동시성 절차](concurrency.md)에 있습니다. 비고의 `§` 번호가 그 문서의 절입니다.
 
@@ -39,7 +39,7 @@
 | 테이블 | 65개 (운영 61 + 확장 예정 4) |
 | 저장소 | Oracle 48 · MongoDB 12 · Redis 1 · 확장 예정 4 |
 | 빅데이터 (대량 적재) | 11개 |
-| 컬럼 | 580개 |
+| 컬럼 | 583개 |
 | 관계 (FK) | 95개 (Oracle 제약 68 · 논리 참조 22) |
 
 | 영역 | 저장소 | 테이블 |
@@ -636,6 +636,7 @@ Oracle
 | payment.captcha_enabled | N | 1 | STRING | Y면 결제 전 캡챠(Cloudflare Turnstile) 사용, N이면 끔. .env에 Turnstile 키가 있어야 실제로 켜짐 (concurrency.md §7.5-8) |
 | risk.rule.instant_step_window_sec | 3600 | 1 | NUMBER | 사람 손으로 불가능한 단계 속도를 그 자리에서 셀 때 명의별 횟수를 들고 있는 시간(초, 60~86400). 기준은 risk.rule.inhuman_step_ms·inhuman_step.t1 |
 | demo.macro_button | N | 1 | STRING | Y면 사용자 화면의 [매크로 바로 실행] 버튼이 모든 방문자에게 보임(발표·리허설 동안만), N이면 ?demo=1로 연 브라우저만 |
+| queue.pass_extend_sec | 300 | 1 | NUMBER | 입장 토큰(좌석 고르는 시간) 1회 연장 길이(초, 60~1800) |
 
 <a id="common-code"></a>
 #### `common_code` 공통 코드 (확장)
@@ -2194,9 +2195,10 @@ MongoDB · 🅱 빅데이터
 | `initial_rank` | Long |  | 시스템 | 조정 전 순번 | 조정이 의도대로 됐는지 검증 |
 | `adjusted_rank` | Long |  | 시스템 | 조정 후 순번 |  |
 | `admitted_at` | Date |  | 시스템 | 입장 시각 | 실제 대기 시간 vs 예상 대기 시간 비교 |
+| `left_at` | Date |  | 시스템 | 이탈 시각 (left_reason = LEFT일 때) | 관리자 "대기열 다시 보기"(A-04)가 이 시각에 그 사람을 줄에서 뺌 |
 | `left_reason` | String |  | 시스템 | ADMITTED / TIMEOUT / LEFT / REJECTED_DUPLICATE | 이탈률, 중복 대기 차단 |
 
-> **제약·비고** 인덱스: { run_id: 1, entered_at: 1 } (순번 조정 검증) · TTL { expire_at: 1 }, expireAfterSeconds: 0 · 점선은 논리 참조 · 절차: concurrency.md §13
+> **제약·비고** 인덱스: { run_id: 1, entered_at: 1 } (순번 조정 검증) · { run_id: 1, member_id: 1 } ix_run_member (입장·이탈 때 그 회원의 진입 문서를 찾아 갱신) · { left_reason: 1, entered_at: 1 } ix_open_entered (5분마다 결과 없는 오래된 진입을 TIMEOUT으로) · TTL { expire_at: 1 }, expireAfterSeconds: 0 · 적재는 Kafka 없이 앱이 MongoDB에 직접 비동기 저장(MongoQueueLogSink, 진입 한 번 = 문서 한 개) · 점선은 논리 참조 · 절차: concurrency.md §13
 
 **관계** member_id → [`member`](#member) · run_id → [`train_run`](#train-run) · session_id → [`auth_session`](#auth-session)
 
@@ -2220,7 +2222,9 @@ Redis
 | `queue:member:{memberId}` | STRING+TTL |  | 시스템 | 값: {runId}\|{queue member}\|{ciHash} | 회원당 동시 대기 1개. 여러 탭으로 여러 자리 점유 방지, 이탈 시 지울 member와 queue:ci 항목 찾기. 만료는 app_policy queue.entry_ttl_sec |
 | `queue:ci:{ciHash}` | ZSET |  | 시스템 | member=memberId, score=만료 시각 | CI당 동시 대기 1개. 진입 전 ZREMRANGEBYSCORE로 만료 멤버 정리 |
 | `queue:throughput:{runId}` | STRING |  | 시스템 | 초당 입장 처리 수 | 예상 대기시간 = 내 순번 ÷ 처리량 |
+| `queue:runs` | SET |  | 시스템 | 줄 선 사람이나 입장 중인 사람이 있는 운행 ID 목록. 만료 없음 (비면 admit.lua가 빼고 reconcile.lua가 1분마다 맞춤) | 입장 스케줄러가 판매 중 운행 전체가 아니라 이 운행만 처리 |
 | `queue:pass:{runId}:{memberId}` | STRING+TTL |  | 시스템 | 입장 토큰 (대기열 통과 증명) | 좌석 조회·선점 API가 토큰을 검사해야 대기열 우회 차단 |
+| `queue:passext:{runId}:{memberId}` | STRING+TTL |  | 시스템 | 입장 토큰을 한 번 연장했다는 표시(값 1). TTL = 연장된 토큰과 같아 함께 사라짐 | 연장은 1회만 (두 번째는 QUEUE_EXTEND_USED) |
 | `seat:hold:{runId}:{seatId}:{segNo}` | STRING+TTL |  | 시스템 | 값: reservation_id (HOLD), SOLD:reservation_id (확정), REOFFER:reservation_id (대기자 제안 대기) | 만료 = pay_deadline_at + reservation.hold_release_grace_sec (HOLD·제안. 마감 직후에도 키가 남아 스캐너가 REOFFER로 바꿔 대기자 우선, concurrency.md §9), SOLD는 출발 시각, REOFFER는 waitlist.reoffer_hold_sec. 결제 가능 여부는 DB의 pay_deadline_at이 판정. 해제·연장은 값이 일치할 때만 (compare-and-delete) |
 | `limit:{runId}:{ciHash}` | STRING |  | 시스템 | 구매 매수 | DB 조회 없이 1차 차단 |
 | `limit:event:{saleEventId}:{ciHash}` | STRING |  | 시스템 | 명절 전체 구매 매수 | PER_HOLIDAY 제한의 빠른 체크 |
@@ -2630,6 +2634,7 @@ Oracle
 | v44 | 결제 전 캡챠: app_policy payment.captcha_enabled(Y/N, 기본 N) · Redis captcha:fail·captcha:pending (길동현 요청). 테이블 변경 없음. 기존 DB는 db/patch/v44.sql |
 | v45 | 사람 손으로 불가능한 단계 속도를 그 자리에서 (강동균): Redis risk:seatview:{memberId}:{runId}(좌석표 본 시각, 30분)·risk:fast:{ciHash}(1초 미만 단계 횟수), app_policy risk.rule.instant_step_window_sec 3600. 좌석표→선점·선점→결제가 1초 미만인 두 번째에 선점·결제를 바로 막음 (concurrency.md §2.1, §7.5). DB는 db/patch/v45.sql |
 | v46 | 발표 시연 버튼 스위치 (강동균, 팀장 요청): app_policy demo.macro_button(Y/N, 기본 N) — Y면 [매크로 바로 실행]이 모든 방문자에게. 테이블 변경 없음. 기존 DB는 db/patch/v46.sql |
+| v47 | 대기열 기록·토큰 연장 (김성원 요청, 강동균 반영): queue_log.left_at(이탈 시각, 대기열 다시 보기) · queue_log 인덱스 2개(ix_run_member·ix_open_entered) · app_policy queue.pass_extend_sec(300) · Redis 키 queue:runs·queue:passext. 이미 코드에서 쓰던 것을 ERD에 반영, Oracle 테이블 변경 없음. 기존 DB는 db/patch/v47.sql (app_policy 행 1개) |
 
 ## 참고 자료
 
