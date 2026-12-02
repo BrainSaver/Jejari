@@ -304,7 +304,15 @@ async function stableBox(loc) {
 }
 async function clickOn(loc, pause = 350) {
   await loc.waitFor({ state: 'visible', timeout: 30000 });
-  await loc.scrollIntoViewIfNeeded().catch(() => {});
+  // 누를 것을 화면 가운데까지 부드럽게 끌어내려 보여 준 뒤 누른다 (12-02: 예매 화면 아래가 잘려 버튼이 안 보이던 것)
+  const moved = await loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const h = el.ownerDocument.defaultView.innerHeight;
+    if (r.top >= h * 0.2 && r.bottom <= h * 0.8) return false;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return true;
+  }).catch(() => false);
+  if (moved) await sleep(900);
   let b = await stableBox(loc);
   await moveTo(...center(b));
   await sleep(pause);
