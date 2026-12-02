@@ -11,7 +11,7 @@
 //   2. 저장 키: 원본(fairrail-erd-v1)과 다른 키를 써서, 같은 브라우저에서 원본을 고쳐 둔 내용이나
 //      옛 배치가 발표 화면에 섞이지 않게 한다. 항상 최신 스키마(패치 전부 적용)로 열린다
 //   3. 밝은 화면 고정 (컴퓨터가 어두운 모드여도 한지 바탕)
-// ERD가 바뀌면 이 명령만 다시 돌리면 된다.
+// ERD가 바뀌면 이 명령만 다시 돌리면 된다. 같은 내용을 site/public/erd.html(jejari.pages.dev/erd)에도 쓴다.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -19,6 +19,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'docs/erd/jejari-erd.html');
 const OUT = path.join(ROOT, 'docs/발표/erd-발표.html');
+const SITE_OUT = path.join(ROOT, 'site/public/erd.html');
 let html = fs.readFileSync(SRC, 'utf8');
 
 const swap = (from, to, what) => {
@@ -80,4 +81,6 @@ swap('<title>제자리 ERD</title>', '<title>제자리 ERD · 발표</title>', '
 const ver = (html.match(/\{v:(\d+),tables:V\d+_TABLES,ops:V\d+_OPS\} \];/) || [])[1];
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html);
-console.log(`docs/발표/erd-발표.html — 스키마 v${ver} (원본: docs/erd/jejari-erd.html)`);
+// 문서 사이트 https://jejari.pages.dev/erd 에서 이 화면만 단독으로 뜨게 같은 내용을 둔다 (PPT에 띄우는 용도)
+fs.writeFileSync(SITE_OUT, html);
+console.log(`docs/발표/erd-발표.html, site/public/erd.html — 스키마 v${ver} (원본: docs/erd/jejari-erd.html)`);

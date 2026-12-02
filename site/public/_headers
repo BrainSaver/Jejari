@@ -11,3 +11,12 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cross-Origin-Opener-Policy: same-origin
+
+# 발표용 ERD(/erd, tools/erd-present.js가 만듦)는 PPT 웹 뷰어 추가 기능처럼 다른 출처 iframe에 넣어 띄우므로 어디서든 넣을 수 있게 함.
+# 로그인·PIN 입력이 없는 읽기 전용 화면이라 클릭재킹 걱정이 없음. 위 /* 규칙의 CSP를 떼고(!) frame-ancestors 없는 CSP로 바꿈.
+/erd
+  ! Content-Security-Policy
+  Content-Security-Policy: object-src 'none'; base-uri 'self'; form-action 'self'
+/erd.html
+  ! Content-Security-Policy
+  Content-Security-Policy: object-src 'none'; base-uri 'self'; form-action 'self'
