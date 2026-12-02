@@ -18,7 +18,7 @@
 //   4) 끝: 나눠 보기 (예매 완료 화면 + 관제를 한 화면에)
 // LAYOUT=split: 처음부터 위·아래로 나눠 보고, 예매 뒤 가운데 막대를 내려 관제를 키움 (예전 방식)
 //
-// 빨간 점 = 마우스, 관제에서만 보인다. 짚을 때는 점이 네모로 커져 그 부분을 감싸고, 다음으로 옮길 때 다시 점이 된다.
+// 마우스 표시(빨간 점·클릭 원)는 없다 (12-02). 관제를 짚을 때만 빨간 네모 테두리가 그 부분을 감싸고 설명이 붙는다.
 // 예매 화면에서는 빨간 표시를 끄고 아래쪽 자막으로만 설명한다 (화면을 가리지 않게).
 // 녹화 파일: loadtest/results/video/bigdata-<시각>.webm (1920×1080)
 //
@@ -59,7 +59,8 @@ const ADMIN_ID = process.env.ADMIN_ID || env.JEJARI_ADMIN_BOOTSTRAP_ID;
 const ADMIN_PW = process.env.ADMIN_PW || env.JEJARI_ADMIN_BOOTSTRAP_PASSWORD;
 const AGENT = 'http://127.0.0.1:8097';
 const LAYOUT = ['split', 'full', 'win'].includes(process.env.LAYOUT) ? process.env.LAYOUT : 'half';
-const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
+// REMOTE_API=1: 화면만 이 PC(vite)에서 띄우고 API는 공용 서버로 넘길 때 — 해제는 이 PC 공인 IP 하나만
+const LOCAL = process.env.REMOTE_API !== '1' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 const p2 = (n) => String(n).padStart(2, '0');
 const now = new Date();
 const TAG = `bd${p2(now.getMonth() + 1)}${p2(now.getDate())}`; // 화면 기본 태그와 같게 (같은 계정)
@@ -74,7 +75,11 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // ------------------------------------------------------------ 준비 (녹화 안 함)
 
-const browser = await chromium.launch({ headless: process.env.HEADLESS === '1', args: [`--window-size=${W},${H + 140}`] });
+// 공용 서버(https) 화면에서 이 PC 실행기(127.0.0.1)를 부를 때 Chrome이 묻는 "로컬 네트워크 접근"은 자동 촬영에서 누를 수 없어 끈다 (이 녹화용 브라우저에만)
+const browser = await chromium.launch({
+  headless: process.env.HEADLESS === '1',
+  args: [`--window-size=${W},${H + 140}`, '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'],
+});
 const prep = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const pp = await prep.newPage();
 await pp.goto(BASE + '/');
@@ -202,7 +207,9 @@ await ctx.addInitScript(() => {
       add();
       const m = $('rec-mark');
       m.style.transitionDuration = `${ms}ms`;
-      m.classList.remove('box', 'off');
+      // 마우스 점은 보이지 않게 둔다 (12-02: 빨간 마우스 표시 빼기). 위치만 따라가다 짚을 때 네모 테두리로 나타남
+      m.classList.remove('box');
+      m.classList.add('off');
       Object.assign(m.style, { left: `${x - 13}px`, top: `${y - 13}px`, width: '26px', height: '26px' });
       $('rec-label').classList.remove('on');
     },
@@ -225,6 +232,7 @@ await ctx.addInitScript(() => {
       c.classList.toggle('on', !!text);
     },
     click(x, y) {
+      return; // 클릭 원도 표시하지 않음 (12-02)
       add();
       const r = $('rec-ring');
       Object.assign(r.style, { left: `${x - 13}px`, top: `${y - 13}px` });
@@ -240,6 +248,7 @@ await ctx.addInitScript(() => {
       const pad = 12;
       const m = $('rec-mark');
       m.style.transitionDuration = `${ms}ms`;
+      m.classList.remove('off');
       m.classList.add('box');
       Object.assign(m.style, { left: `${b.x - pad}px`, top: `${b.y - pad}px`, width: `${b.width + pad * 2}px`, height: `${b.height + pad * 2}px` });
       const l = $('rec-label');
