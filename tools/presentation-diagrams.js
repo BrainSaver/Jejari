@@ -91,7 +91,7 @@ function label(x, y, s, o = {}) { // 바탕을 깐 라벨 (선 위에 올려도 
   const w = Math.max(...lines.map((l) => textW(l, size))) + 10, h = lines.length * size * 1.3 + 4;
   const anchor = o.anchor || 'middle';
   const bx = anchor === 'middle' ? x - w / 2 : anchor === 'end' ? x - w : x;
-  return `<rect x="${bx}" y="${y - size - 1}" width="${w}" height="${h}" rx="4" fill="${o.bg || C.paper}" opacity="0.94"/>` +
+  return `<rect class="${o.bg ? 'lbg tint' : 'lbg'}" x="${bx}" y="${y - size - 1}" width="${w}" height="${h}" rx="4" fill="${o.bg || C.paper}" opacity="0.94"/>` +
     txt(anchor === 'middle' ? x : anchor === 'end' ? x - 5 : x + 5, y, lines, { size, weight: 700, fill: o.color || C.ink, anchor, lh: size * 1.3 });
 }
 const usedMarkers = new Set();
@@ -109,14 +109,12 @@ function slide(id, title, sub, body, foot, claim) {
     id, title, claim,
     svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-label="${esc(claim)}" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif">` +
       `<defs>${markers()}</defs>` +
-      `<rect width="1600" height="900" fill="${C.paper}"/>` +
-      `<rect x="0" y="0" width="1600" height="8" fill="${C.ink}"/>` +
-      [C.stop, C.sign, C.go, '#1D4ED8', '#D97757'].map((c, i) => `<rect x="${i * 320}" y="8" width="320" height="4" fill="${c}"/>`).join('') +
-      txt(40, 66, title, { size: 34, weight: 900 }) +
-      txt(40, 100, sub, { size: 18, fill: C.mut }) +
-      inner +
-      txt(40, 884, foot, { size: 13, fill: C.faint }) +
-      txt(1560, 884, `제자리 · ERD v${schemaVer} · ${new Date().toISOString().slice(0, 10)}`, { size: 13, fill: C.faint, anchor: 'end' }) +
+      `<rect class="bg" width="1600" height="900" fill="${C.paper}"/>` +
+      `<g class="stripe"><rect x="0" y="0" width="1600" height="8" fill="${C.ink}"/>` +
+      [C.stop, C.sign, C.go, '#1D4ED8', '#D97757'].map((c, i) => `<rect x="${i * 320}" y="8" width="320" height="4" fill="${c}"/>`).join('') + '</g>' +
+      `<g class="head">${txt(40, 66, title, { size: 34, weight: 900 })}${txt(40, 100, sub, { size: 18, fill: C.mut })}</g>` +
+      `<g class="content">${inner}</g>` +
+      `<g class="foot">${txt(40, 884, foot, { size: 13, fill: C.faint })}${txt(1560, 884, `제자리 · ERD v${schemaVer} · ${new Date().toISOString().slice(0, 10)}`, { size: 13, fill: C.faint, anchor: 'end' })}</g>` +
       '</svg>',
   };
 }
