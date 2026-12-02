@@ -6,7 +6,7 @@
 //   png/              한지 바탕 · 제목·각주 포함 (3200×1800, 슬라이드 한 장 그대로)
 //   png-투명/         바탕 투명 · 제목·각주 포함 (3200×1800) — PPT 슬라이드 위에 그대로 얹기
 //   png-투명-그림만/  바탕 투명 · 제목·부제·띠·각주 없이 그림 부분만 잘라냄 — PPT 제목은 PPT에서 쓰기
-// 투명 판은 선 위 라벨의 바탕을 흰색(살짝 투명)으로 바꾼다. 밝은 PPT 배경을 기준으로 한 색이다.
+// 투명 판은 선 위 라벨의 바탕을 한지색(#EFE9E1)으로 바꾼다. 한지 PPT 배경 기준이다 (상자 채움은 반투명이라 종이 결이 비침).
 // 글꼴(Noto Sans KR)은 Google Fonts에서 받으므로 인터넷이 필요하다.
 'use strict';
 const path = require('path');
@@ -17,7 +17,7 @@ const dir = path.join(__dirname, '..', 'docs', '발표');
 const figs = JSON.parse(fs.readFileSync(path.join(dir, 'figures.json'), 'utf8'));
 
 const BASE = 'header{display:none}main{max-width:none;padding:0;gap:0}figure svg{width:1600px;border-radius:0;box-shadow:none}figcaption{display:none}';
-const CLEAR = 'html,body,main,figure{background:transparent!important}svg .bg{fill:none!important}svg .stripe{display:none}svg .lbg:not(.tint){fill:#FFFFFF!important;opacity:.88!important}';
+const CLEAR = 'html,body,main,figure{background:transparent!important}svg .bg{fill:none!important}svg .stripe{display:none}svg .lbg:not(.tint){fill:#EFE9E1!important;opacity:.9!important}';
 const MODES = [
   { out: 'png', css: BASE },
   { out: 'png-투명', css: BASE + CLEAR, transparent: true },
