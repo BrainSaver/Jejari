@@ -88,7 +88,7 @@ export default function BigDataDemo() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   // 보기: 나눠 보기 · 예매 화면만 · 대시보드만 (영상: 예매를 크게 → 대시보드를 크게). 자동 촬영은 window.__bdView로 바꾼다
-  const [view, setViewRaw] = useState('split');
+  const [view, setViewRaw] = useState('half'); // 기본: 좌우 반반 (팀 확정 12-02)
   const [winReset, setWinReset] = useState(0);
   const setView = (k) => {
     if (k === 'win' && view === 'win') setWinReset((n) => n + 1);
@@ -129,7 +129,7 @@ export default function BigDataDemo() {
           view={view}
           winReset={winReset}
           onDrag={() => setViewRaw('split')}
-          top={<UserScreen switcher={view !== 'board' && <ViewSwitch view={view} setView={setView} />} />}
+          top={<UserScreen keepRatio={view === 'half'} switcher={view !== 'board' && <ViewSwitch view={view} setView={setView} />} />}
           bottom={<Board lt={lt} agent={agent} canWrite={canWrite} full={full} onFull={video ? null : toggleFull} onSetup={openSetup}
             switcher={view === 'board' && <ViewSwitch view={view} setView={setView} dark />} />}
         />
@@ -140,7 +140,7 @@ export default function BigDataDemo() {
 
 // ------------------------------------------------------------ 위·아래 나누기
 
-const VIEWS = [['split', '나눠 보기'], ['user', '예매 화면'], ['board', '대시보드'], ['win', '창 배치']];
+const VIEWS = [['half', '좌우 반반'], ['split', '위아래'], ['user', '예매 화면'], ['board', '대시보드'], ['win', '창 배치']];
 
 /** 보기 바꾸기. 대시보드만 볼 땐 대시보드 머리에, 나머지는 예매 화면 머리에 붙는다. 창 배치에서 [창 배치]를 다시 누르면 처음 배치로 */
 function ViewSwitch({ view, setView, dark }) {
@@ -276,6 +276,7 @@ function Panes({ top, bottom, view = 'split', onDrag, winReset = 0 }) {
   };
   // 한쪽만 볼 때는 다른 쪽을 0으로 접는다. 같은 칸 수라 부드럽게 넘어감
   const rows = view === 'user' ? '100fr 0px 0fr' : view === 'board' ? '0fr 0px 100fr' : `${pct}fr 10px ${100 - pct}fr`;
+  const half = view === 'half'; // 좌: 예매 화면 · 우: 대시보드, 정확히 반반 (막대 없음)
   const hideTop = view === 'board';
   const hideBottom = view === 'user';
   const place = (which) => {
@@ -285,8 +286,8 @@ function Panes({ top, bottom, view = 'split', onDrag, winReset = 0 }) {
   };
 
   return (
-    <div ref={box} className={'bd-split' + (drag ? ' dragging' : '') + (view === 'user' || view === 'board' ? ' solo' : '') + (win ? ' win' : '')}
-      style={win ? undefined : { gridTemplateRows: rows }}>
+    <div ref={box} className={'bd-split' + (drag ? ' dragging' : '') + (view === 'user' || view === 'board' ? ' solo' : '') + (win ? ' win' : '') + (half ? ' half' : '')}
+      style={win || half ? undefined : { gridTemplateRows: rows }}>
       <div className="bd-top" inert={hideTop} aria-hidden={hideTop || undefined} style={place('user')}
         onPointerDown={win ? (e) => { setFront('user'); gesture('user', 'move', e); } : undefined}>
         {top}
@@ -320,7 +321,11 @@ const VIEW_H = 900;
 // 칸이 900보다 크면(예매 화면만 볼 때) 조금 키워 영상에서 글자가 잘 보이게 (최대 1.2배)
 const MAX_UP = 1.2;
 
-function UserScreen({ switcher }) {
+// 좌우 반반: 사이트를 1280×800 화면으로 그려 비율 그대로 줄이고, 남는 높이는 위아래 가운데 정렬
+const HALF_W = 1280;
+const HALF_H = 800;
+
+function UserScreen({ switcher, keepRatio }) {
   const frame = useRef(null);
   const box = useRef(null);
   const [n, setN] = useState(0);
@@ -332,9 +337,11 @@ function UserScreen({ switcher }) {
     return () => ro.disconnect();
   }, []);
   // 맞춤: 높이 900을 칸에 맞추고, 폭은 칸 폭까지 (최대 1600). 칸이 충분히 크면 줄이지 않는다
-  const scale = fit && size.h ? Math.min(MAX_UP, size.h / VIEW_H, size.w / VIEW_W) : 1;
-  const vw = fit && size.w ? Math.min(Math.max(VIEW_W, size.w / scale), 1600) : size.w;
-  const vh = fit && size.h ? size.h / scale : size.h;
+  const lw = keepRatio ? HALF_W : VIEW_W;
+  const lh = keepRatio ? HALF_H : VIEW_H;
+  const scale = fit && size.h ? Math.min(MAX_UP, size.h / lh, size.w / lw) : 1;
+  const vw = keepRatio && fit ? lw : fit && size.w ? Math.min(Math.max(lw, size.w / scale), 1600) : size.w;
+  const vh = keepRatio && fit ? lh : fit && size.h ? size.h / scale : size.h;
   const home = () => {
     try {
       frame.current.contentWindow.location.assign('/');
@@ -347,7 +354,7 @@ function UserScreen({ switcher }) {
       <div className="bd-user-bar">
         <span className="bd-dot" aria-hidden="true" />
         <b>실제 사용자 화면</b>
-        <span className="mut">{window.location.host}</span>
+        {!keepRatio && <span className="mut">{window.location.host}</span>}
         <span style={{ flex: 1 }} />
         {switcher}
         <button type="button" className="btn ghost sm" onClick={() => setFit((f) => !f)} aria-pressed={!fit}
@@ -359,8 +366,11 @@ function UserScreen({ switcher }) {
       </div>
       <div ref={box} className="bd-user-view">
         {size.w > 0 && (
-          <iframe key={n} ref={frame} src="/" title="실제 사용자 화면"
-            style={{ width: vw, height: vh, transform: scale !== 1 ? `scale(${scale})` : undefined }} />
+          // 줄인 뒤 크기의 틀 안에 iframe을 왼쪽 위 기준으로 줄여 넣는다 (틀이 가운데 정렬됨)
+          <div className="bd-user-frame" style={{ width: Math.round(vw * scale), height: Math.round(vh * scale) }}>
+            <iframe key={n} ref={frame} src="/" title="실제 사용자 화면"
+              style={{ width: vw, height: vh, transform: scale !== 1 ? `scale(${scale})` : undefined }} />
+          </div>
         )}
       </div>
     </div>
@@ -413,13 +423,14 @@ function Board({ lt, agent, canWrite, full, onFull, onSetup, switcher }) {
     return () => ro.disconnect();
   }, []);
   const compact = bs.w && bs.w < 640 ? 'v' : bs.h && bs.h < 330 ? 'h' : null;
+  const narrow = !compact && bs.w && bs.w < 1250; // 좌우 반반: 숫자 3열 · 흐름도 · 그래프 4개 한 줄 · 카드 3개 한 줄
 
   const err = n?.errorPct;
   const errLv = err == null ? 'idle' : err >= 5 ? 'crit' : err >= 1 ? 'warn' : 'ok';
   const lost = (p?.dropped5m ?? 0) + (p?.failed5m ?? 0);
 
   return (
-    <div ref={root} className={'bd-board' + (compact ? ` compact compact-${compact}` : '')}>
+    <div ref={root} className={'bd-board' + (compact ? ` compact compact-${compact}` : '') + (narrow ? ' narrow' : '') + (narrow && bs.w < 900 ? ' tight' : '')}>
       <div className="bd-board-head">
         <span className="bd-live" aria-hidden="true" />
         <b>{compact ? '실시간 관제' : '실시간 빅데이터 관제'}</b>
