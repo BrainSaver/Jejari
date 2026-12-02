@@ -23,15 +23,68 @@
 //            → 걸리면 몇 명까지 만들었는지와 할 일을 알려 주고 멈춘다 (loadtest/tools/server_perf.sh accounts)
 //   existing 같은 RUN_TAG로 prepare해 둔 계정을 쓴다. 가입을 하지 않아 측정 직전에 서버 CPU를 쓰지 않는다
 //
+// 사람 역할 (HUMAN_PCT, 기본 0 = 모두 예전처럼 API만 빠르게 = 봇처럼 보임) — 빅데이터 시연 (12-02)
+//   HUMAN_PCT=70이면 70%는 "사람 역할": 열차 검색 → 실제 사람 녹화의 단계별 시간만큼 머뭇거림 → 그 녹화(마우스 궤적·클릭)를
+//   자기 로그인 세션의 화면 녹화로 올림 → 선점·결제. 녹화는 대회(11-24) 사람 참가자 녹화를 서버에서 읽기 전용으로 내보낸 것
+//   (loadtest/tools/export-human-replays.sh → loadtest/results/human-replays.jsonl, 깃에 안 올라감). 나머지는 봇처럼 바로바로.
+//   사람 역할도 k6다 — 영상·발표에서는 "실제 사람 녹화를 재생한 시험 계정"이라고 밝힌다.
+//
 // 끝나면: Oracle에 @loadtest.example.com 회원과 결제된 예약(좌석 SOLD)이 남는다. 반복해서 돌리면 빈 좌석이 줄어든다.
 // 깨끗이 다시 하려면 Oracle 볼륨을 초기화한다 (loadtest/README.md 시나리오 10의 "끝난 뒤").
 import { check, sleep } from 'k6';
 import exec from 'k6/execution';
+import http from 'k6/http';
+import { SharedArray } from 'k6/data';
 import { Counter, Rate, Trend } from 'k6/metrics';
 import { RUN_ID } from '../config.js';
 import { identity, fakeIp, verify, signup, login, authSmokeTest, fail } from '../lib/auth.js';
-import { browse, queueUntilAdmitted, queueLeave, emptySeats, hold, pay, pick, codeOf, uuid, loadCard } from '../lib/journey.js';
-import { safeJson } from '../lib/helpers.js';
+import { browse, queueUntilAdmitted, queueLeave, emptySeats, hold, pay, pick, codeOf, uuid, loadCard, setDevice, bearer, runDate, search } from '../lib/journey.js';
+import { safeJson, url } from '../lib/helpers.js';
+
+// ── 사람 역할 ─────────────────────────────────────────────
+const HUMAN_PCT = Math.min(100, Math.max(0, Number(__ENV.HUMAN_PCT || 0)));
+const REPLAYS = new SharedArray('human-replays', () => {
+  if (!HUMAN_PCT) return [];
+  let raw = '';
+  try { raw = open(__ENV.REPLAYS || '../results/human-replays.jsonl'); } catch (e) { /* 없으면 아래에서 멈춤 */ }
+  return raw.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)).filter((r) => r.events && r.events.length);
+});
+if (HUMAN_PCT && !REPLAYS.length) throw new Error('HUMAN_PCT를 쓰려면 사람 녹화 파일이 필요합니다: loadtest/results/human-replays.jsonl (tools/export-human-replays.sh)');
+// 사람 역할인가: 번호를 고르게 섞어 (앞쪽만 사람이 되지 않게)
+const isHuman = (i) => HUMAN_PCT > 0 && ((i * 37) % 100) < HUMAN_PCT;
+const humanOk = new Rate('human_success');
+const botOk = new Rate('bot_success');
+
+/** 녹화를 화면 단위로 나눔: search · seats · pay. 각 단계의 사람 시간(초)과 그 이벤트 */
+function phasesOf(rec) {
+  const by = {};
+  for (const e of rec.events) {
+    const k = /seats/.test(e.screen || '') ? 'seats' : /pay/.test(e.screen || '') ? 'pay' : 'search';
+    (by[k] = by[k] || []).push(e);
+  }
+  const out = {};
+  for (const k of Object.keys(by)) {
+    const ev = by[k];
+    const t0 = ev[0].t_offset_ms || 0;
+    const last = ev.reduce((m, e) => Math.max(m, (e.t_offset_ms || 0) + (e.path ? (e.path[e.path.length - 1] || [0])[0] : 0)), t0);
+    out[k] = { ev, t0, sec: Math.max(1.2, (last - t0) / 1000) };
+  }
+  return out;
+}
+
+let replaySeq = 0;
+/** 한 단계의 사람 녹화를 "방금 그 시간 동안 이 세션에서 일어난 일"로 올린다 (화면 녹화기와 같은 모양) */
+function uploadPhase(token, ph, startedAt, runId) {
+  if (!ph) return;
+  replaySeq = Math.max(replaySeq + 1, startedAt * 1000);
+  const events = ph.ev.map((e) => {
+    const ev = { seq: replaySeq++, ts: startedAt + Math.max(0, (e.t_offset_ms || 0) - ph.t0), type: e.type, screen: e.screen };
+    for (const f of ['target', 'x', 'y', 'path', 'pointer', 'label']) if (e[f] !== undefined && e[f] !== null) ev[f] = e[f];
+    if (ev.screen !== 'search') ev.runId = Number(runId);
+    return ev;
+  });
+  http.post(url('/api/v1/replay/events'), JSON.stringify({ events }), { headers: bearer(token), tags: { name: 'replay' } });
+}
 
 const USERS = Math.min(2000, Math.max(1, Number(__ENV.USERS || 30)));
 const SPREAD_SEC = Math.max(0, Number(__ENV.SPREAD_SEC || 20));     // 사용자가 이 시간 안에 흩어져 도착
@@ -183,8 +236,10 @@ export default function (data) {
   const ip = fakeIp(60000 + i);
   sleep(Math.random() * SPREAD_SEC); // 도착 시각을 흩뜨림
 
+  let human = false; // 사람 역할인가 (로그인 뒤 정함)
   const started = Date.now();
   const stop = (stage) => {
+    (human ? humanOk : botOk).add(false);
     // 요약 json에는 태그별 수가 안 남아서, 어디서 왜 멈췄는지(예: pay_PAYMENT_CARD_LINK_LIMIT)를 로그로도 남긴다 (11-26 공용 서버 연습)
     console.warn(`멈춤: ${stage}`);
     failedAt.add(1, { stage });
@@ -200,8 +255,20 @@ export default function (data) {
   if (!check(l, { '로그인 200': (r) => r.status === 200 })) return stop('login');
   const token = (safeJson(l) || {}).accessToken;
 
-  // 2) 열차 조회 (비회원 API)
+  // 사람 역할: 이 사람 몫의 실제 사람 녹화 하나 + 자기 기기 ID
+  human = isHuman(i);
+  const ph = human ? phasesOf(REPLAYS[i % REPLAYS.length]) : null;
+  if (human) setDevice(`k6h${data.tag}x${i}dev`);
+
+  // 2) 열차 조회 (비회원 API). 사람 역할은 로그인한 채로 날짜 검색까지 하고, 그 화면에서 머뭇거린 시간만큼 기다림
   if (!browse(RUN_ID, FROM, TO)) return stop('browse');
+  if (human) {
+    const t = Date.now();
+    const date = runDate(RUN_ID, FROM, TO);
+    if (date) search(token, FROM, TO, date);
+    sleep(ph.search ? ph.search.sec : 3);
+    uploadPhase(token, ph.search, t, RUN_ID);
+  }
 
   // 3) 대기열
   const q = queueUntilAdmitted(token, { maxWaitSec: MAX_WAIT_SEC });
@@ -218,6 +285,13 @@ export default function (data) {
         soldOut.add(1);
         return stop('sold_out');
       }
+      if (human && attempt === 0) {
+        const t = Date.now();
+        sleep(ph.seats ? ph.seats.sec : 4);
+        uploadPhase(token, ph.seats, t, RUN_ID);
+      } else if (human) {
+        sleep(1.5 + Math.random() * 2); // 뺏겼다는 안내를 보고 다시 고르는 시간
+      }
       const h = hold(token, q.passToken, { from: FROM, to: TO, seatIds: [pick(map.seats)] });
       if (h.status === 200 || h.status === 201) {
         reservationId = (safeJson(h) || {}).reservationId;
@@ -230,6 +304,11 @@ export default function (data) {
     if (reservationId == null) return stop('hold_retry_exhausted');
 
     // 6) 결제 (모의 PG). 새로 처리하면 201, 같은 멱등 키로 다시 보내면 200
+    if (PAY && human) {
+      const t = Date.now();
+      sleep(ph.pay ? ph.pay.sec : 3);
+      uploadPhase(token, ph.pay, t, RUN_ID);
+    }
     if (PAY) {
       const p = pay(token, reservationId, { cardNumber: cardOf(data.tag, i), idempotencyKey: uuid() });
       const body = safeJson(p) || {};
@@ -239,6 +318,7 @@ export default function (data) {
     }
 
     journeyOk.add(true);
+    (human ? humanOk : botOk).add(true);
     journeyMs.add(Date.now() - started);
   } finally {
     queueLeave(token); // 입장 자리를 비워 다음 사람이 들어오게

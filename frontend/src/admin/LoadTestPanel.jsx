@@ -21,7 +21,8 @@ const MAX_LOGIN = 10000;
 //   200명/20초: 예매 끝까지 200/200 두 번 · 300명: 동시 300명 초당 327건 p95 0.22초 오류 0%
 //   400명부터는 PC 네트워크가 새 연결을 막아(서버 5xx 0) 이 PC로는 못 만든다. 서버 자체 한계는 서버 안 측정 600명
 export const VERIFIED = { users: 300, journey: 200 };
-const LIMITS = { USERS: [10, VERIFIED.users, 10], SPREAD_SEC: [0, 300, 5], MAX_WAIT_SEC: [10, 600, 10] };
+// HUMAN_PCT: 사람 역할 비율 (실제 사람 녹화를 재생하는 k6, 나머지는 봇). 이 PC에 loadtest/results/human-replays.jsonl이 있어야 함
+const LIMITS = { USERS: [10, VERIFIED.users, 10], SPREAD_SEC: [0, 300, 5], MAX_WAIT_SEC: [10, 600, 10], HUMAN_PCT: [0, 100, 10] };
 
 // 실제 명절 예매는 오픈 직후 몇 초 안에 좌석의 수십~수백 배가 몰린다.
 // 우리 서버는 VM 한 대라 사람 수는 줄이고 "오픈 직후 한꺼번에"라는 모양을 맞춘다.
@@ -36,6 +37,7 @@ const LABELS = {
   USERS: ['예매하려는 사람', '명'],
   SPREAD_SEC: ['도착을 흩뜨리는 시간 (0 = 한 순간에)', '초'],
   MAX_WAIT_SEC: ['대기열에서 최대 기다리는 시간', '초'],
+  HUMAN_PCT: ['사람 역할 비율 (실제 사람 마우스 기록 재생 · 나머지는 봇)', '%'],
 };
 // 게이지 아래 눈금 (실측한 값)
 const MARKS = { USERS: [[VERIFIED.journey, '200명 예매 200/200'], [VERIFIED.users, '300명 오류 0%']] };
@@ -57,10 +59,11 @@ export function useLoadTest({ agent, relax, onRelaxChanged, init = {} }) {
   const [runs, setRuns] = useState(null);
   const [runId, setRunId] = useState('');
   // init: 주소로 받은 처음 값 (자동 촬영용). 범위 밖이면 무시
-  const initV = { ...PRESETS[3].v };
+  const initV = { ...PRESETS[3].v, HUMAN_PCT: 0 };
   const inRange = (k, n) => Number.isInteger(n) && n >= LIMITS[k][0] && n <= LIMITS[k][1];
   if (inRange('USERS', init.users)) initV.USERS = init.users;
   if (inRange('SPREAD_SEC', init.spread)) initV.SPREAD_SEC = init.spread;
+  if (inRange('HUMAN_PCT', init.human)) initV.HUMAN_PCT = init.human;
   const custom = initV.USERS !== PRESETS[3].v.USERS || initV.SPREAD_SEC !== PRESETS[3].v.SPREAD_SEC;
   const [v, setV] = useState(initV);
   const [preset, setPreset] = useState(custom ? '' : PRESETS[3].id);
@@ -105,7 +108,7 @@ export function useLoadTest({ agent, relax, onRelaxChanged, init = {} }) {
   const env = `BASE_URL=${base} USERS=${v.USERS} RUN_TAG=${tag}`;
   const cmds = [
     { t: '1. 계정 준비 (한 번만, 끊겨도 같은 명령으로 이어서)', c: `${env} loadtest/tools/server_perf.sh accounts` },
-    { t: '2. 측정 (끝나면 표로 요약)', c: `${env} SPREAD_SEC=${v.SPREAD_SEC} loadtest/tools/server_perf.sh run ${runId} -e MAX_WAIT_SEC=${v.MAX_WAIT_SEC}` },
+    { t: '2. 측정 (끝나면 표로 요약)', c: `${env} SPREAD_SEC=${v.SPREAD_SEC} loadtest/tools/server_perf.sh run ${runId} -e MAX_WAIT_SEC=${v.MAX_WAIT_SEC}${v.HUMAN_PCT ? ` -e HUMAN_PCT=${v.HUMAN_PCT}` : ''}` },
   ];
 
   const relaxNow = async () => {
@@ -144,7 +147,7 @@ export function useLoadTest({ agent, relax, onRelaxChanged, init = {} }) {
     setRunId: (id) => { setRunId(id); setMade(null); },
     setTag: (t) => { setTag(t.toLowerCase()); setMade(null); },
     setHours,
-    pick: (p) => { setPreset(p.id); setV(p.v); setMade(null); },
+    pick: (p) => { setPreset(p.id); setV((o) => ({ ...p.v, HUMAN_PCT: o.HUMAN_PCT })); setMade(null); },
     change: (k, n) => { setPreset(''); setV((o) => ({ ...o, [k]: Number(n) })); setMade(null); },
     reloadRuns: loadRuns,
     relaxNow: guard(relaxNow),
@@ -156,7 +159,7 @@ export function useLoadTest({ agent, relax, onRelaxChanged, init = {} }) {
     /** 몰림 시작 (실행기). 해제가 모자라면 먼저 해제 */
     launch: guard(async () => {
       if (!relaxEnough) await relaxNow();
-      await agent.start({ step: 'run', users: v.USERS, tag, runId, spread: v.SPREAD_SEC, maxWait: v.MAX_WAIT_SEC, from: init.from || undefined, to: init.to || undefined });
+      await agent.start({ step: 'run', users: v.USERS, tag, runId, spread: v.SPREAD_SEC, maxWait: v.MAX_WAIT_SEC, humanPct: v.HUMAN_PCT || 0, from: init.from || undefined, to: init.to || undefined });
     }),
     stop: guard(() => agent.stop()),
   };

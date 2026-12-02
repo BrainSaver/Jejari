@@ -51,6 +51,7 @@ const env = (() => {
 const BASE = (process.env.BASE || 'http://localhost:5173').replace(/\/+$/, '');
 const USERS = Math.min(300, Number(process.env.USERS || 300));
 const SPREAD = Number(process.env.SPREAD ?? 20);
+const HUMAN = Number(process.env.HUMAN ?? 0); // 사람 역할 비율 % (실제 사람 녹화 재생)
 const RUN_ID = String(process.env.RUN_ID || 9001);
 const DATE = process.env.DATE || '2027-01-07';
 const FROM = process.env.FROM || '3900023';
@@ -264,7 +265,7 @@ await ctx.addInitScript(() => {
 });
 
 const page = await ctx.newPage();
-const q = new URLSearchParams({ video: '1', run: RUN_ID, users: String(USERS), spread: String(SPREAD), tag: TAG, from: FROM, to: TO });
+const q = new URLSearchParams({ video: '1', run: RUN_ID, users: String(USERS), spread: String(SPREAD), human: String(HUMAN), tag: TAG, from: FROM, to: TO });
 await page.goto(`${BASE}/admin/bigdata?${q}`);
 await page.waitForSelector('.bd-board-head button:has-text("몰림 시작")', { timeout: 30000 });
 const userFrame = () => page.frames().find((f) => f.parentFrame() && f.url().startsWith(BASE));

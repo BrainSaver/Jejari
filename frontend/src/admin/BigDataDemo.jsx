@@ -49,6 +49,7 @@ export default function BigDataDemo() {
     runId: params.get('run'),
     users: Number(params.get('users')) || null,
     spread: params.get('spread') != null ? Number(params.get('spread')) : null,
+    human: params.get('human') != null ? Number(params.get('human')) : null, // 사람 역할 비율 %
     tag: params.get('tag'),
     from: /^\d{1,10}$/.test(params.get('from') || '') ? params.get('from') : null, // k6 구간 (기본 서울 → 부산)
     to: /^\d{1,10}$/.test(params.get('to') || '') ? params.get('to') : null,
