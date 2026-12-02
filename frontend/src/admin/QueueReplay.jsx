@@ -146,7 +146,7 @@ function Player({ m }) {
           aria-label="배속"
           value={speed}
           onChange={setSpeed}
-          style={{ width: 96 }}
+          style={{ width: 104 }}
           options={SPEEDS.map((v) => ({ value: v, label: `${v}배속` }))}
         />
         <Slider
