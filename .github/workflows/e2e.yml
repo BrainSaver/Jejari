@@ -59,7 +59,9 @@ jobs:
 
       - name: Start app
         run: |
-          nohup java -jar build/libs/jejari-0.0.1-SNAPSHOT.jar > app.log 2>&1 &
+          # 단계 속도 즉시 차단(InstantStepGuard)은 끈다: Playwright는 좌석표가 뜨고 1초 안에 선점해 같은 회원의 두 번째 예매부터
+          # SEAT_RISK_BLOCKED로 막혔다 (12-01 booking.spec.js:99 실패). 차단 자체는 단위 테스트가 검사
+          nohup java -jar build/libs/jejari-0.0.1-SNAPSHOT.jar --jejari.risk.instant-step=false > app.log 2>&1 &
           for i in $(seq 1 90); do
             curl -sf http://localhost:8080/api/v1/stations > /dev/null && exit 0
             sleep 2

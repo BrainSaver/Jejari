@@ -1,0 +1,8 @@
+# 테스트에서만 쓰는 설정 덮어쓰기 (main의 application.yml 위에 얹힘: classpath:/config/가 우선).
+# 모든 @SpringBootTest 통합 테스트에 같이 걸린다.
+jejari:
+  risk:
+    # 사람 손으로 불가능한 단계 속도 즉시 차단(InstantStepGuard, concurrency.md §2.1-0b·§7.5-9)을 끈다.
+    # 테스트는 선점 직후 바로 결제하므로 같은 명의로 두 번째부터 SEAT_RISK_BLOCKED·PAYMENT_RISK_BLOCKED가 나서
+    # 결제·카드 명의 상한 등 다른 기능의 테스트가 깨졌다 (12-02). 차단 자체는 InstantStepGuardTest(단위)가 검사한다
+    instant-step: false
