@@ -53,17 +53,21 @@ E2E가 하는 일:
 
 ```bash
 docker compose up -d                       # 저장소 루트
-./gradlew buildFrontend bootJar && java -jar build/libs/jejari-0.0.1-SNAPSHOT.jar
+./gradlew buildFrontend bootJar
+java -jar build/libs/jejari-0.0.1-SNAPSHOT.jar --jejari.risk.instant-step=false --jejari.payment.risk-block=false
 cd frontend
 E2E_ADMIN_ID=… E2E_ADMIN_PASSWORD=… npm run e2e     # .env의 JEJARI_ADMIN_BOOTSTRAP_* 값. 없으면 관리자 화면은 건너뜀
 E2E_BASE_URL=http://localhost:5173 npm run e2e      # 프론트만 고치는 중이면 npm run dev 화면에 붙여도 됨
 ```
 
+- 앱 실행 옵션 두 개는 꼭 붙인다 (CI와 같음). Playwright는 봇처럼 움직여서(헤드리스·1초 안 선점·직선 마우스) 위험 점수가 올라,
+  켜 두면 같은 회원의 두 번째 예매부터 선점이 막히거나(`SEAT_RISK_BLOCKED`) 결제에서 본인 확인을 요구받는다 (12-02 "결제 거절" 시험 실패).
+  막는 기능 자체는 단위 테스트·통합 테스트 T49가 검사한다
 - 한 번 돌 때 회원을 2명 가입시킨다. 가입은 IP당 시간당 5명(`auth.signup_rate_per_hour` 10 = 인증+가입)이라
   한 시간에 두 번 넘게 돌리면 "요청이 너무 많습니다"로 막힌다. 로컬에서는 Redis의 `rate:signup:*` 키를 지우면 바로 다시 된다
 - 로그인한 화면은 시험마다 새로 로그인하지 않고 한 브라우저 문맥을 같이 쓴다. 리프레시 토큰이 쓸 때마다 바뀌고
   옛 토큰을 다시 쓰면 세션이 끊기므로(재사용 탐지) storageState 파일을 시험마다 불러오면 두 번째부터 로그아웃된다
-- CI: `.github/workflows/e2e.yml` — 화면(frontend/)이 바뀐 push와 매일 밤. 실패하면 Actions의 `e2e-report`에 스크린샷·앱 로그
+- CI: `.github/workflows/e2e.yml` — 매일 밤(02:30 KST)과 Actions에서 직접 실행할 때 (push마다는 돌지 않음). 실패하면 Actions의 `e2e-report`에 스크린샷·앱 로그
 
 ## 화면을 추가할 때
 
