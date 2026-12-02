@@ -2073,7 +2073,7 @@ function applyView(){ $('#world').style.transform=`translate(${view.x}px,${view.
   const st=$('#stage'); st.style.backgroundSize=`${22*view.k}px ${22*view.k}px`; st.style.backgroundPosition=`${view.x}px ${view.y}px`;}
 function renderChips(){
   const cnt={}; tables.forEach(t=>cnt[t.g]=(cnt[t.g]||0)+1);
-  $('#chips').innerHTML=Object.entries(GROUPS).map(([k,g])=>`<button class="chip${hidden.has(k)?' off':''}" data-g="${k}" style="--gc:var(--g-${k})" aria-pressed="${!hidden.has(k)}"><i></i>${g.name}<b>${cnt[k]||0}</b></button>`).join('');
+  $('#chips').innerHTML=Object.entries(GROUPS).map(([k,g])=>`<button class="chip${hidden.has(k)?' off':''}" data-g="${k}" style="--gc:var(--g-${k})" aria-pressed="${!hidden.has(k)}" title="누르면 이 영역만 · 다시 누르면 전체 · Ctrl+클릭은 여러 영역"><i></i>${g.name}<b>${cnt[k]||0}</b></button>`).join('');
 }
 function renderMeta(){
   const cols=tables.reduce((s,t)=>s+t.cols.length,0);
@@ -2206,7 +2206,7 @@ function setKey(c,k,on){ const s=new Set(c.keys.split(',').filter(Boolean)); on?
 let armed=null;
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act],[data-go],[data-fitg],.chip'); if(!b)return;
-  if(b.classList.contains('chip')){ const g=b.dataset.g; hidden.has(g)?hidden.delete(g):hidden.add(g); if(sel&&hidden.has(byId(sel)?.g))sel=null; renderAll(); save(); return; }
+  if(b.classList.contains('chip')){ const g=b.dataset.g, all=Object.keys(GROUPS); let fitTo=null; if(e.ctrlKey||e.metaKey||e.shiftKey){ hidden.has(g)?hidden.delete(g):hidden.add(g); } else if(!hidden.has(g)&&hidden.size===all.length-1){ hidden.clear(); fitTo=tables; } else { hidden=new Set(all.filter(k=>k!==g)); fitTo=tables.filter(t=>t.g===g&&(showPlanned||!t.planned)); } if(sel&&hidden.has(byId(sel)?.g))sel=null; renderAll(); if(fitTo&&fitTo.length)fit(fitTo); save(); return; }
   if(b.dataset.go){ const t=byId(b.dataset.go); if(!t){toast('구조도에 없는 테이블입니다');return;} $('#docs').hidden=true; if(hidden.has(t.g)){hidden.delete(t.g);renderChips();} if(t.planned&&!showPlanned){showPlanned=true;syncPlan();} if(t.big&&bigFade){bigFade=false;syncBig();} select(t.id); centerOn(t); return; }
   if(b.dataset.fitg){ hidden.delete(b.dataset.fitg); renderAll(); fit(tables.filter(t=>t.g===b.dataset.fitg)); return; }
   const a=b.dataset.act, t=byId(sel);
