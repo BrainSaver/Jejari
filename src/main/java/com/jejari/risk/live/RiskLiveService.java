@@ -63,11 +63,22 @@ public class RiskLiveService {
 	}
 
 	/**
+	 * 점수만 올리는 신호 하나 (케이스를 직접 열지 않음: 연결 계정·조회 없이 대기열·카드 대입·가입 7일 미만 등)
+	 *
+	 * @param subject 이 점수가 붙은 대상 (점수가 가장 큰 대상의 근거)
+	 */
+	public record Extra(String rule, double observed, int points, String subject) {
+	}
+
+	/**
 	 * @param score         지금 최종 점수 (대상 중 최댓값, 0~100)
 	 * @param caseThreshold 이 점수 이상이면 케이스 (규칙이 하나라도 걸려도 케이스)
 	 * @param caseLikely    지금 계산대로면 케이스가 열리는가 (점수 문턱 또는 케이스 규칙)
+	 * @param trigger       케이스를 연다면 왜: RISK_THRESHOLD(점수 문턱) · RULE(케이스 규칙), 아니면 null
+	 * @param extras        점수가 가장 큰 대상의 "점수만 올리는 신호" (점수 큰 순)
 	 */
-	public record Live(BigDecimal score, int caseThreshold, boolean caseLikely, List<Rule> rules, Instant at) {
+	public record Live(BigDecimal score, int caseThreshold, boolean caseLikely, String trigger, List<Rule> rules,
+			List<Extra> extras, Instant at) {
 	}
 
 	private final ObjectProvider<RiskScoreNow> now;
@@ -116,9 +127,26 @@ public class RiskLiveService {
 	static Live build(RiskPolicy p, List<Preview> previews, Instant at) {
 		BigDecimal score = BigDecimal.ZERO;
 		boolean openCase = false;
+		String trigger = null;
+		Preview top = null;
 		for (Preview pv : previews) {
+			if (top == null || pv.result().finalScore().compareTo(top.result().finalScore()) > 0) {
+				top = pv;
+			}
 			score = score.max(pv.result().finalScore());
 			openCase |= pv.result().openCase();
+			// 점수 문턱이 규칙보다 강한 이유 (어느 대상이든 80 넘으면 점수로 막힘)
+			if ("RISK_THRESHOLD".equals(pv.result().triggerType()) || trigger == null) {
+				trigger = pv.result().triggerType() != null ? pv.result().triggerType() : trigger;
+			}
+		}
+		List<Extra> extras = new ArrayList<>();
+		if (top != null) {
+			for (Reason r : top.result().reasons()) {
+				if (!r.rule().marker()) {
+					extras.add(new Extra(r.rule().name(), r.observed(), r.points(), top.type().name()));
+				}
+			}
 		}
 		List<Rule> rules = new ArrayList<>();
 		for (RiskRule rule : RULES) {
@@ -131,7 +159,7 @@ public class RiskLiveService {
 			}
 			rules.add(best != null ? best : rule(p, rule, null));
 		}
-		return new Live(score, p.caseThreshold(), openCase, List.copyOf(rules), at);
+		return new Live(score, p.caseThreshold(), openCase, openCase ? trigger : null, List.copyOf(rules), List.copyOf(extras), at);
 	}
 
 	private static boolean better(Rule a, Rule b) {

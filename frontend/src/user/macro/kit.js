@@ -260,25 +260,30 @@ export function makeKit(o, ctl, ui, navigate) {
   const paidIds = []; // 이 실행이 결제한 예약 (끝나면 돌려줄 표)
   let accounts = 0;
   /** 새 시험 계정을 만들고 (fresh면 새 기기로) 로그인 화면에 직접 입력해 로그인 */
-  const newAccount = async ({ fresh = true, name = '화면매크로', quick = false } = {}) => {
-    if (fresh) switchToFreshDevice();
+  const post = async (url, body) => {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 429) {
+      const e = new Error('새 계정 만들기가 IP 가입 한도에 걸렸어요 (IP당 시간당 10번, 계정 하나에 2번). '
+        + '관리자 화면 → 운영 설정 → "인증 제한 임시 해제"에서 이 PC를 풀고 다시 시작하세요');
+      e.code = 'RATE_LIMITED';
+      throw e;
+    }
+    if (!r.ok) throw new Error(`${j.message || r.status} (${url.split('/').pop()})`);
+    return j;
+  };
+  /** 본인인증 + 가입만 (로그인은 안 함). 같은 이름·번호면 같은 명의(CI) */
+  const signup = async (name, phone) => {
     const tag = Date.now().toString(36).slice(-6) + (accounts++).toString(36);
     const email = `macro${tag}@loadtest.example.com`;
-    const phone = `010${String(Math.floor(10000000 + Math.random() * 89999999))}`;
-    const post = async (url, body) => {
-      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({}));
-      if (r.status === 429) {
-        const e = new Error('새 계정 만들기가 IP 가입 한도에 걸렸어요 (IP당 시간당 10번, 계정 하나에 2번). '
-          + '관리자 화면 → 운영 설정 → "인증 제한 임시 해제"에서 이 PC를 풀고 다시 시작하세요');
-        e.code = 'RATE_LIMITED';
-        throw e;
-      }
-      if (!r.ok) throw new Error(`${j.message || r.status} (${url.split('/').pop()})`);
-      return j;
-    };
     const v = await post('/api/v1/auth/verify', { name, phone, provider: 'MOCK_PASS' });
     await post('/api/v1/auth/signup', { verificationToken: v.verificationToken, email, password: MACRO_PASSWORD });
+    return email;
+  };
+  const newAccount = async ({ fresh = true, name = '화면매크로', quick = false, phone: fixed } = {}) => {
+    if (fresh) switchToFreshDevice();
+    const phone = fixed || `010${String(Math.floor(10000000 + Math.random() * 89999999))}`;
+    const email = await signup(name, phone);
     ui.log(`새 계정 ${email} / ${MACRO_PASSWORD}${fresh ? ' · 새 기기' : ' · 같은 기기'}`);
     await logout().catch(() => {});
     navigate('/login?next=/');
@@ -329,21 +334,29 @@ export function makeKit(o, ctl, ui, navigate) {
     const people = a.people ?? 1;
     const label = a.label ?? '예매';
     const date = a.date ?? o.date;
-    ui.step(`${label}: 열차 검색 (${people}명)`);
-    await toSearch(people, date);
-    const skip = a.skip || [];
-    const card = a.runId ? $(`[data-run-id="${a.runId}"]`) : $$('[data-run-id]').find((c) => !skip.includes(c.dataset.runId) && button(/^예매하기$/, c));
-    if (!card) {
-      ui.log(`${date}에는 더 살 열차가 없어요`);
-      return { id: null, result: 'none' };
+    let id;
+    if (a.direct) {
+      // 검색 없이 대기열 주소로 바로 (운행 번호를 아는 매크로 — NO_SEARCH_ENTRY)
+      id = String(a.direct);
+      ui.step(`${label}: 검색 없이 ${id}번 운행 대기열 주소로 바로`);
+      navigate(`/queue/${id}?from=${o.from}&to=${o.to}&adult=${people}&child=0&senior=0`);
+    } else {
+      ui.step(`${label}: 열차 검색 (${people}명)`);
+      await toSearch(people, date);
+      const skip = a.skip || [];
+      const card = a.runId ? $(`[data-run-id="${a.runId}"]`) : $$('[data-run-id]').find((c) => !skip.includes(c.dataset.runId) && button(/^예매하기$/, c));
+      if (!card) {
+        ui.log(`${date}에는 더 살 열차가 없어요`);
+        return { id: null, result: 'none' };
+      }
+      id = card.dataset.runId;
+      const go = button(/^예매하기$/, card);
+      if (!go) {
+        ui.block(`이 열차는 지금 예매할 수 없어요 (${card.textContent.replace(/\s+/g, ' ').slice(0, 40)}…)`, 'other');
+        return { id, result: 'blocked' };
+      }
+      await click(go, `${id}번 운행 예매하기`);
     }
-    const id = card.dataset.runId;
-    const go = button(/^예매하기$/, card);
-    if (!go) {
-      ui.block(`이 열차는 지금 예매할 수 없어요 (${card.textContent.replace(/\s+/g, ' ').slice(0, 40)}…)`, 'other');
-      return { id, result: 'blocked' };
-    }
-    await click(go, `${id}번 운행 예매하기`);
     ui.step(`${label}: 줄 서는 중`);
     await waitFor(() => path().startsWith(`/runs/${id}/seats`) || alertText(), 180000, '줄 서기');
     if (!path().startsWith(`/runs/${id}/seats`)) {
@@ -413,11 +426,11 @@ export function makeKit(o, ctl, ui, navigate) {
       return { id, result: /이상 이용|제한/.test(t || '') ? 'risk' : 'blocked', code };
     }
     if (a.stopAt === 'pay') return { id, result: 'held', reservationId: path().split('/')[2] };
-    return payHere({ id, label, card: a.card, need });
+    return payHere({ id, label, card: a.card, need, decline: a.decline });
   };
 
   /** 지금 결제 화면에서 결제 (카드를 고르면 그 번호를 직접 입력) */
-  const payHere = async ({ id, label = '예매', card, need = 1 }) => {
+  const payHere = async ({ id, label = '예매', card, need = 1, decline = false }) => {
     ui.step(`${label}: 결제`);
     const pay = await waitFor(() => button(/결제하기$/), 15000, '결제 화면');
     if (card) {
@@ -460,6 +473,11 @@ export function makeKit(o, ctl, ui, navigate) {
         ui.block('이상 이용이 감지되어 결제가 제한되었어요 (잡아 둔 좌석은 풀림)', 'defense', 'PAYMENT_RISK_BLOCKED');
         return { id, result: 'risk', code: 'PAYMENT_RISK_BLOCKED' };
       }
+      if (decline) {
+        // 일부러 거절될 카드(끝자리 0)를 넣은 것 — 카드 대입 매크로. 방어에 막힌 게 아니라 카드사 거절
+        ui.log(`💳 카드 ···· ${String(card || '').slice(-4)} 거절됨 (카드 대입)`);
+        return { id, result: 'declined', code };
+      }
       ui.block(`결제가 승인되지 않았어요${seen ? ` — ${seen}` : ''}`, undefined, code);
       return { id, result: 'blocked', code };
     }
@@ -500,7 +518,7 @@ export function makeKit(o, ctl, ui, navigate) {
 
   return {
     o, style, check, wait, sleep, moveTo, click, tap, jumpClick, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
-    newAccount, buyOnce, payHere, cancel, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
+    newAccount, signup, buyOnce, payHere, cancel, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
     restoreDevice, logout, tokenClaims,
   };
 }

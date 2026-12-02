@@ -69,7 +69,7 @@ export default function RiskLive({ active, target, account }) {
         <div className="rl-title">🛡 위험 점수 <span className="rl-sub">케이스를 여는 규칙 8개 · 실시간</span></div>
         <div className="rl-total">
           <b className={score >= caseLine ? 'hot' : ''}>{score.toFixed(0)}</b><span>/100</span>
-          {data?.caseLikely && <span className="rl-case">케이스 열림 · 결제 멈춤</span>}
+          {data?.caseLikely && <span className="rl-case">{data.trigger === 'RISK_THRESHOLD' ? `점수 ${caseLine} 넘음` : '규칙 걸림'} · 결제 멈춤</span>}
         </div>
         <div className="rl-gauge" aria-hidden="true">
           <i style={{ width: `${Math.min(100, score)}%` }} />
@@ -102,11 +102,21 @@ export default function RiskLive({ active, target, account }) {
           );
         })}
       </ol>
+      <div className="rl-extras">
+        <div className="rl-ex-title">점수만 올리는 신호 <span>(케이스를 직접 열지 않음)</span></div>
+        {data?.extras?.length
+          ? <ul>{data.extras.map((e) => <li key={e.rule}>{EXTRA_KO[e.rule] || e.rule}<b>+{e.points}</b></li>)}</ul>
+          : <p>아직 없음</p>}
+      </div>
     </aside>
   );
 }
 
 const SUBJECT = { CI: '명의', DEVICE: '기기', PAYMENT: '카드' };
+const EXTRA_KO = {
+  LINKED_ACCOUNTS: '같은 명의·기기의 계정 여러 개', NO_SEARCH_ENTRY: '열차 조회 없이 대기열', DECLINED_CARDS: '1시간에 다른 카드 3장 거절',
+  NEW_ACCOUNT: '가입 7일 미만', BULK_PURCHASE: '누적 구매 많음', HIGH_CANCEL_RATIO: '취소 비율 높음', LAST_MINUTE_CANCEL: '출발 3시간 안 취소',
+};
 const UNIT = { FAST_CLICK: '번', SAME_SEAT_RETRY: '번', CANCEL_AFTER_PAY: '번', MULTI_ACCOUNT_SYNC: '계정', REGULAR_INTERVAL: '간격', LINEAR_MOUSE: '번', HEADLESS_HOLD: '세션', INHUMAN_STEP: '번' };
 function fmt(r) {
   const n = Math.round(r.observed);

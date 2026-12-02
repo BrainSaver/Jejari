@@ -347,8 +347,8 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
   const canStart = !!f.runId && !!f.from && !!f.to && !startingScreen && !(!!screenHumans && running && cur?.bot !== 'humans');
   const kinds = (onPick, selected) => (
     <div className="mc-kinds" role="group" aria-label="매크로 종류">
-      {[...SCENARIOS, { id: 'all', icon: '▶', title: '전부 차례로', what: '가입 공장을 뺀 12가지를 하나씩 (약 10분)', expect: '막히는 방식 전부' }].map((s, i) => (
-        <button key={s.id} type="button" className={'mc-kind' + (s.rule ? ' score' : s.id === 'all' ? ' all' : ' instant') + (selected === s.id ? ' on' : '')}
+      {[...SCENARIOS, { id: 'all', icon: '▶', title: '전부 차례로', what: '가입 공장을 뺀 13가지를 하나씩 (약 12분)', expect: '막히는 방식 전부' }].map((s, i) => (
+        <button key={s.id} type="button" className={'mc-kind' + (s.rule || s.scoreOnly ? ' score' : s.id === 'all' ? ' all' : ' instant') + (selected === s.id ? ' on' : '')}
           disabled={onPick !== null && !canStart} aria-pressed={selected === s.id} onClick={() => (onPick ? onPick(s.id) : set('kind', s.id))}>
           <span className="mc-kind-ico" aria-hidden="true">{s.icon}</span>
           <span className="mc-kind-txt">

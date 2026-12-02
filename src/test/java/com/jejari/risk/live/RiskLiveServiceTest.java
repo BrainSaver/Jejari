@@ -51,7 +51,24 @@ class RiskLiveServiceTest {
 		assertThat(regular.cv()).isLessThan(regular.maxCv());
 		assertThat(regular.points()).isEqualTo(policy.regularPoints());
 		assertThat(live.caseLikely()).isTrue();
+		assertThat(live.trigger()).isEqualTo("RULE");
 		assertThat(live.score().doubleValue()).isPositive();
+		// 점수만 올리는 신호: 가입 7일 미만(NEW_ACCOUNT)은 케이스 규칙이 아니라 extras로
+		assertThat(live.extras()).extracting(RiskLiveService.Extra::rule).contains("NEW_ACCOUNT");
+		assertThat(live.extras()).extracting(RiskLiveService.Extra::rule).doesNotContain("FAST_CLICK", "REGULAR_INTERVAL");
+	}
+
+	@Test
+	void 점수만으로_80을_넘으면_점수_문턱으로_케이스() {
+		// 연결 계정 4 (+20) · 조회 없이 대기열 (+30) · 카드 3장 거절 (+30) · 가입 7일 미만 (+5) = 85, 케이스 규칙은 0
+		RiskSignals s = new RiskSignals(SubjectType.CI, "cd".repeat(32), NOW.minusSeconds(600), 0, 0, 0, 0, 0,
+				0, 0, 0, 0, 0, 0, null, 4, 0, 0L, 0, 0, 0, true, 0, 3);
+		Live live = RiskLiveService.build(policy, List.of(new Preview(SubjectType.CI, engine.score(s, null, NOW))), NOW);
+		assertThat(live.score().doubleValue()).isGreaterThanOrEqualTo(80);
+		assertThat(live.trigger()).isEqualTo("RISK_THRESHOLD");
+		assertThat(live.rules()).allSatisfy(r -> assertThat(r.points()).isZero());
+		assertThat(live.extras()).extracting(RiskLiveService.Extra::rule)
+				.contains("LINKED_ACCOUNTS", "NO_SEARCH_ENTRY", "DECLINED_CARDS", "NEW_ACCOUNT");
 	}
 
 	@Test

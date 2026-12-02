@@ -281,6 +281,39 @@ export const SCENARIOS = [
       return { blocked: false, final: '순간 클릭으로도 막히지 않았어요' };
     },
   },
+  // ---------------------------------------------------------- 점수로 막힘 (케이스 규칙 없이 점수만 80)
+  {
+    id: 'pile', rule: null, scoreOnly: true, icon: '📈', title: '점수 쌓기 매크로',
+    what: '한 명의로 계정 4개 · 검색 없이 대기열 직행 · 남의 카드 3장 대입 (케이스 규칙 8개는 하나도 안 건드림)',
+    expect: '점수만 올리는 신호가 쌓여 80점 → 점수 문턱으로 케이스 → 결제 멈춤',
+    async run(k, ui) {
+      // 1~8은 규칙 하나에 걸려 케이스가 열린다. 이건 규칙 없이 "점수만 올리는 신호"를 한 명의(CI)에 모아 80점을 넘긴다
+      //   연결 계정 4개 +20 · 조회 없이 대기열 +30 · 1시간에 다른 카드 3장 거절 +30 · 가입 7일 미만 +5 = 85
+      const name = '점수쌓기';
+      const phone = `010${String(Math.floor(10000000 + Math.random() * 89999999))}`;
+      ui.step('같은 명의(이름·번호)로 계정 3개 더 만들기');
+      for (let i = 1; i <= 3; i++) {
+        const e = await k.signup(name, phone);
+        ui.log(`같은 명의 계정 ${i}: ${e}`);
+      }
+      await k.newAccount({ name, phone });
+      ui.log('같은 명의 계정 4개 (연결 계정)');
+      // 운행 번호는 사람 조회로 남지 않게 (화면 자동 조회 표시) — 검색 흔적이 있으면 "조회 없이 대기열"이 안 됨
+      let runId = k.o.runId;
+      if (!runId) runId = (await k.apiGet(searchPath(k.o), { 'X-Search-Auto': '1' })).find((r) => r.bookable)?.runId;
+      if (!runId) return { blocked: false, final: '예매할 열차가 없어요' };
+      for (let i = 1; i <= 3; i++) {
+        const card = `4000${String(Date.now() + i).slice(-11)}0`; // 끝자리 0 = 거절되는 시험 카드
+        const r = await k.buyOnce({ label: `남의 카드 ${i}`, direct: runId, card, decline: true });
+        if (['risk', 'captcha'].includes(r.result)) return done(r, (x) => `카드 대입 중에 막혔어요 (${x.code || x.result})`, '');
+        await k.wait(1500);
+      }
+      ui.log('점수만 올리는 신호가 쌓였어요 → 정상 카드로 마지막 결제');
+      await k.wait(3000);
+      const r = await k.buyOnce({ label: '마지막 결제', direct: runId });
+      return done(r, (x) => `케이스 규칙 없이 점수만 80을 넘어 결제가 멈췄어요 (${x.code || '이용 확인 필요'})`, '점수가 80을 넘지 않아 결제가 됐어요');
+    },
+  },
   // ---------------------------------------------------------- 즉시 막힘
   {
     id: 'hoard', rule: null, icon: '🛒', title: '사재기 매크로',
