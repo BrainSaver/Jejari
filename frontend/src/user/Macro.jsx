@@ -167,6 +167,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
   const [token, setToken] = useState(null); // 공용 서버: 이 창에서 로그인한 관리자 토큰 (저장하지 않음)
+  const [pendingKind, setPendingKind] = useState(null); // 관리자 로그인 뒤 이어서 시작할 매크로 (캡챠·전부)
   const [login, setLogin] = useState({ id: '', pw: '' });
 
   // 처음 상태 (로그인이 필요한지)
@@ -307,6 +308,12 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
   // 화면 매크로: (고르면) 일반 사람을 먼저 띄우고, 창을 닫고 이 탭에서 시작 (ScreenMacro가 받음)
   const startScreen = async (kindArg) => {
     const kind = typeof kindArg === 'string' ? kindArg : f.kind;
+    // 캡챠 시나리오는 그 동안만 결제 전 캡챠를 켰다 끈다 (관리자 운영 설정) → 관리자 로그인 먼저, 로그인하면 이어서 시작
+    if ((kind === 'captcha' || kind === 'all') && !token) {
+      setPendingKind(kind);
+      setWantAdmin(true);
+      return;
+    }
     if (screenHumans && needLogin && !token) {
       setWantAdmin(true);
       return;
@@ -338,10 +345,18 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
     }
     window.dispatchEvent(new CustomEvent(SCREEN_MACRO_EVENT, { detail: {
       from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, kind, refund: f.refund,
-      humans, runner: RUNNER, runnerToken: token, note,
+      humans, runner: RUNNER, runnerToken: token, adminToken: token, note,
     } }));
     onClose();
   };
+  useEffect(() => {
+    if (token && pendingKind) {
+      const kind = pendingKind;
+      setPendingKind(null);
+      startScreen(kind);
+    }
+  }, [token, pendingKind]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // [▶ 매크로 바로 실행]: 설정 없이 매크로 종류만 고르면 바로 시작 (12-02 리메이크: 목적 = 막히는 방식을 하나씩 보여 주기)
   const autoNote = null;
   const canStart = !!f.runId && !!f.from && !!f.to && !startingScreen && !(!!screenHumans && running && cur?.bot !== 'humans');
@@ -429,7 +444,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
 
         {((where === 'server' && needLogin) || (where === 'screen' && wantAdmin)) && !token && (
           <form className="mc-login" onSubmit={doLogin}>
-            <p>{where === 'screen' ? <>명절 운행 만들기와 일반 사람 동시 예매는 <b>관리자(SUPERVISOR)</b>만 할 수 있어요.</> : <>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요.</>} 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
+            <p>{where === 'screen' ? <>명절 운행 만들기, 일반 사람 동시 예매, <b>캡챠 매크로</b>(그 동안만 결제 전 캡챠를 켰다 끔)는 <b>관리자(SUPERVISOR)</b>만 할 수 있어요.</> : <>매크로는 <b>관리자(SUPERVISOR)</b>만 돌릴 수 있어요.</>} 관리자 계정으로 로그인하세요. (이 창을 닫으면 로그인도 사라져요)</p>
             <div className="mc-grid">
               <label>관리자 ID<input autoComplete="username" value={login.id} onChange={(e) => setLogin({ ...login, id: e.target.value })} required /></label>
               <label>비밀번호<input type="password" autoComplete="current-password" value={login.pw} onChange={(e) => setLogin({ ...login, pw: e.target.value })} required /></label>

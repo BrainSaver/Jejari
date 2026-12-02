@@ -335,21 +335,60 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'captcha', rule: null, icon: '🐢', title: '느린 마우스 매크로',
-    what: '사람처럼 천천히·곡선으로 움직여 점수 규칙을 피함', expect: '새 계정(가입 7일 이내)은 결제 직전 캡챠 → 봇은 못 풂',
+    id: 'captcha', rule: null, icon: '🐢', title: '느린 마우스 매크로 (캡챠)',
+    what: '사람처럼 천천히·곡선으로 움직여 점수 규칙을 피함 → 결제 직전 캡챠를 못 풀어 가짜 토큰을 보냄', expect: '새 계정은 결제 전 캡챠 → 3번 틀리면 잡은 좌석도 풀림',
     async run(k, ui) {
-      await k.newAccount();
-      const cfg = await k.apiGet('/api/v1/captcha/config').catch(() => null);
-      if (!cfg?.enabled) ui.log('⚠ 결제 전 캡챠가 꺼져 있어요 — 관리자 운영 설정 payment.captcha_enabled = Y로 켜야 막히는 게 보여요');
-      const r = await k.buyOnce({ label: '천천히 예매' });
-      if (r.result === 'captcha') {
-        ui.log('매크로는 캡챠를 풀 수 없어 결제 화면을 떠남 (2분 안에 안 풀면 잡은 좌석도 풀림)');
-        await k.wait(2500);
+      // 캡챠는 켜 두면 모든 새 계정(팀원 테스트 포함)이 결제 직전에 풀어야 해서, 이 시나리오 동안만 관리자 권한으로 켜고 끝나면 되돌린다 (12-02 팀 결정)
+      const admin = k.o.adminToken;
+      if (!admin) return { blocked: false, final: '캡챠를 잠깐 켜려면 매크로 창에서 관리자(SUPERVISOR) 로그인이 필요해요' };
+      const KEY = 'payment.captcha_enabled';
+      const adminCall = async (method, path, body) => {
+        const r = await fetch(path, { method, credentials: 'omit', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin}` }, body: body ? JSON.stringify(body) : undefined });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(`${j.message || r.status} (${path})`);
+        return j;
+      };
+      const setCaptcha = async (value) => {
+        const p = await adminCall('GET', `/api/v1/admin/policies/${KEY}`);
+        if (p.value !== value) await adminCall('PUT', `/api/v1/admin/policies/${KEY}`, { value, version: p.version });
+        return p.value;
+      };
+      const before = await setCaptcha('Y');
+      if (before !== 'Y') ui.log('🔐 이 시나리오 동안만 결제 전 캡챠를 켰어요 (끝나면 되돌림)');
+      try {
+        await k.wait(1500); // 서버는 설정을 1초마다 다시 읽는다
+        await k.newAccount();
+        const cfg = await k.apiGet('/api/v1/captcha/config').catch(() => null);
+        if (!cfg?.enabled) return { blocked: false, final: '캡챠를 켰지만 서버에 Turnstile 키가 없어 꺼진 그대로예요 (.env JEJARI_TURNSTILE_SITE_KEY·SECRET_KEY)' };
+        const r = await k.buyOnce({ label: '천천히 예매' });
+        if (r.result === 'risk') return { blocked: true, final: `캡챠 전에 위험 점수에 막혔어요 (${r.code || ''})` };
+        if (r.result !== 'captcha') return { blocked: false, final: '캡챠가 뜨지 않고 결제됐어요' };
+        const rid = k.path().split('/')[2];
+        await k.wait(2000);
+        // 매크로는 캡챠를 못 푼다 → 결제 화면을 떠나(화면의 캡챠 상자가 스스로 풀리지 않게) 가짜 토큰으로 결제를 다시 보내 봄
         await k.toSearch(1);
-        return { blocked: true, final: '사람처럼 움직여도 새 계정은 결제 전 캡챠에서 멈춰요 (PAYMENT_CAPTCHA_REQUIRED)' };
+        ui.step('캡챠를 못 풀어 가짜 토큰으로 결제 재시도');
+        const mid = String(Number(k.tokenClaims()?.sub || 1) % 1e11 || 1).padStart(11, '0');
+        for (let i = 1; i <= 3; i++) {
+          try {
+            await k.apiPost(`/api/v1/reservations/${rid}/payments`, { cardNumber: `4111${mid}1`, captchaToken: `fake-${k.uuid()}` }, { 'Idempotency-Key': k.uuid() });
+            return { blocked: false, final: '가짜 캡챠 토큰으로 결제가 됐어요 (서버 확인을 다시 봐야 함)' };
+          } catch (e) {
+            const code = e.code || '';
+            if (code === 'PAYMENT_CAPTCHA_RELEASED' || i === 3) {
+              ui.block(`가짜 캡챠 토큰 ${i}번 → ${e.message}`, 'defense', code);
+              return { blocked: true, final: `사람처럼 움직여도 캡챠는 못 넘어요: 가짜 토큰 ${i}번 거절 → 잡은 좌석 풀림 (${code})` };
+            }
+            ui.log(`가짜 캡챠 토큰 ${i}번 → ${code}`);
+            await k.wait(1500);
+          }
+        }
+        return { blocked: true, final: '결제 전 캡챠에서 멈췄어요' };
+      } finally {
+        if (before !== 'Y') {
+          await setCaptcha(before || 'N').then(() => ui.log('🔐 결제 전 캡챠를 원래대로 껐어요')).catch((e) => ui.log(`⚠ 캡챠를 다시 끄지 못했어요 — 운영 설정에서 ${KEY}를 N으로: ${e.message}`));
+        }
       }
-      if (r.result === 'risk') return { blocked: true, final: `캡챠 전에 위험 점수에 막혔어요 (${r.code || ''})` };
-      return { blocked: false, final: cfg?.enabled ? '캡챠가 뜨지 않고 결제됐어요' : '캡챠가 꺼져 있어 느린 매크로는 그대로 결제됐어요 — 운영 설정에서 켜고 다시' };
     },
   },
   {
