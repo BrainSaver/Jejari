@@ -7,7 +7,7 @@
 
 - **main 반영**: main의 58개(ERD v45·v46, 화면 매크로, 위험 점수 즉시 계산 등)를 `SeongWon`에 받아 충돌 없이 합친 뒤, 11-30~12-01 화면 작업 24개와 오늘 작업을 main에 합침 (`5767eed`). 그 뒤 예시 데이터 스크립트·v47 확인도 두 번 더 반영 (`e9449c3`, `9f896f3`)
 - **queue_log 적재** ([기능 문서](../features/대기열-기록-queue_log.md)): `QueueLogSink`가 로그 출력만 하던 것을 MongoDB에 진입 한 번 = 문서 한 개로 저장. 입장·이탈은 같은 문서를 갱신, 결과 없이 1시간 지나면 TIMEOUT
-- **관리자 "대기열 다시 보기" 카드** (A-04 실시간 현황 아래): queue_log를 영상처럼 재생. 그래프를 누르거나 끌어 이동, 재생·멈춤·처음·끝·5초 앞뒤, 0.5~120배속, 시각 t의 줄을 점으로 그림(위험 점수대 색), 점수대별 평균 밀린 칸·대기 표. API `GET /api/v1/admin/queue-log/runs/{runId}`, 재생하려고 이탈 시각 `left_at`도 저장하게 바꿈
+- **관리자 "대기열 다시 보기" 카드** (A-04 실시간 현황 아래): queue_log를 영상처럼 재생. 그래프를 누르거나 끌어 이동, 재생·멈춤·처음·끝·5초 앞뒤, 0.1~120배속, 시각 t의 줄을 점으로 그림(위험 점수대 색), 점수대별 평균 밀린 칸·대기 표. API `GET /api/v1/admin/queue-log/runs/{runId}`, 재생하려고 이탈 시각 `left_at`도 저장하게 바꿈
 - **번호표 응답 문서화**: 기능설계서 4.3에 `QueueStatus` 필드 표·예시, 7장에 연장·`DELETE /queue/me` 추가
 - **ERD v47 요청 → 같은 날 반영** (팀 확인 요청 21번): 코드에서 이미 쓰는데 ERD에 없던 5가지 — queue_log `left_at`·인덱스 2개(`ix_run_member`, `ix_open_entered`), `app_policy` `queue.pass_extend_sec`(11-24 토큰 연장), Redis 키 `queue:runs`(11-18)·`queue:passext`(11-24). 패치 초안을 임시 사본에 붙여 검사(FAIL 0) 뒤 강동균 님께 전달, 그대로 v47로 들어옴
 - **예시 데이터 스크립트** (`docker/mongo/queue-log-sample.js`): 공용 서버에서 "대기열 다시 보기"를 바로 보려고 운행 하나에 가짜 기록 1,525건(입장 1,486·이탈 14·중복 거절 25)을 넣는 mongosh 스크립트. 다시 돌리면 교체, `MODE="delete"`면 예시만 지움. 모든 문서 `sample: true`, 하루 뒤 TTL로 자동 삭제, 회원 번호 990000001~
