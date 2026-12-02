@@ -200,6 +200,28 @@ export function makeKit(o, ctl, ui, navigate) {
     c.classList.add('down');
     setTimeout(() => c.classList.remove('down'), 70);
   };
+  /**
+   * 화면의 한 자리로 순간이동해 누른다 (버튼·링크·입력칸이 아닌 빈 자리만 — 화면을 바꾸지 않게).
+   * 자동화 도구의 기본 클릭처럼 중간 점 없이 건너뛰어, 서버의 마우스 규칙(LINEAR_MOUSE)이 순간이동으로 센다
+   */
+  const jumpClick = async (x, y) => {
+    check();
+    const el = document.elementFromPoint(x, y);
+    if (!el || el.closest('a,button,input,select,textarea,label,[role=button],[role=tab],[tabindex]')) return false;
+    emit(x, y);
+    pos = { x, y };
+    const c = cursor();
+    c.classList.add('down');
+    const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window, detail: 1, pointerType: 'mouse' };
+    el.dispatchEvent(new PointerEvent('pointerdown', opts));
+    el.dispatchEvent(new MouseEvent('mousedown', opts));
+    el.dispatchEvent(new PointerEvent('pointerup', opts));
+    el.dispatchEvent(new MouseEvent('mouseup', opts));
+    el.dispatchEvent(new PointerEvent('click', opts));
+    setTimeout(() => c.classList.remove('down'), 120);
+    await sleep(260);
+    return true;
+  };
   const type = async (el, text, perKey) => {
     await click(el);
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
@@ -477,7 +499,7 @@ export function makeKit(o, ctl, ui, navigate) {
   const later = (date) => nextDay(date);
 
   return {
-    o, style, check, wait, sleep, moveTo, click, tap, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
+    o, style, check, wait, sleep, moveTo, click, tap, jumpClick, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
     newAccount, buyOnce, payHere, cancel, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
     restoreDevice, logout, tokenClaims,
   };

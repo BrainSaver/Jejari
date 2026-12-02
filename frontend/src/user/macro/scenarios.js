@@ -15,6 +15,9 @@ import { MACRO_PASSWORD, sleep } from './kit.js';
 
 const errCode = (e) => (e instanceof ApiError ? e.code : e?.code) || null;
 const KO = (e) => e?.message || String(e);
+/** 본인인증(MOCK_PASS)은 이름에 숫자를 받지 않는다 → 순번을 한글로 */
+const HAN = ['가', '나', '다', '라', '마', '바', '사', '아', '자', '차', '카', '타', '파', '하'];
+const hanName = (base, i) => base + HAN[(i - 1) % HAN.length] + (i > HAN.length ? HAN[Math.floor((i - 1) / HAN.length) % HAN.length] : '');
 
 /** 사람 속도로 예매해 막힐 때까지 (점수 규칙 시나리오의 마무리). 결제가 되면 서버에 행동이 닿기를 잠깐 기다렸다 다시 */
 async function untilBlocked(k, ui, { rounds = 3, label = '확인 예매', first } = {}) {
@@ -84,19 +87,20 @@ export const SCENARIOS = [
   // ---------------------------------------------------------- 점수 규칙 8개
   {
     id: 'fastclick', rule: 'FAST_CLICK', icon: '⚡', title: '연타 매크로',
-    what: '[열차 찾기]를 0.2초 안 간격으로 25번 두드림', expect: '0.2초 미만 연속 요청 20번 → 케이스 → 결제 멈춤',
+    what: '[열차 찾기]를 0.07초 간격으로 45번 두드림', expect: '0.2초 미만 연속 요청 20번 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       await k.newAccount();
       await k.toSearch(1);
       const btn = k.button(/^열차 찾기$/);
       ui.step('[열차 찾기] 연타');
-      for (let i = 1; i <= 25; i++) {
+      // 응답을 기다리지 않고 0.07초마다 보낸다 (응답이 늦은 요청이 0.2초를 넘어 문턱 20번에 못 미치던 것, 12-02 촬영)
+      const t0 = Date.now();
+      for (let i = 1; i <= 45; i++) {
         k.check();
-        const t0 = Date.now();
-        if (btn) await k.tap(btn);
-        await k.apiGet(searchPath(k.o)).catch(() => {});
-        if (i % 5 === 0) ui.log(`연타 ${i}/25`);
-        await sleep(Math.max(0, 110 - (Date.now() - t0)));
+        await sleep(Math.max(0, t0 + i * 70 - Date.now()));
+        if (btn) k.tap(btn);
+        k.apiGet(searchPath(k.o)).catch(() => {});
+        if (i % 9 === 0) ui.log(`연타 ${i}/45`);
       }
       await k.wait(2500);
       return done(await untilBlocked(k, ui), caseFinal('0.2초 미만 연속 요청(FAST_CLICK)'), '연타 뒤 결제가 그대로 됐어요 (점수 계산이 늦으면 한 번 더 돌려 보세요)');
@@ -189,16 +193,23 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'linear', rule: 'LINEAR_MOUSE', icon: '📏', title: '직선 마우스 매크로',
-    what: '사람 속도로 예매하지만 마우스가 자처럼 곧고 일정한 속도', expect: '순간이동·직선 마우스 8번 → 케이스 → 결제 멈춤',
+    id: 'linear', rule: 'LINEAR_MOUSE', icon: '📏', title: '순간이동 마우스 매크로',
+    what: '마우스가 누를 자리로 순간이동 (자동화 도구의 기본 클릭, 일반 매크로 속도)', expect: '순간이동·직선 마우스 8번 → 케이스 → 결제 멈춤',
     async run(k, ui) {
-      k.style.mouse = 'linear';
+      // 느린 직선은 녹화 샘플이 흔들려 사람처럼 보였다 (12-02 촬영: 기계 마우스 2/8) → 일반 매크로처럼 클릭 자리로 순간이동
+      k.style.mouse = 'teleport';
       await k.newAccount();
       await k.toSearch(1);
-      ui.step('직선으로 화면 훑기');
-      for (let i = 0; i < 6; i++) await k.moveTo(120 + Math.random() * (innerWidth - 240), 140 + Math.random() * (innerHeight - 280));
+      ui.step('화면 양쪽을 순간이동하며 누르기');
+      let n = 0;
+      for (let i = 0; i < 24 && n < 10; i++) {
+        const x = (i % 2 ? 0.82 : 0.12) * innerWidth + (Math.random() - 0.5) * 60;
+        const y = (0.3 + Math.random() * 0.5) * innerHeight;
+        if (await k.jumpClick(x, y)) n += 1;
+      }
+      ui.log(`순간이동 클릭 ${n}번`);
       await k.wait(5500); // 녹화기는 5초마다 보낸다
-      return done(await untilBlocked(k, ui), caseFinal('직선·순간이동 마우스(LINEAR_MOUSE)'), '직선 마우스로도 결제가 됐어요 (녹화가 늦게 닿으면 한 번 더)');
+      return done(await untilBlocked(k, ui), caseFinal('순간이동·직선 마우스(LINEAR_MOUSE)'), '순간이동 마우스로도 결제가 됐어요 (녹화가 늦게 닿으면 한 번 더)');
     },
   },
   {
@@ -310,7 +321,7 @@ export const SCENARIOS = [
       const card = `4000${String(Date.now()).slice(-11)}1`;
       ui.log(`조직 카드 ···· ${card.slice(-4)} 한 장으로 명의를 바꿔 가며`);
       for (let i = 1; i <= 4; i++) {
-        await k.newAccount({ name: `명의${i}` });
+        await k.newAccount({ name: hanName('명의', i) });
         const r = await k.buyOnce({ label: `명의 ${i}`, card });
         if (r.result === 'card' || r.code === 'PAYMENT_CARD_LINK_LIMIT') return { blocked: true, final: `${i}번째 명의에서 카드 명의 한도에 막혔어요 (PAYMENT_CARD_LINK_LIMIT)` };
         if (r.result === 'risk' || r.result === 'captcha') return { blocked: true, final: `카드 한도 전에 다른 방어에 막혔어요 (${r.code || r.result})` };
@@ -349,7 +360,7 @@ export const SCENARIOS = [
       for (let i = 1; i <= 40; i++) {
         k.check();
         const r = await fetch('/api/v1/auth/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: `공장${i}`, phone: `010${String(Math.floor(10000000 + Math.random() * 89999999))}`, provider: 'MOCK_PASS' }) });
+          body: JSON.stringify({ name: hanName('공장', i), phone: `010${String(Math.floor(10000000 + Math.random() * 89999999))}`, provider: 'MOCK_PASS' }) });
         const j = await r.json().catch(() => ({}));
         if (r.status === 429) {
           ui.block(`${i}번째 가입 시도 → ${j.message || '요청이 너무 많아요'}`, 'defense', j.code || 'RATE_LIMITED');
