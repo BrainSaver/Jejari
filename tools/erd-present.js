@@ -77,6 +77,19 @@ swap("const STORE='fairrail-erd-v1';", "const STORE='jejari-erd-present-v1'; // 
 // 5) 제목
 swap('<title>제자리 ERD</title>', '<title>제자리 ERD · 발표</title>', '<title>');
 
+// 6) 그룹 칩: 누르면 "그 영역만" (나머지는 흐리게 + 화면 맞춤), 같은 칩을 다시 누르면 전체.
+//    Ctrl·⌘·Shift + 클릭은 원본처럼 하나씩 켜고 끄기 (여러 영역 같이 보기)
+swap("if(b.classList.contains('chip')){ const g=b.dataset.g; hidden.has(g)?hidden.delete(g):hidden.add(g); if(sel&&hidden.has(byId(sel)?.g))sel=null; renderAll(); save(); return; }",
+  "if(b.classList.contains('chip')){ const g=b.dataset.g, all=Object.keys(GROUPS); let fitTo=null;" +
+  " if(e.ctrlKey||e.metaKey||e.shiftKey){ hidden.has(g)?hidden.delete(g):hidden.add(g); }" +
+  " else if(!hidden.has(g)&&hidden.size===all.length-1){ hidden.clear(); fitTo=tables; }" +
+  " else { hidden=new Set(all.filter(k=>k!==g)); fitTo=tables.filter(t=>t.g===g&&(showPlanned||!t.planned)); }" +
+  " if(sel&&hidden.has(byId(sel)?.g))sel=null; renderAll(); if(fitTo&&fitTo.length)fit(fitTo); save(); return; }",
+  '칩 클릭 처리');
+swap('`<button class="chip${hidden.has(k)?\' off\':\'\'}" data-g="${k}" style="--gc:var(--g-${k})" aria-pressed="${!hidden.has(k)}">',
+  '`<button class="chip${hidden.has(k)?\' off\':\'\'}" data-g="${k}" style="--gc:var(--g-${k})" aria-pressed="${!hidden.has(k)}" title="누르면 이 영역만 · 다시 누르면 전체 · Ctrl+클릭은 여러 영역">',
+  '칩 버튼 마크업');
+
 const ver = (html.match(/\{v:(\d+),tables:V\d+_TABLES,ops:V\d+_OPS\} \];/) || [])[1];
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html);
