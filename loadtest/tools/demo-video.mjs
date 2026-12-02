@@ -64,7 +64,7 @@ const LAYOUT = ['split', 'full', 'win'].includes(process.env.LAYOUT) ? process.e
 const LOCAL = process.env.REMOTE_API !== '1' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 const p2 = (n) => String(n).padStart(2, '0');
 const now = new Date();
-const TAG = `bd${p2(now.getMonth() + 1)}${p2(now.getDate())}`; // 화면 기본 태그와 같게 (같은 계정)
+const TAG = /^[a-z0-9]{1,12}$/.test(process.env.TAG || "") ? process.env.TAG : `bd${p2(now.getMonth() + 1)}${p2(now.getDate())}`; // 사람 역할 촬영은 매번 새 태그 (봇이 걸리면 그 태그 계정이 케이스에 묶임)
 const OUT = path.join(ROOT, 'loadtest/results/video');
 const W = 1920;
 const H = 1080;
