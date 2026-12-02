@@ -11,7 +11,7 @@
 //   2. 저장 키: 원본(fairrail-erd-v1)과 다른 키를 써서, 같은 브라우저에서 원본을 고쳐 둔 내용이나
 //      옛 배치가 발표 화면에 섞이지 않게 한다. 항상 최신 스키마(패치 전부 적용)로 열린다
 //   3. 밝은 화면 고정 (컴퓨터가 어두운 모드여도 한지 바탕)
-// ERD가 바뀌면 이 명령만 다시 돌리면 된다.
+// ERD가 바뀌면 이 명령만 다시 돌리면 된다. 같은 내용을 site/public/erd.html(jejari.pages.dev/erd)에도 쓴다.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -19,6 +19,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'docs/erd/jejari-erd.html');
 const OUT = path.join(ROOT, 'docs/발표/erd-발표.html');
+const SITE_OUT = path.join(ROOT, 'site/public/erd.html');
 let html = fs.readFileSync(SRC, 'utf8');
 
 const swap = (from, to, what) => {
@@ -77,7 +78,22 @@ swap("const STORE='fairrail-erd-v1';", "const STORE='jejari-erd-present-v1'; // 
 // 5) 제목
 swap('<title>제자리 ERD</title>', '<title>제자리 ERD · 발표</title>', '<title>');
 
+// 6) 그룹 칩: 누르면 "그 영역만" (나머지는 흐리게 + 화면 맞춤), 같은 칩을 다시 누르면 전체.
+//    Ctrl·⌘·Shift + 클릭은 원본처럼 하나씩 켜고 끄기 (여러 영역 같이 보기)
+swap("if(b.classList.contains('chip')){ const g=b.dataset.g; hidden.has(g)?hidden.delete(g):hidden.add(g); if(sel&&hidden.has(byId(sel)?.g))sel=null; renderAll(); save(); return; }",
+  "if(b.classList.contains('chip')){ const g=b.dataset.g, all=Object.keys(GROUPS); let fitTo=null;" +
+  " if(e.ctrlKey||e.metaKey||e.shiftKey){ hidden.has(g)?hidden.delete(g):hidden.add(g); }" +
+  " else if(!hidden.has(g)&&hidden.size===all.length-1){ hidden.clear(); fitTo=tables; }" +
+  " else { hidden=new Set(all.filter(k=>k!==g)); fitTo=tables.filter(t=>t.g===g&&(showPlanned||!t.planned)); }" +
+  " if(sel&&hidden.has(byId(sel)?.g))sel=null; renderAll(); if(fitTo&&fitTo.length)fit(fitTo); save(); return; }",
+  '칩 클릭 처리');
+swap('`<button class="chip${hidden.has(k)?\' off\':\'\'}" data-g="${k}" style="--gc:var(--g-${k})" aria-pressed="${!hidden.has(k)}">',
+  '`<button class="chip${hidden.has(k)?\' off\':\'\'}" data-g="${k}" style="--gc:var(--g-${k})" aria-pressed="${!hidden.has(k)}" title="누르면 이 영역만 · 다시 누르면 전체 · Ctrl+클릭은 여러 영역">',
+  '칩 버튼 마크업');
+
 const ver = (html.match(/\{v:(\d+),tables:V\d+_TABLES,ops:V\d+_OPS\} \];/) || [])[1];
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html);
-console.log(`docs/발표/erd-발표.html — 스키마 v${ver} (원본: docs/erd/jejari-erd.html)`);
+// 문서 사이트 https://jejari.pages.dev/erd 에서 이 화면만 단독으로 뜨게 같은 내용을 둔다 (PPT에 띄우는 용도)
+fs.writeFileSync(SITE_OUT, html);
+console.log(`docs/발표/erd-발표.html, site/public/erd.html — 스키마 v${ver} (원본: docs/erd/jejari-erd.html)`);
