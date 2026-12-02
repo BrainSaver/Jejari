@@ -32,7 +32,7 @@ const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
 const VERSION = 2;
 
 // 화면 게이지와 같은 한도 (A-14). 사람 수 상한은 이 PC에서 실측한 값 (공용서버-부하시험-결과.md B: 300명 버팀)
-const LIMITS = { users: [1, 300], spread: [0, 300], maxWait: [10, 600] };
+const LIMITS = { users: [1, 300], spread: [0, 300], maxWait: [10, 600], humanPct: [0, 100] };
 
 function findBash() {
   if (process.env.DEMO_BASH) return process.env.DEMO_BASH;
@@ -132,7 +132,13 @@ function start(b, baseUrl) {
       env[name] = String(b[k]);
     }
     args.push(runId, '-e', `MAX_WAIT_SEC=${maxWait}`);
-    desc = `몰림 시작 ${users}명 · ${spread}초 안에 도착 · 운행 ${runId}`;
+    // 사람 역할 비율 (실제 사람 녹화 재생, loadtest/results/human-replays.jsonl 필요)
+    const humanPct = b.humanPct == null || b.humanPct === '' ? 0 : int(b.humanPct, LIMITS.humanPct, '사람 역할 비율');
+    if (humanPct) {
+      if (!fs.existsSync(path.join(ROOT, 'loadtest/results/human-replays.jsonl'))) throw new Error('사람 역할에는 사람 녹화 파일이 필요해요: loadtest/results/human-replays.jsonl');
+      args.push('-e', `HUMAN_PCT=${humanPct}`);
+    }
+    desc = `몰림 시작 ${users}명 · ${spread}초 안에 도착 · 운행 ${runId}${humanPct ? ` · 사람 역할 ${humanPct}%` : ''}`;
   }
   const child = spawn(BASH, args, { cwd: ROOT, env, windowsHide: true, detached: process.platform !== 'win32' });
   job = { id: ++seq, step, desc, baseUrl, users, startedAt: Date.now(), endedAt: null, code: null, lines: [], progress: null, summary: [], child };

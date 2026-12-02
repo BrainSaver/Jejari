@@ -18,8 +18,8 @@
 //   4) 끝: 나눠 보기 (예매 완료 화면 + 관제를 한 화면에)
 // LAYOUT=split: 처음부터 위·아래로 나눠 보고, 예매 뒤 가운데 막대를 내려 관제를 키움 (예전 방식)
 //
-// 빨간 점 = 마우스, 관제에서만 보인다. 짚을 때는 점이 네모로 커져 그 부분을 감싸고, 다음으로 옮길 때 다시 점이 된다.
-// 예매 화면에서는 빨간 표시를 끄고 아래쪽 자막으로만 설명한다 (화면을 가리지 않게).
+// 빨간 점 = 마우스(예매 화면에서도). 관제를 짚을 때는 점이 빨간 네모 테두리로 커져 그 부분을 감싸고 설명이 붙는다 (바깥을 어둡게 하지 않음 — 깜박임 없음).
+// 예매 화면 설명은 아래쪽 자막으로.
 // 녹화 파일: loadtest/results/video/bigdata-<시각>.webm (1920×1080)
 //
 // 준비 (녹화 전, 화면에 안 나옴): 관리자 로그인 → 이 PC 인증 제한 해제 → k6 계정 N개 준비 → 예매할 새 계정 만들고 로그인
@@ -51,6 +51,7 @@ const env = (() => {
 const BASE = (process.env.BASE || 'http://localhost:5173').replace(/\/+$/, '');
 const USERS = Math.min(300, Number(process.env.USERS || 300));
 const SPREAD = Number(process.env.SPREAD ?? 20);
+const HUMAN = Number(process.env.HUMAN ?? 0); // 사람 역할 비율 % (실제 사람 녹화 재생)
 const RUN_ID = String(process.env.RUN_ID || 9001);
 const DATE = process.env.DATE || '2027-01-07';
 const FROM = process.env.FROM || '3900023';
@@ -59,10 +60,11 @@ const ADMIN_ID = process.env.ADMIN_ID || env.JEJARI_ADMIN_BOOTSTRAP_ID;
 const ADMIN_PW = process.env.ADMIN_PW || env.JEJARI_ADMIN_BOOTSTRAP_PASSWORD;
 const AGENT = 'http://127.0.0.1:8097';
 const LAYOUT = ['split', 'full', 'win'].includes(process.env.LAYOUT) ? process.env.LAYOUT : 'half';
-const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
+// REMOTE_API=1: 화면만 이 PC(vite)에서 띄우고 API는 공용 서버로 넘길 때 — 해제는 이 PC 공인 IP 하나만
+const LOCAL = process.env.REMOTE_API !== '1' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 const p2 = (n) => String(n).padStart(2, '0');
 const now = new Date();
-const TAG = `bd${p2(now.getMonth() + 1)}${p2(now.getDate())}`; // 화면 기본 태그와 같게 (같은 계정)
+const TAG = /^[a-z0-9]{1,12}$/.test(process.env.TAG || "") ? process.env.TAG : `bd${p2(now.getMonth() + 1)}${p2(now.getDate())}`; // 사람 역할 촬영은 매번 새 태그 (봇이 걸리면 그 태그 계정이 케이스에 묶임)
 const OUT = path.join(ROOT, 'loadtest/results/video');
 const W = 1920;
 const H = 1080;
@@ -74,7 +76,11 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // ------------------------------------------------------------ 준비 (녹화 안 함)
 
-const browser = await chromium.launch({ headless: process.env.HEADLESS === '1', args: [`--window-size=${W},${H + 140}`] });
+// 공용 서버(https) 화면에서 이 PC 실행기(127.0.0.1)를 부를 때 Chrome이 묻는 "로컬 네트워크 접근"은 자동 촬영에서 누를 수 없어 끈다 (이 녹화용 브라우저에만)
+const browser = await chromium.launch({
+  headless: process.env.HEADLESS === '1',
+  args: [`--window-size=${W},${H + 140}`, '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'],
+});
 const prep = await browser.newContext({ viewport: { width: 1280, height: 800 } });
 const pp = await prep.newPage();
 await pp.goto(BASE + '/');
@@ -170,8 +176,9 @@ await ctx.addInitScript(() => {
       background:rgba(255,45,45,.88);border:3px solid #fff;box-shadow:0 0 0 2px rgba(255,45,45,.55),0 4px 14px rgba(0,0,0,.35);
       transition-property:left,top,width,height,border-radius,background,border-width,box-shadow;transition-timing-function:cubic-bezier(.3,.7,.2,1);
       transition-duration:.6s;box-sizing:border-box}
+    /* 12-02: 바깥을 어둡게 하던 그림자(화면 전체가 깜박여 보임)는 뺐다. 테두리·빛만 */
     #rec-mark.box{background:rgba(255,45,45,.06);border:5px solid #FF2D2D;border-radius:14px;
-      box-shadow:0 0 0 9999px rgba(8,14,22,.42),0 0 26px rgba(255,45,45,.75)}
+      box-shadow:0 0 26px rgba(255,45,45,.75)}
     #rec-mark.press{transform:scale(.7);transition:transform .12s,left .6s,top .6s}
     #rec-label{position:fixed;z-index:2147483647;pointer-events:none;left:0;top:0;opacity:0;transform:translateY(6px);
       transition:opacity .35s,transform .35s;background:#FF2D2D;color:#fff;font:800 22px/1.3 'Pretendard','Noto Sans KR',sans-serif;
@@ -258,7 +265,7 @@ await ctx.addInitScript(() => {
 });
 
 const page = await ctx.newPage();
-const q = new URLSearchParams({ video: '1', run: RUN_ID, users: String(USERS), spread: String(SPREAD), tag: TAG, from: FROM, to: TO });
+const q = new URLSearchParams({ video: '1', run: RUN_ID, users: String(USERS), spread: String(SPREAD), human: String(HUMAN), tag: TAG, from: FROM, to: TO });
 await page.goto(`${BASE}/admin/bigdata?${q}`);
 await page.waitForSelector('.bd-board-head button:has-text("몰림 시작")', { timeout: 30000 });
 const userFrame = () => page.frames().find((f) => f.parentFrame() && f.url().startsWith(BASE));
@@ -298,7 +305,15 @@ async function stableBox(loc) {
 }
 async function clickOn(loc, pause = 350) {
   await loc.waitFor({ state: 'visible', timeout: 30000 });
-  await loc.scrollIntoViewIfNeeded().catch(() => {});
+  // 누를 것을 화면 가운데까지 부드럽게 끌어내려 보여 준 뒤 누른다 (12-02: 예매 화면 아래가 잘려 버튼이 안 보이던 것)
+  const moved = await loc.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const h = el.ownerDocument.defaultView.innerHeight;
+    if (r.top >= h * 0.2 && r.bottom <= h * 0.8) return false;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return true;
+  }).catch(() => false);
+  if (moved) await sleep(900);
   let b = await stableBox(loc);
   await moveTo(...center(b));
   await sleep(pause);
@@ -309,23 +324,10 @@ async function clickOn(loc, pause = 350) {
   await page.mouse.click(x, y);
   await sleep(250);
 }
-/** 예매 화면 조작: 빨간 점·클릭 원 없이 실제 마우스만 움직여 누른다 */
-async function userClick(loc, pause = 350) {
-  await loc.waitFor({ state: 'visible', timeout: 30000 });
-  await loc.scrollIntoViewIfNeeded().catch(() => {});
-  let b = await stableBox(loc);
-  let [x, y] = center(b);
-  await page.mouse.move(x, y, { steps: 12 });
-  await sleep(pause);
-  b = await stableBox(loc);
-  [x, y] = center(b);
-  await page.mouse.click(x, y);
-  mx = x;
-  my = y;
-  await sleep(250);
-}
+/** 예매 화면 조작도 빨간 커서를 보이며 누른다 (12-02: 커서가 있어야 보기 편함) */
+const userClick = (loc, pause = 350) => clickOn(loc, pause);
 const caption = (t) => page.evaluate((t) => window.__rec.caption(t), t);
-const hideMark = () => page.evaluate(() => window.__rec.hide());
+const hideMark = () => page.evaluate(([x, y]) => window.__rec.dot(x, y, 300), [mx, my]); // 네모·라벨을 접고 커서로
 const setView = async (v, ms = 900) => {
   await page.evaluate((v) => window.__bdView?.(v), v);
   await sleep(ms);
@@ -396,32 +398,46 @@ log('좌석 화면');
 await caption('차례가 되어 좌석을 골라요');
 await fr.locator('button.seat.free >> visible=true').first().waitFor({ timeout: 20000 });
 await sleep(1200);
-// 사람이 많으면 고른 좌석을 먼저 뺏길 수 있다 → 안내가 뜨면 다른 빈 좌석으로 다시 (사람도 그렇게 함)
+// 사람이 많으면 고른 좌석을 먼저 뺏길 수 있다 → "이미 선택된 좌석이에요" 창이 뜨면 창의 [나란히 빈 좌석 골라 주기]로 다시 (사람도 그렇게 함)
+const taken = fr.locator('[role=alertdialog]:visible');
+let autoPicked = false;
 for (let tryNo = 1; ; tryNo++) {
-  const seats = fr.locator('button.seat.free >> visible=true');
-  const n = await seats.count();
-  if (!n) throw new Error('빈 좌석이 없음 (매진)');
-  await userClick(seats.nth(Math.min(n - 1, Math.floor(Math.random() * Math.min(n, 12)))), 450);
-  await sleep(500);
+  if (!autoPicked) {
+    const seats = fr.locator('button.seat.free >> visible=true');
+    const n = await seats.count();
+    if (!n) throw new Error('빈 좌석이 없음 (매진)');
+    await userClick(seats.nth(Math.min(n - 1, Math.floor(Math.random() * Math.min(n, 12)))), 450);
+    await sleep(500);
+  }
+  autoPicked = false;
   await userClick(fr.locator('button:visible', { hasText: /좌석 잡기/ }).first(), 400);
-  // 결제 화면으로 넘어가거나, 안내가 뜨고 버튼이 다시 눌리는 상태가 될 때까지 (서버가 바쁘면 "좌석 잡는 중…"이 오래 감)
+  // 결제 화면으로 넘어가거나, 뺏김 창·안내가 뜰 때까지 (서버가 바쁘면 "좌석 잡는 중…"이 오래 감)
   const t1 = Date.now();
   let moved = false;
+  let lost = false;
   while (Date.now() - t1 < 40000) {
     if (framePath().startsWith('/pay/')) { moved = true; break; }
+    if (await taken.count().catch(() => 0)) { lost = true; break; }
     const busy = await fr.locator('button:visible', { hasText: /잡는 중/ }).count().catch(() => 0);
     const alerts = await fr.locator('[role=alert]').count().catch(() => 0);
     if (!busy && alerts && Date.now() - t1 > 1500) break;
     await sleep(300);
   }
   if (moved) break;
-  {
-    const e = new Error('좌석 잡기: 결제 화면으로 넘어가지 않음');
-    const alert = await fr.locator('[role=alert]').allInnerTexts().catch(() => []);
-    log(`  좌석 잡기 ${tryNo}번째 안 됨: ${alert.join(' / ').slice(0, 120) || '(안내 없음)'}`);
+  log(`  좌석 잡기 ${tryNo}번째 안 됨${lost ? ': 다른 사람이 먼저 잡음' : ''}`);
+  if (tryNo >= 5) {
     await page.screenshot({ path: path.join(OUT, `seat-fail-${tryNo}.png`) });
-    if (tryNo >= 4) throw e;
-    await caption('다른 사람이 먼저 잡았어요 — 다른 좌석으로');
+    throw new Error('좌석 잡기: 결제 화면으로 넘어가지 않음');
+  }
+  if (lost) {
+    await caption('다른 사람이 먼저 잡았어요 — 나란히 빈 좌석으로 다시');
+    await sleep(1400);
+    await userClick(taken.locator('button', { hasText: '나란히 빈 좌석' }), 400);
+    await taken.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+    await sleep(900);
+    autoPicked = await fr.locator('button:visible', { hasText: /좌석 잡기/ }).count().then((c) => c > 0).catch(() => false);
+  } else {
+    await caption('다른 좌석으로 다시');
     await sleep(800);
   }
 }

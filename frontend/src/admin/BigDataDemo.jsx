@@ -49,6 +49,7 @@ export default function BigDataDemo() {
     runId: params.get('run'),
     users: Number(params.get('users')) || null,
     spread: params.get('spread') != null ? Number(params.get('spread')) : null,
+    human: params.get('human') != null ? Number(params.get('human')) : null, // 사람 역할 비율 %
     tag: params.get('tag'),
     from: /^\d{1,10}$/.test(params.get('from') || '') ? params.get('from') : null, // k6 구간 (기본 서울 → 부산)
     to: /^\d{1,10}$/.test(params.get('to') || '') ? params.get('to') : null,
@@ -129,7 +130,7 @@ export default function BigDataDemo() {
           view={view}
           winReset={winReset}
           onDrag={() => setViewRaw('split')}
-          top={<UserScreen keepRatio={view === 'half'} switcher={view !== 'board' && <ViewSwitch view={view} setView={setView} />} />}
+          top={<UserScreen bare={video} keepRatio={view === 'half'} switcher={view !== 'board' && <ViewSwitch view={view} setView={setView} />} />}
           bottom={<Board lt={lt} agent={agent} canWrite={canWrite} full={full} onFull={video ? null : toggleFull} onSetup={openSetup}
             switcher={view === 'board' && <ViewSwitch view={view} setView={setView} dark />} />}
         />
@@ -325,7 +326,7 @@ const MAX_UP = 1.2;
 const HALF_W = 1280;
 const HALF_H = 800;
 
-function UserScreen({ switcher, keepRatio }) {
+function UserScreen({ switcher, keepRatio, bare }) {
   const frame = useRef(null);
   const box = useRef(null);
   const [n, setN] = useState(0);
@@ -351,7 +352,8 @@ function UserScreen({ switcher, keepRatio }) {
   };
   return (
     <div className="bd-user">
-      <div className="bd-user-bar">
+      {/* 영상 모드(?video=1)에서는 위 흰 줄(보기·맞춤·처음으로·새로고침)을 숨겨 사이트 화면만 보이게 */}
+      {!bare && <div className="bd-user-bar">
         <span className="bd-dot" aria-hidden="true" />
         <b>실제 사용자 화면</b>
         {!keepRatio && <span className="mut">{window.location.host}</span>}
@@ -363,7 +365,7 @@ function UserScreen({ switcher, keepRatio }) {
         </button>
         <button type="button" className="btn ghost sm" onClick={home}>처음으로</button>
         <button type="button" className="btn ghost sm" onClick={() => setN((x) => x + 1)}><Icon name="refresh" /> 새로고침</button>
-      </div>
+      </div>}
       <div ref={box} className="bd-user-view">
         {size.w > 0 && (
           // 줄인 뒤 크기의 틀 안에 iframe을 왼쪽 위 기준으로 줄여 넣는다 (틀이 가운데 정렬됨)
