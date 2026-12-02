@@ -6,3 +6,7 @@ jejari:
     # 테스트는 선점 직후 바로 결제하므로 같은 명의로 두 번째부터 SEAT_RISK_BLOCKED·PAYMENT_RISK_BLOCKED가 나서
     # 결제·카드 명의 상한 등 다른 기능의 테스트가 깨졌다 (12-02). 차단 자체는 InstantStepGuardTest(단위)가 검사한다
     instant-step: false
+    # 걸린 이용자의 표 회수(RiskTicketRecall, concurrency.md §7.5-11)도 끈다. 위험 점수 배치 테스트가 케이스를 열면
+    # 테스트가 만든 확정 예약을 실제로 취소해 reservation_history 행이 생기고, 뒷정리에서 예약을 지우다 FK에 걸렸다 (12-02).
+    # 표 회수 자체는 RiskTicketRecallTest(단위)가 검사한다
+    recall: false
