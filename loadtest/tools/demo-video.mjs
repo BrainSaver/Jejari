@@ -2,7 +2,11 @@
 //
 //   node loadtest/tools/demo-video.mjs
 //
-// 시나리오 (LAYOUT=win, 기본) — 창 배치: 예매 화면은 왼쪽 크게, 대시보드는 오른쪽 빈 곳에 세로로(숫자만)
+// 시나리오 (LAYOUT=half, 기본, 팀 확정 12-02) — 좌우 반반: 왼쪽 예매 화면(비율 그대로, 위아래 가운데) · 오른쪽 대시보드
+//   1) 오른쪽 [▶ 몰림 시작] → 몰려드는 사람 수를 짚음
+//   2) 왼쪽에서 직접 예매 (빨간 표시 없음, 왼쪽 아래 자막만). 대기열에서 기다리는 동안 오른쪽 대기열 숫자를 짚음
+//   3) 예매가 끝나면 오른쪽 숫자·흐름도·그래프를 하나씩 짚음
+// LAYOUT=win — 창 배치: 예매 화면은 왼쪽 크게, 대시보드는 오른쪽 빈 곳에 세로로(숫자만)
 //   1) 오른쪽 대시보드 창의 [▶ 몰림 시작] → 몰려드는 사람 수를 짚음
 //   2) 왼쪽 예매 화면에서 직접 예매 (빨간 표시 없음, 자막만). 대기열에서 기다리는 동안 오른쪽 대기열 숫자를 짚음
 //   3) 예매가 끝나면 대시보드만 크게 → 흐름도·그래프·숫자를 하나씩 짚음
@@ -25,7 +29,7 @@
 //   USERS     몰리는 사람 수 (기본 300, 상한 300)     SPREAD  도착을 흩뜨리는 초 (기본 20)
 //   RUN_ID    운행 (기본 9001)   DATE  그 운행 날짜 (기본 2027-01-07)   FROM·TO  역 ID (기본 서울 3900023 → 부산 3900114)
 //   ADMIN_ID·ADMIN_PW  관리자 (없으면 .env의 JEJARI_ADMIN_BOOTSTRAP_ID·_PASSWORD)
-//   LAYOUT    win(기본, 창 배치) | full(예매 크게 → 관제 크게) | split(위·아래 나눠서)
+//   LAYOUT    half(기본, 좌우 반반) | win(창 배치) | full(예매 크게 → 관제 크게) | split(위·아래 나눠서)
 //   HEADLESS=1 창 없이 (기본은 창을 띄워 보여 줌)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -54,7 +58,7 @@ const TO = process.env.TO || '3900114';
 const ADMIN_ID = process.env.ADMIN_ID || env.JEJARI_ADMIN_BOOTSTRAP_ID;
 const ADMIN_PW = process.env.ADMIN_PW || env.JEJARI_ADMIN_BOOTSTRAP_PASSWORD;
 const AGENT = 'http://127.0.0.1:8097';
-const LAYOUT = ['split', 'full'].includes(process.env.LAYOUT) ? process.env.LAYOUT : 'win';
+const LAYOUT = ['split', 'full', 'win'].includes(process.env.LAYOUT) ? process.env.LAYOUT : 'half';
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE);
 const p2 = (n) => String(n).padStart(2, '0');
 const now = new Date();
@@ -209,6 +213,11 @@ await ctx.addInitScript(() => {
       $('rec-label').classList.remove('on');
     },
     // 아래쪽 자막 (빨간색 아님). null이면 내림
+    // 자막 가로 위치 (좌우 반반이면 왼쪽 칸 가운데)
+    capAt(left) {
+      add();
+      $('rec-cap').style.left = left;
+    },
     caption(text) {
       add();
       const c = $('rec-cap');
@@ -351,6 +360,10 @@ await sleep(1200);
 // 1) 몰림 시작 (full: 대시보드만 크게 · win: 오른쪽 대시보드 창에서)
 if (LAYOUT === 'full') await setView('board', 1200);
 if (LAYOUT === 'win') await setView('win', 1200);
+if (LAYOUT === 'half') {
+  await setView('half', 1200);
+  await page.evaluate(() => window.__rec.capAt('25%'));
+}
 const kpi = (i) => page.locator('.bd-kpi').nth(i);
 await clickOn(page.locator('.bd-board-head button:has-text("몰림 시작")'), 600);
 log(`몰림 시작 ${USERS}명`);
@@ -371,7 +384,7 @@ log('예매하기 → 대기열');
 await sleep(1200);
 if (framePath().includes('/queue') || !framePath().includes('/seats')) {
   await caption(`나도 ${USERS}명과 같은 대기열에 줄 섰어요`);
-  if (LAYOUT === 'win') {
+  if (LAYOUT === 'win' || LAYOUT === 'half') {
     // 기다리는 동안 오른쪽 숫자를 짚는다 (대시보드 쪽이라 빨간 표시 사용)
     await sleep(800);
     await spot(kpi(1), '대기열 — 지금 같이 기다리는 사람', 2400).catch(() => {});
@@ -425,8 +438,13 @@ await caption(ok ? '예매 완료! 몰리는 중에도 내 표는 정상으로' 
 await sleep(3200);
 await caption(null);
 
-// 3) 관제를 크게
-if (LAYOUT === 'full' || LAYOUT === 'win') {
+// 3) 관제를 크게 (좌우 반반은 그대로 오른쪽을 짚음)
+if (LAYOUT === 'half') {
+  await page.evaluate(([x, y]) => window.__rec.dot(x, y, 400), [W * 0.75, H / 2]);
+  mx = W * 0.75;
+  my = H / 2;
+  await sleep(500);
+} else if (LAYOUT === 'full' || LAYOUT === 'win') {
   await setView('board', 1400);
   await page.evaluate(([x, y]) => window.__rec.dot(x, y, 400), [W / 2, H / 2]);
   mx = W / 2;
@@ -460,7 +478,13 @@ await spot(page.locator('.bd-charts'), '몰린 순간부터의 흐름', 2800);
 await spot(page.locator('.bd-side .bd-card').nth(0), '좌석이 실시간으로 팔려 나감', 2600);
 await spot(page.locator('.bd-side .bd-card').nth(2), '이 서버 실측: 동시 600명 · 오류 0%', 3000);
 // 4) 끝: 예매 완료 화면과 관제를 한 화면에
-if (LAYOUT === 'full' || LAYOUT === 'win') {
+if (LAYOUT === 'half') {
+  await hideMark();
+  await page.evaluate(() => window.__rec.capAt('50%'));
+  await caption('예매 완료 화면과 그 순간의 서버 — 한 화면에');
+  await sleep(3500);
+  await caption(null);
+} else if (LAYOUT === 'full' || LAYOUT === 'win') {
   await hideMark();
   await setView(LAYOUT === 'win' ? 'win' : 'split', 1600);
   await caption('예매 완료 화면과 그 순간의 서버 — 한 화면에');
