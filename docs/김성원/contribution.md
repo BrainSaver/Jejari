@@ -133,7 +133,7 @@
 | 취소표 제안 실시간 알림 (SSE + Redis Pub/Sub + 브라우저 알림, 11-30) | [취소표-실시간-알림](features/취소표-실시간-알림.md) |
 | API 문서 자동 생성 (springdoc, 관리자만, 11-30) | [API-문서-자동-생성](features/API-문서-자동-생성.md) |
 | 좌석 선점 단계 위험 차단 (`SEAT_RISK_BLOCKED`, 11-30) | [좌석-선점-위험-차단](features/좌석-선점-위험-차단.md) |
-| 대기열 기록(queue_log) MongoDB 적재: 진입 한 번 = 문서 한 개, 비동기 bulk, TIMEOUT 표시 (12-02) | [대기열-기록-queue_log](features/대기열-기록-queue_log.md) |
+| 대기열 기록(queue_log) MongoDB 적재 + 관리자 "대기열 다시 보기"(시간축 재생·배속·줄 그림·점수대별 밀린 칸, 12-02) | [대기열-기록-queue_log](features/대기열-기록-queue_log.md) |
 
 테스트: 처음(11-16) 인프라 없이 도는 39개(대기열 웹·좌석 토큰 인터셉터·개발 모드 보안·Redis 장애 처리·HMAC 19개)와 Redis 통합 57개(`./gradlew infraTest`, 실제 Redis 필요). 이후 `SeatRateLimiterInfraTest`, `GuestInfraTest`(13개), `SecurityAuditInfraTest`, `UserAgentsTest`, 동시성 T41·T42·T44, `ChatServiceTest`를 더함.
 

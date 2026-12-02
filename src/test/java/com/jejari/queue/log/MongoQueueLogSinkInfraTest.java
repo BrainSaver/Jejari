@@ -140,6 +140,29 @@ class MongoQueueLogSinkInfraTest {
 	}
 
 	@Test
+	void 다시_보기_조회는_첫_진입_기준_ms_배열로_오래된_것부터() {
+		write(ev(Type.ENTERED, 1, 5L, T), ev(Type.ENTERED, 2, 6L, T.plusSeconds(2)), ev(Type.ADMITTED, 1, 5L, T.plusSeconds(10)),
+				ev(Type.LEFT, 2, null, T.plusSeconds(4)), ev(Type.REJECTED_DUPLICATE, 3, null, T.plusSeconds(3)),
+				ev(Type.ENTERED, 4, 7L, T.plusSeconds(5)));
+		QueueLogReader reader = new QueueLogReader(mongo, MongoQueueLogSinkTest.defaults());
+
+		QueueLogReader.Timeline tl = reader.timeline(run, null, T.plusSeconds(60).toEpochMilli());
+
+		assertThat(tl.t0()).isEqualTo(T.toEpochMilli());
+		assertThat(tl.truncated()).isFalse();
+		assertThat(tl.rows()).extracting(r -> r[0] + ":" + r[7]).containsExactly("0:A", "2000:L", "3000:R", "5000:W");
+		Object[] first = tl.rows().get(0);
+		assertThat(first[5]).isEqualTo(10_000L); // 입장 시각
+		assertThat(first[3]).isEqualTo(10L);
+		assertThat(first[4]).isEqualTo(25L);
+		assertThat(tl.rows().get(1)[6]).as("이탈 시각(left_at)").isEqualTo(4_000L);
+
+		QueueLogReader.Timeline cut = reader.timeline(run, 2, T.toEpochMilli());
+		assertThat(cut.truncated()).isTrue();
+		assertThat(cut.rows()).extracting(r -> r[7]).as("최근 2건만").containsExactly("R", "W");
+	}
+
+	@Test
 	void 갱신용_인덱스가_있다() {
 		assertThat(mongo.indexOps(MongoQueueLogSink.COLLECTION).getIndexInfo())
 				.extracting(i -> i.getName()).contains("ix_run_member", "ix_open_entered");

@@ -131,7 +131,8 @@ public class MongoQueueLogSink implements QueueLogSink, DisposableBean {
 				case ENTERED, REJECTED_DUPLICATE -> ops.insert(toDocument(e, retentionDays));
 				case ADMITTED -> ops.updateOne(openEntry(e), new Update()
 						.set("admitted_at", Date.from(e.at())).set("left_reason", "ADMITTED"));
-				case LEFT -> ops.updateOne(openEntry(e), new Update().set("left_reason", "LEFT"));
+				case LEFT -> ops.updateOne(openEntry(e), new Update()
+						.set("left_at", Date.from(e.at())).set("left_reason", "LEFT"));
 			}
 		}
 		ops.execute();

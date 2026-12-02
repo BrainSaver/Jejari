@@ -6,6 +6,7 @@ import { addDays, md, seoulMs, seoulToday } from '../lib/time.js';
 import { usePolling } from '../hooks/usePolling.js';
 import Icon from './Icon.jsx';
 import RequestLogPanel from './RequestLogPanel.jsx';
+import QueueReplay from './QueueReplay.jsx';
 import { ApiError } from './ui-antd.jsx';
 import { ROLE, RUN_STATUS, ko } from './labels.js';
 import { hasRole } from './useAdminAuth.js';
@@ -76,6 +77,8 @@ export default function Dashboard() {
           <ForceCancel claims={claims} onDone={refreshNow} unknown={data?.payments.unknown} />
         </Col>
       </Row>
+
+      {runId && <QueueReplay runId={runId} />}
 
       <RequestLogPanel />
     </>

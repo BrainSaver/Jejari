@@ -42,3 +42,40 @@
   .adm-header .crumb-g{display:none}
 }
 @media (max-width:599.98px){.adm-header .who-t{display:none}}
+
+/* A-04 대기열 다시 보기 (QueueReplay.jsx). 점 색은 위험 점수대, 70 이상은 고리를 더해 색만으로 구분하지 않게 */
+.qr{outline:none}
+.qr:focus-visible{box-shadow:0 0 0 2px var(--sign);border-radius:6px}
+.qr-timeline{position:relative;cursor:pointer;touch-action:none;user-select:none;border:1px solid var(--line2);border-radius:6px;background:#fff;overflow:hidden}
+.qr-tl-legend{position:absolute;right:8px;top:4px;display:flex;gap:10px;font-size:11px;color:var(--faint);pointer-events:none}
+.qr-tl-legend i{display:inline-block;width:9px;height:9px;margin-right:4px;vertical-align:-1px}
+.qr-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:12px 0}
+.qr-slider{flex:1 1 200px;min-width:160px;margin:0 6px!important}
+.qr-time{font-size:13px;white-space:nowrap}
+.qr-stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.qr-stat{border:1px solid var(--line2);border-radius:6px;padding:8px 12px;background:#fff;min-width:0}
+.qr-stat-l{display:block;font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr-stat-n{display:block;font-size:20px;font-weight:500;line-height:1.3}
+.qr-stat-n small{font-size:12px;margin-left:2px}
+.qr-line-wrap{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--line2);border-radius:6px;background:#FCFBF7;flex-wrap:wrap}
+.qr-gate{flex:none;width:40px;text-align:center;font-size:11px;line-height:1.3;color:var(--go-d);border-right:2px solid var(--go);padding:2px 6px 2px 0}
+.qr-line{position:relative;flex:1 1 0;min-width:0;min-height:18px;transition:height .3s}
+.qr-dot{position:absolute;left:0;top:0;width:14px;height:14px;border-radius:50%;transition:transform .35s ease;animation:qr-in .3s ease}
+.qr-dot.b-n,.qr-dot-mini.b-n{background:#8796A8}
+.qr-dot.b-m,.qr-dot-mini.b-m{background:var(--amber)}
+.qr-dot.b-h,.qr-dot-mini.b-h{background:var(--stop);box-shadow:0 0 0 2px #fff,0 0 0 3.5px var(--stop)}
+.qr-dot-mini{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.qr-dot-mini.b-h{box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px var(--stop)}
+@keyframes qr-in{from{opacity:0;scale:.3}to{opacity:1;scale:1}}
+@media (prefers-reduced-motion:reduce){.qr-dot{transition:none;animation:none}}
+.qr-empty{font-size:13px;color:var(--faint)}
+.qr-more{flex-basis:100%;font-size:12px;color:var(--faint);padding-left:50px}
+.qr-legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12.5px;margin:10px 0 14px}
+.qr-table-wrap{overflow-x:auto}
+.qr-table{width:100%;min-width:520px;border-collapse:collapse;font-size:13px}
+.qr-table caption{caption-side:top;text-align:left;font-size:12px;color:var(--faint);padding-bottom:6px}
+.qr-table th,.qr-table td{padding:6px 10px;border-bottom:1px solid var(--line2);text-align:right;white-space:nowrap}
+.qr-table th:first-child,.qr-table td:first-child{text-align:left}
+.qr-table th{font-weight:500;color:var(--mut);background:#FAFAFA}
+@media (max-width:991px){.qr-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:575px){.qr-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.qr-gate{width:28px}.qr-more{padding-left:38px}}

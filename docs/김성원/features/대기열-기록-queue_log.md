@@ -15,7 +15,7 @@
                                risk_score, penalty_ms, initial_rank, adjusted_rank,
                                admitted_at: null, left_reason: null}
   ├ 입장(ADMITTED)      update  admitted_at, left_reason = ADMITTED
-  ├ 이탈(LEFT)          update  left_reason = LEFT        (이미 ADMITTED면 그대로)
+  ├ 이탈(LEFT)          update  left_at, left_reason = LEFT  (이미 ADMITTED면 그대로)
   └ 아무 일 없이 1시간   update  left_reason = TIMEOUT     (5분 주기, queue.entry_ttl_sec 지남)
 중복 거절(REJECTED_DUPLICATE)  insert  left_reason = REJECTED_DUPLICATE (줄에 서지 못한 시도)
 ```
@@ -36,7 +36,21 @@
 
 감수한 단점: 앱이 갑자기 죽으면 큐에 남은 기록(보통 1초 안쪽 분량)을 잃는다. 인덱스 두 개만큼 쓰기가 조금 무거워진다 (재지 않음).
 
-## 어떻게 쓰나
+## 관리자 화면: 대기열 다시 보기 (A-04 실시간 현황 아래 카드)
+
+```
+GET /api/v1/admin/queue-log/runs/{runId}   (VIEWER)  최근 진입 2만 건, 배열 한 줄씩, 시각은 첫 진입 기준 ms
+  → frontend/src/admin/queueReplay.js       시각 t에 줄에 있던 사람(진입 ≤ t < 끝)을 Redis와 같은 규칙(진입 + 패널티, 같으면 번호표)으로 정렬
+  → QueueReplay.jsx                         그래프·재생 버튼·배속·숫자 6개·줄 그림·점수대별 표
+```
+
+- **영상처럼 본다**: 재생·멈춤, 처음·끝, 5초 앞뒤(←/→), 0.5~120배속(기본은 전체가 약 1분에 끝나는 배속), 위 그래프를 누르거나 끌어 원하는 시각으로
+- **줄 그림**: 점 하나가 한 사람, 왼쪽이 맨 앞. 점마다 같은 DOM이라 앞사람이 입장하면 한 칸씩 미끄러져 당겨지고, 패널티가 있는 사람(노랑·빨강)은 나중에 온 사람보다도 뒤에 남는 게 보인다. 앞 300명만 그리고 나머지는 "뒤에 N명 더"
+- **표**: 위험 점수대(0~29 / 30~69 / 70 이상)별 진입 수, 진입 때 평균 밀린 칸(`adjusted_rank − initial_rank`), 평균 대기(입장한 사람)
+- 서버는 원자료만 주고 계산은 화면이 한다: 시각을 옮길 때마다 서버에 묻지 않아도 돼서 끌어도 바로 바뀐다. 2만 건 기준 한 프레임 계산 수 ms
+- 끝 시각: 입장 = `admitted_at`, 이탈 = `left_at`(12-02 이전 기록은 없어서 진입 1초 뒤로 봄), 시간 초과 = 진입 + `queue.entry_ttl_sec`, 아직 대기 = 끝까지
+
+## 어떻게 쓰나 (MongoDB 직접)
 
 ```js
 // 순번 조정 검증: 위험 점수별로 얼마나 밀렸나
