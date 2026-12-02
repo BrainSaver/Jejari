@@ -40,6 +40,7 @@ class Stopped extends Error {}
  * (12-02 팀 시연: 다시 실행이 안 되고, 끝나도 원래 계정으로 안 돌아오고, 그 브라우저의 다른 계정까지 막힘) → 앞 엔진이 끝날 때까지 기다렸다 시작
  */
 let engineBusy = null;
+let engineSeq = 0; // 실행마다 번호. 패널 상태에 붙여 앞 엔진의 늦은 로그가 다른 패널에 섞이지 않게
 /** 매크로를 처음 누른 사람의 원래 계정 (매크로 계정·로그아웃 상태에서 다시 시작해도 끝나면 이 계정으로 돌아가게) */
 let originalEmail = null;
 const isMacroAccount = (email) => /^(macro|screen)[a-z0-9]+@loadtest\.example\.com$/.test(email || '');
@@ -55,17 +56,23 @@ export default function ScreenMacro() {
       const o = e.detail;
       const begin = () => {
         ctl.current = { stop: false };
-        const state = { status: 'running', step: '준비', lines: o.note ? [o.note] : [], blocks: [], final: null, opts: o, seats: 0,
+        const id = ++engineSeq;
+        const state = { id, status: 'running', step: '준비', lines: o.note ? [o.note] : [], blocks: [], final: null, opts: o, seats: 0,
           humans: o.humans ? { want: o.humans, done: false } : null };
         setRun(state);
-        const p = engine(o, navigate, ctl.current, (patch) => setRun((r) => ({ ...r, ...patch(r) })));
+        // 패널을 닫았거나 다음 실행 패널로 바뀐 뒤에는 이 엔진의 로그를 반영하지 않는다
+        // (12-02: [닫기] 뒤 돌아가는 중인 앞 엔진이 빈 패널에 로그를 써 "r.lines is not iterable"로 화면이 깨졌다)
+        const p = engine(o, navigate, ctl.current, (patch) => setRun((r) => (r && r.id === id ? { ...r, ...patch(r) } : r)));
         engineBusy = p.finally(() => {
           if (engineBusy === p) engineBusy = null;
         });
       };
       if (engineBusy) {
-        // 앞 실행이 아직 원래 계정·기기로 돌아가는 중 → 끝나면 바로 시작
-        setRun((r) => r && ({ ...r, step: '다음 실행 대기', lines: [...r.lines, '앞 실행이 원래 기기·계정으로 돌아가는 중이에요. 끝나면 바로 다시 시작해요'] }));
+        // 앞 실행이 아직 원래 계정·기기로 돌아가는 중 → 끝나면 바로 시작. 패널을 닫았어도 대기 패널을 띄우고 앞 엔진의 돌아가기 로그를 이어서 보여 줌
+        const wait = '앞 실행이 원래 기기·계정으로 돌아가는 중이에요. 끝나면 바로 다시 시작해요';
+        setRun((r) => (r
+          ? { ...r, status: 'running', step: '다음 실행 대기', lines: [...r.lines, wait] }
+          : { id: engineSeq, status: 'running', step: '다음 실행 대기', lines: [wait], blocks: [], final: null, opts: o, seats: 0, humans: null }));
         const prev = engineBusy;
         prev.then(begin);
         return;
