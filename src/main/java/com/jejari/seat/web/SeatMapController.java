@@ -108,8 +108,10 @@ public class SeatMapController {
 		}
 		meta.put("availableCount", total);
 		BehaviorLog.mark(BehaviorType.VIEW_SEAT, runId, meta);
-		// 사람이 좌석표를 본 시각 (§2.1-0b). 화면이 스스로 다시 부른 조회(auto)는 사람이 본 시각이 아니라 남기지 않음
-		if (instant != null && me != null && !"1".equals(auto)) {
+		// 좌석표를 보여 준 시각 (§2.1-0b). auto 헤더와 상관없이 늘 남긴다: 헤더는 누구나 붙일 수 있어 빼 주면
+		// X-Search-Auto: 1 하나로 즉시 차단을 건너뛰었다 (12-02 점검). 화면이 스스로 다시 부르는 건 좌석을 뺏긴 직후뿐이고
+		// 사람이 다른 좌석을 고르려면 1초보다 오래 걸려 사람에게는 차이가 없다. auto는 행동 로그 표시에만 쓴다
+		if (instant != null && me != null) {
 			instant.seatMapShown(me.memberId(), runId);
 		}
 		return new SeatMapView(runId, from, to, total, cars);

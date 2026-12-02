@@ -76,7 +76,7 @@ public class InstantStepGuard {
 		return "risk:fast:" + ciHash;
 	}
 
-	/** 좌석표를 보여 줬다 (화면이 스스로 다시 부른 조회는 부르지 않는다 — 사람이 본 시각이 아니므로) */
+	/** 좌석표를 보여 줬다. 화면이 스스로 다시 부른 조회(X-Search-Auto)도 부른다 — 헤더는 누구나 붙일 수 있어서 (12-02) */
 	public void seatMapShown(long memberId, long runId) {
 		if (!enabled) {
 			return;
