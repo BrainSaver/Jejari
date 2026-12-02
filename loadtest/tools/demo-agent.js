@@ -3,7 +3,9 @@
 // 왜 필요한가: 브라우저는 보안상 PC의 명령을 실행할 수 없다. 영상에 터미널이 나오지 않게, 이 작은 서버가
 // 127.0.0.1에서만 기다리다가 화면이 보낸 값으로 정해진 명령(loadtest/tools/server_perf.sh accounts · run)만 돌린다.
 //
-//   켜기  loadtest/tools/demo-agent.cmd 더블클릭 (창 없이 뒤에서 뜸)  또는  node loadtest/tools/demo-agent.js
+//   켜기  Windows: loadtest/tools/demo-agent.cmd 더블클릭 (창 없이 뒤에서 뜸) · Mac/Linux: sh loadtest/tools/demo-agent.sh
+//         또는  node loadtest/tools/demo-agent.js
+//   필요한 것 (팀원 PC 누구나): 이 저장소, Node, Git Bash(Windows), k6 또는 Docker Desktop. 안내 docs/강동균/features/빅데이터-시연-실행기.md
 //   끄기  화면의 [실행기 끄기]  또는  이 프로세스 종료
 //
 // 지키는 것
@@ -19,7 +21,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 
 const PORT = Number(process.env.DEMO_AGENT_PORT || 8097);
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -27,7 +29,7 @@ const SCRIPT = 'loadtest/tools/server_perf.sh';
 const DEV_BASE = (process.env.DEMO_BASE_URL || 'https://jejari.duckdns.org').replace(/\/+$/, '');
 const ORIGINS = new Set(['https://jejari.duckdns.org', ...(process.env.DEMO_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean)]);
 const DEV_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1):\d{2,5}$/;
-const VERSION = 1;
+const VERSION = 2;
 
 // 화면 게이지와 같은 한도 (A-14). 사람 수 상한은 이 PC에서 실측한 값 (공용서버-부하시험-결과.md B: 300명 버팀)
 const LIMITS = { users: [1, 300], spread: [0, 300], maxWait: [10, 600] };
@@ -44,6 +46,21 @@ function findBash() {
   return cands.find((p) => p && fs.existsSync(p)) || null;
 }
 const BASH = findBash();
+
+// k6를 어디서 돌릴지 (server_perf.sh와 같은 순서: PATH의 k6 → 없으면 Docker의 grafana/k6).
+// 팀원 PC마다 다르므로 상태에 실어 화면이 "무엇을 설치하면 되는지" 알려 준다. 30초마다 다시 본다 (켜 둔 채 설치해도 잡힘)
+function has(cmd, args) {
+  try { execFileSync(cmd, args, { stdio: 'ignore', windowsHide: true, timeout: 8000 }); return true; } catch { return false; }
+}
+let toolsCache = { at: 0, v: null };
+function tools() {
+  if (toolsCache.v && (job?.child || Date.now() - toolsCache.at < 30000)) return toolsCache.v; // 도는 중엔 다시 안 봄
+  let k6 = null;
+  if (has('k6', ['version'])) k6 = 'k6';
+  else if (has('docker', ['--version'])) k6 = has('docker', ['info']) ? 'docker' : 'docker-off'; // Docker는 있는데 안 켜짐
+  toolsCache = { at: Date.now(), v: { k6, node: process.version } };
+  return toolsCache.v;
+}
 
 // ------------------------------------------------------------ 실행 상태
 
@@ -90,6 +107,10 @@ function int(v, [min, max], name) {
 function start(b, baseUrl) {
   if (job?.child) throw Object.assign(new Error('이미 실행 중이에요. 끝나거나 멈춘 뒤에 다시 누르세요'), { status: 409 });
   if (!BASH) throw new Error('Git Bash를 찾지 못했어요. Git for Windows를 설치하거나 DEMO_BASH에 bash.exe 경로를 넣으세요');
+  toolsCache.at = 0;
+  const t = tools();
+  if (t.k6 === 'docker-off') throw new Error('Docker Desktop이 꺼져 있어요. 켜고 다시 누르세요 (또는 k6 설치)');
+  if (!t.k6) throw new Error('k6가 없어요. k6를 설치하거나(winget install k6 --source winget) Docker Desktop을 켜세요');
   const step = b.step === 'accounts' ? 'accounts' : b.step === 'run' ? 'run' : null;
   if (!step) throw new Error('step은 accounts 또는 run');
   const users = int(b.users, LIMITS.users, '사람 수');
@@ -177,7 +198,7 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && !allowedOrigin(origin)) return send(res, origin, 403, { error: '허락하지 않은 화면 주소' });
   try {
     if (req.method === 'GET' && url.pathname === '/status') {
-      return send(res, origin, 200, { ok: true, version: VERSION, bash: !!BASH, limits: LIMITS, job: publicJob() });
+      return send(res, origin, 200, { ok: true, version: VERSION, bash: !!BASH, ...tools(), limits: LIMITS, job: publicJob() });
     }
     if (req.method === 'POST' && url.pathname === '/start') {
       // k6가 쏠 서버 = 버튼을 누른 화면의 서버. 개발 화면(localhost)이면 DEMO_BASE_URL
@@ -205,6 +226,7 @@ server.on('error', (e) => {
   process.exit(1);
 });
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`빅데이터 시연 실행기: http://127.0.0.1:${PORT}  (bash ${BASH || '없음'}, 저장소 ${ROOT})`);
+  const t = tools();
+  console.log(`빅데이터 시연 실행기: http://127.0.0.1:${PORT}  (bash ${BASH || '없음'}, k6 ${t.k6 || '없음'}, 저장소 ${ROOT})`);
 });
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => { if (job?.child) killTree(job.child); process.exit(0); });
