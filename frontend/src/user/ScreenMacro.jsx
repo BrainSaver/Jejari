@@ -34,6 +34,16 @@ const nextDay = (iso) => {
 };
 class Stopped extends Error {}
 
+/**
+ * 지금 돌고 있는 엔진 (원래 계정·기기로 돌아가기까지 포함). 막힌 뒤 돌아가기 전 몇 초 동안 패널은 이미 [닫기]라 다시 시작할 수 있었는데,
+ * 그러면 새 실행이 앞 실행의 매크로 계정·기기를 "원래"로 적고, 앞 실행이 뒤늦게 로그아웃·기기 복원을 해 새 실행이 원래 기기로 봇 짓을 했다
+ * (12-02 팀 시연: 다시 실행이 안 되고, 끝나도 원래 계정으로 안 돌아오고, 그 브라우저의 다른 계정까지 막힘) → 앞 엔진이 끝날 때까지 기다렸다 시작
+ */
+let engineBusy = null;
+/** 매크로를 처음 누른 사람의 원래 계정 (매크로 계정·로그아웃 상태에서 다시 시작해도 끝나면 이 계정으로 돌아가게) */
+let originalEmail = null;
+const isMacroAccount = (email) => /^(macro|screen)[a-z0-9]+@loadtest\.example\.com$/.test(email || '');
+
 export default function ScreenMacro() {
   const navigate = useNavigate();
   const [run, setRun] = useState(null); // {status: running|blocked|done|stopped|error, step, lines[], blocks[], final}
@@ -42,12 +52,25 @@ export default function ScreenMacro() {
   useEffect(() => {
     const onStart = (e) => {
       if (run?.status === 'running') return;
-      ctl.current = { stop: false };
       const o = e.detail;
-      const state = { status: 'running', step: '준비', lines: [], blocks: [], final: null, opts: o, seats: 0,
-        humans: o.humans ? { want: o.humans, done: false } : null };
-      setRun(state);
-      engine(o, navigate, ctl.current, (patch) => setRun((r) => ({ ...r, ...patch(r) })));
+      const begin = () => {
+        ctl.current = { stop: false };
+        const state = { status: 'running', step: '준비', lines: o.note ? [o.note] : [], blocks: [], final: null, opts: o, seats: 0,
+          humans: o.humans ? { want: o.humans, done: false } : null };
+        setRun(state);
+        const p = engine(o, navigate, ctl.current, (patch) => setRun((r) => ({ ...r, ...patch(r) })));
+        engineBusy = p.finally(() => {
+          if (engineBusy === p) engineBusy = null;
+        });
+      };
+      if (engineBusy) {
+        // 앞 실행이 아직 원래 계정·기기로 돌아가는 중 → 끝나면 바로 시작
+        setRun((r) => r && ({ ...r, step: '다음 실행 대기', lines: [...r.lines, '앞 실행이 원래 기기·계정으로 돌아가는 중이에요. 끝나면 바로 다시 시작해요'] }));
+        const prev = engineBusy;
+        prev.then(begin);
+        return;
+      }
+      begin();
     };
     window.addEventListener(SCREEN_MACRO_EVENT, onStart);
     return () => window.removeEventListener(SCREEN_MACRO_EVENT, onStart);
@@ -89,13 +112,19 @@ export default function ScreenMacro() {
         .catch(() => {});
     }
   };
+  // [닫기]: 패널을 닫으면 아직 사는 중인 일반 사람 무리도 멈춘다 (안 멈추면 실행기가 다음 시작을 "이미 돌고 있음"으로 거절했다)
+  const close = () => {
+    if (hu && !hu.done) stopAll();
+    removeCursor();
+    setRun(null);
+  };
   return (
     <div className={'sm-panel ' + run.status} role="status" aria-live="polite">
       <div className="sm-head">
         <b>🤖 화면 매크로</b>
         <span className="sm-step">{run.status === 'running' ? run.step : run.status === 'blocked' ? '막혔어요' : run.status === 'stopped' ? '멈춤' : run.status === 'error' ? '오류' : '끝'}</span>
         {done
-          ? <button type="button" onClick={() => { removeCursor(); setRun(null); }}>닫기</button>
+          ? <button type="button" onClick={close}>닫기</button>
           : <button type="button" onClick={stopAll}>멈추기</button>}
       </div>
       {run.final && <div className="sm-final">🛑 {run.final}</div>}
@@ -282,9 +311,12 @@ async function engine(o, navigate, ctl, patch) {
     //    이어져 새 계정이 처음부터 높은 점수로 시작한다 (회원 점수 = 명의·카드·기기 점수 중 최댓값). 새로고침하면 원래 기기로
     // 끝나면(막힘·끝·멈춤·오류 모두) 원래 기기·원래 계정으로 돌아가려고 미리 적어 둔다 (backToOriginal)
     const before = tokenClaims();
-    if (before?.role === 'MEMBER') back.email = await apiGet('/api/v1/me').then((me) => me?.email || null).catch(() => null);
+    const nowEmail = before?.role === 'MEMBER' ? await apiGet('/api/v1/me').then((me) => me?.email || null).catch(() => null) : null;
+    if (nowEmail && !isMacroAccount(nowEmail)) originalEmail = nowEmail;
+    back.email = originalEmail; // 매크로 계정이 남아 있거나 로그아웃 상태에서 다시 시작해도 처음 원래 계정으로 돌아감
     if (o.device !== 'same') {
-      back.device = switchToFreshDevice();
+      switchToFreshDevice();
+      back.device = true;
       log('새 기기 ID로 시작 (이 브라우저의 기기 점수와 따로 셈, 새로고침하면 원래 기기)');
     } else {
       log('이 브라우저 기기 그대로 — 실행마다 같은 기기에 계정이 쌓여 기기 점수가 올라감');
@@ -504,10 +536,10 @@ async function backToOriginal(back, navigate, ctl, patch, log, o) {
   if (!back.switched && !back.device) return;
   const wait = ctl.stop ? 0 : (o.speed === 'show' ? 8000 : 6000);
   if (wait) {
-    log(`${wait / 1000}초 뒤 매크로 계정에서 나가 원래 기기·계정으로 돌아가요`);
+    log(`${wait / 1000}초 뒤 매크로 계정에서 나가 원래 기기·계정으로 돌아가요 (그동안 다시 실행을 누르면 돌아간 뒤 시작)`);
     await sleep(wait);
   }
-  restoreDevice(back.device);
+  restoreDevice(); // 브라우저에 저장된 원래 기기
   removeCursor();
   if (!back.switched) {
     // 매크로 계정으로 바꾸기 전에 멈춤·오류 → 원래 계정은 로그인된 그대로

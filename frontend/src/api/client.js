@@ -163,9 +163,14 @@ export function switchToFreshDevice() {
   return prev;
 }
 
-/** 화면 매크로가 끝나면 원래 기기 ID로 되돌린다 (switchToFreshDevice가 돌려준 값). 매크로 기기의 위험 점수가 원래 계정에 붙지 않게 */
-export function restoreDevice(prev) {
-  if (prev && /^[A-Za-z0-9_-]{8,128}$/.test(prev)) deviceId = prev;
+/**
+ * 화면 매크로가 끝나면 원래 기기 ID로 되돌린다. 매크로 기기의 위험 점수가 원래 계정에 붙지 않게.
+ * 원래 기기 = 브라우저에 저장된 값 (switchToFreshDevice는 저장값을 안 바꿈). 12-02: 예전에는 switchToFreshDevice가 돌려준 "바꾸기 전 값"으로
+ * 되돌렸는데, 앞 실행이 아직 돌아가는 중에 다시 시작하면 그 값이 앞 실행의 매크로 기기라 매크로 기기로 "되돌아가" 그 브라우저의 모든 계정이 막혔다
+ */
+export function restoreDevice() {
+  deviceId = null;
+  device();
 }
 
 function device() {

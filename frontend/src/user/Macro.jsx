@@ -314,18 +314,29 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
     // 실행기가 있으면 이 브라우저 주소의 가입 한도를 먼저 1시간 풀어 둔다 (실행마다 새 계정 → 한 시간에 5번째부터 429였음).
     // 실패해도 시작은 한다 (실행기에 관리자 계정이 없거나 이미 풀려 있음)
     if (runnerOk && st && (!needLogin || token)) await runner('/api/macro/relax', {}, token).catch(() => {});
-    try {
-      if (screenHumans) {
-        await runner('/api/macro/humans', { runId: Number(f.runId), from: f.from, to: f.to, humans: screenHumans }, token);
+    // 앞 화면 매크로의 일반 사람 무리가 아직 사는 중이면 멈추고 시작 (12-02: 안 멈추면 "이미 돌고 있습니다"로 다시 실행이 안 됐다).
+    // 그래도 못 띄우면 매크로만 시작하고 패널에 이유를 남긴다
+    let humans = screenHumans;
+    let note = null;
+    if (humans) {
+      try {
+        let s = await runner('/api/macro').catch(() => null);
+        if (s?.running && s.current?.bot === 'humans') {
+          await runner('/api/macro/stop', {}, token).catch(() => {});
+          for (let i = 0; i < 30 && s?.running; i++) {
+            await sleep(500);
+            s = await runner('/api/macro').catch(() => null);
+          }
+        }
+        await runner('/api/macro/humans', { runId: Number(f.runId), from: f.from, to: f.to, humans }, token);
+      } catch (e) {
+        humans = 0;
+        note = `일반 사람 동시 예매는 빼고 시작해요 (${e.message || e})`;
       }
-    } catch (e) {
-      setError(e);
-      setStartingScreen(false);
-      return;
     }
     window.dispatchEvent(new CustomEvent(SCREEN_MACRO_EVENT, { detail: {
       from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds, device: f.device, refund: f.refund,
-      humans: screenHumans, runner: RUNNER, runnerToken: token,
+      humans, runner: RUNNER, runnerToken: token, note,
     } }));
     onClose();
   };
@@ -471,8 +482,8 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
             </p>
             <footer>
               <button type="button" className="pill" onClick={onClose}>닫기</button>
-              <button type="button" className="pill on" disabled={!f.runId || !f.from || !f.to || startingScreen || (!!screenHumans && running)} onClick={startScreen}>
-                {startingScreen ? '일반 사람 띄우는 중…' : screenHumans && running ? '실행기가 다른 실행 중' : '화면 매크로 시작'}
+              <button type="button" className="pill on" disabled={!f.runId || !f.from || !f.to || startingScreen || (!!screenHumans && running && cur?.bot !== 'humans')} onClick={startScreen}>
+                {startingScreen ? '일반 사람 띄우는 중…' : screenHumans && running ? (cur?.bot === 'humans' ? '앞 일반 사람 멈추고 시작' : '실행기가 다른 실행 중') : '화면 매크로 시작'}
               </button>
             </footer>
           </>
