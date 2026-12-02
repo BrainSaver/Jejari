@@ -5,9 +5,12 @@ name: Infra test
 #   매일 밤   : 전부 (Oracle·Mongo까지 compose로 띄움. Oracle 첫 기동 + DDL·시드에 몇 분 걸려 밤에 한 번)
 # 비밀값은 저장소에 두지 않는다: 실행마다 .env를 임의 값으로 새로 만든다 (이 실행 안에서만 쓰고 버림).
 
-# 12-01부터 자동으로 돌지 않는다 (push·PR·매일 밤 끔): Actions에서 자동으로 도는 건 ci.yml뿐.
+# push·PR마다는 돌지 않는다 (12-01): 개인 브랜치·push는 ci.yml만. main은 매일 밤 전부(Oracle 포함) 한 번 (12-02 다시 켬 —
+# 끈 하루 동안 단계 속도 차단·표 회수가 테스트를 깨뜨린 걸 아무도 몰랐다). 밤 일정은 기본 브랜치(main)의 이 파일만 본다.
 # Actions 화면에서 직접 실행하면 전부(Oracle 포함)를 돌린다
 on:
+  schedule:
+    - cron: '0 17 * * *'   # 매일 02:00 KST (UTC 17:00)
   workflow_dispatch:       # Actions 화면에서 전체를 바로 돌리기
 
 permissions:

@@ -65,7 +65,7 @@ if [[ "$HEAD_MAIN" == "$CUR" ]]; then
 fi
 
 # 배포를 기다리게 하는 검사: CI 워크플로(.github/workflows/ci.yml)의 작업 세 개만 (작업 이름 name: 그대로).
-# E2E(화면)·통합 테스트(Infra test)는 12-01부터 자동으로 돌지 않고(Actions에서 직접 실행할 때만) 배포도 기다리지 않는다.
+# E2E(화면)·통합 테스트(Infra test)는 main에서 매일 밤 한 번만 돌고(12-02부터, 그 밖엔 Actions에서 직접 실행) 배포는 기다리지 않는다.
 # 화면을 고친 커밋마다 E2E를 기다려 배포가 늦었다 (12-01 강동균, 팀 결정). ci.yml 작업 이름을 바꾸면 여기도 같이.
 # 서버 .env 등에서 JEJARI_DEPLOY_CHECKS(쉼표 구분)로 바꿀 수 있다.
 DEPLOY_CHECKS="${JEJARI_DEPLOY_CHECKS:-Gradle build (JDK 21),ERD check,Frontend build}"
