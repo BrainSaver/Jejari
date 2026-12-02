@@ -30,15 +30,16 @@ const schemaVer = api.SEED_VERSION;
 
 // ───────────────────────────────────────── 색 (frontend/src/styles/tokens.css와 같은 값)
 const C = {
-  ink: '#162436', mut: '#57534E', faint: '#8A8178', line: '#D5CBB8', line2: '#EFE8D5',
-  paper: '#F6F1E3', card: '#FFFDF8', sign: '#F2B705', signT: '#FEF7DC', signD: '#7A5A00',
-  go: '#15803D', goT: '#DCFCE7', stop: '#B91C1C', stopT: '#FEE2E2',
-  blue: '#2F5FD0', blueT: '#E3EBFB', ora: '#B45309', oraT: '#FDEBD3', vio: '#6D28D9', vioT: '#EDE9FE',
-  gray: '#9C9486', grayT: '#F1EEE8',
+  // 한지 톤 (발표 PPT 디자인에 맞춤): 먹색 글자, 회갈색 선, 벽돌빛 강조, 오방색을 낮춘 저장소 색
+  ink: '#2B2521', mut: '#5F5750', faint: '#8A817A', line: '#B9AFA4', line2: '#E4DCD0',
+  paper: '#EFE9E1', card: '#FBF8F2', sign: '#A8823A', signT: '#F3EBD9', signD: '#8E3A2E',
+  go: '#4F6B4C', goT: '#E4EADD', stop: '#8E3A2E', stopT: '#F2E2DB',
+  blue: '#3F566F', blueT: '#E3E8ED', ora: '#9A6A33', oraT: '#F2E7D7', vio: '#6E4B63', vioT: '#EEE4EA',
+  gray: '#ADA49A', grayT: '#ECE6DE', frame: '#7A746E',
 };
 // 저장소마다 한 색 (모든 그림에서 같게)
 const STORE = {
-  Oracle: [C.ora, C.oraT], Redis: [C.stop, C.stopT], Kafka: [C.ink, '#E4E1D8'], MongoDB: [C.go, C.goT],
+  Oracle: [C.ora, C.oraT], Redis: [C.stop, C.stopT], Kafka: [C.ink, '#E7E1D8'], MongoDB: [C.go, C.goT],
   App: [C.blue, C.blueT], Ext: [C.mut, C.grayT], Ops: [C.vio, C.vioT], Client: [C.ink, C.card],
 };
 
@@ -56,8 +57,8 @@ function txt(x, y, s, o = {}) {
 /** 상자: 제목(굵게) + 줄들. o.store로 색, o.dash로 점선 */
 function box(x, y, w, h, o = {}) {
   const [stroke, fill] = o.color ? [o.color, o.fill || C.card] : STORE[o.store || 'Client'];
-  const r = o.r ?? 12;
-  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${o.fill || fill}" stroke="${stroke}" stroke-width="${o.sw || 2}"${o.dash ? ' stroke-dasharray="7 5"' : ''}/>`;
+  const r = o.r ?? 4;
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${o.fill || fill}" fill-opacity="0.6" stroke="${stroke}" stroke-width="${o.sw || 1.6}"${o.dash ? ' stroke-dasharray="7 5"' : ''}/>`;
   const pad = o.pad ?? 14;
   const anchor = o.center ? 'middle' : 'start';
   const tx = o.center ? x + w / 2 : x + pad;
@@ -65,14 +66,14 @@ function box(x, y, w, h, o = {}) {
   if (o.title) { s += txt(tx, ty, o.title, { size: o.titleSize || 19, weight: 800, fill: o.titleColor || C.ink, anchor }); ty += (o.gap ?? 8); }
   if (o.lines) {
     const size = o.size || 15;
-    s += txt(tx, ty + size + 2, o.lines, { size, fill: C.mut, anchor, lh: o.lh || size * 1.45 });
+    s += txt(tx, ty + size + 2, o.lines, { size, fill: '#4A433D', anchor, lh: o.lh || size * 1.45, family: "'Gowun Batang', serif", weight: 400 });
   }
   return s;
 }
 function pill(x, y, s, o = {}) { // 작은 꼬리표
   const size = o.size || 13, w = textW(s, size) + 14;
   const ax = o.anchor === 'end' ? x - w : x;
-  return `<rect x="${ax}" y="${y - size - 3}" width="${w}" height="${size + 9}" rx="${(size + 9) / 2}" fill="${o.fill || C.sign}"/>` + txt(ax + w / 2, y + 1, s, { size, weight: 800, fill: o.color || C.ink, anchor: 'middle' });
+  return `<rect x="${ax}" y="${y - size - 3}" width="${w}" height="${size + 9}" rx="3" fill="${o.fill || C.stop}"/>` + txt(ax + w / 2, y + 1, s, { size, weight: 700, fill: o.color || '#FFFFFF', anchor: 'middle' });
 }
 /** 화살표: 점 목록, 라벨은 o.at(점) 또는 첫 구간 가운데 */
 function arrow(pts, o = {}) {
@@ -107,14 +108,13 @@ function slide(id, title, sub, body, foot, claim) {
   const inner = body;
   return {
     id, title, claim,
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-label="${esc(claim)}" font-family="'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif">` +
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" role="img" aria-label="${esc(claim)}" font-family="'Noto Serif KR', 'Nanum Myeongjo', 'AppleMyungjo', serif">` +
       `<defs>${markers()}</defs>` +
       `<rect class="bg" width="1600" height="900" fill="${C.paper}"/>` +
-      `<g class="stripe"><rect x="0" y="0" width="1600" height="8" fill="${C.ink}"/>` +
-      [C.stop, C.sign, C.go, '#1D4ED8', '#D97757'].map((c, i) => `<rect x="${i * 320}" y="8" width="320" height="4" fill="${c}"/>`).join('') + '</g>' +
-      `<g class="head">${txt(40, 66, title, { size: 34, weight: 900 })}${txt(40, 100, sub, { size: 18, fill: C.mut })}</g>` +
+      `<g class="stripe"><rect x="5" y="5" width="1590" height="890" fill="none" stroke="${C.frame}" stroke-width="2"/><rect x="10" y="10" width="1580" height="880" fill="none" stroke="${C.frame}" stroke-width="0.8"/></g>` +
+      `<g class="head">${txt(40, 72, title, { size: 46, weight: 400, family: "'Nanum Brush Script', cursive" })}${txt(40, 104, sub, { size: 18, fill: C.mut, family: "'Gowun Batang', serif" })}</g>` +
       `<g class="content">${inner}</g>` +
-      `<g class="foot">${txt(40, 884, foot, { size: 13, fill: C.faint })}${txt(1560, 884, `제자리 · ERD v${schemaVer} · ${new Date().toISOString().slice(0, 10)}`, { size: 13, fill: C.faint, anchor: 'end' })}</g>` +
+      `<g class="foot">${txt(40, 878, foot, { size: 13, fill: C.faint })}${txt(1560, 878, `제자리 · ERD v${schemaVer} · ${new Date().toISOString().slice(0, 10)}`, { size: 13, fill: C.faint, anchor: 'end' })}</g>` +
       '</svg>',
   };
 }
@@ -189,14 +189,13 @@ const FIGS = [];
   b += arrow([[155, 420], [155, 455]], { label: 'push', at: [163, 445], anchor: 'start', dy: 0 });
   b += arrow([[155, 525], [155, 560]], { label: '커밋마다', at: [163, 550], anchor: 'start', dy: 0 });
   // VM
-  b += box(330, 130, 1240, 726, { title: 'GCP VM 한 대 — e2-standard-4 (4 vCPU · 16 GB · 서울 리전) · Ubuntu 24.04', color: C.ink, fill: '#FBF8F0', sw: 2.5 });
+  b += box(330, 130, 1240, 726, { title: 'GCP VM 한 대 — e2-standard-4 (4 vCPU · 16 GB · 서울 리전) · Ubuntu 24.04', color: C.ink, fill: '#F6F1EA', sw: 2.5 });
   // 요청 경로: Caddy → 앱 → 저장소
   b += box(360, 190, 240, 110, { title: 'caddy (컨테이너)', lines: ['host 네트워크 · 443', "HTTPS 인증서 자동 갱신", '/actuator 외부 차단'], store: 'Ext', size: 13.5, titleSize: 17 });
   b += box(670, 190, 250, 110, { title: 'jejari@8080 (systemd)', lines: ['앱 jar · Java 21 · Xmx 1 GB', 'TZ=Asia/Seoul 필수', '(다르면 기동 거부)'], store: 'App', size: 13.5, titleSize: 17 });
   b += arrow([[270, 245], [360, 245]], { label: 'HTTPS' });
   b += arrow([[600, 245], [670, 245]], { label: ':8080' });
   b += arrow([[920, 245], [960, 245]], {});
-  b += txt(1240, 225, '← 앱은 127.0.0.1로만 접속', { size: 12.5, fill: C.mut, anchor: 'start' });
   
   // 타이머
   b += box(360, 330, 560, 190, { title: 'systemd 타이머 (서버가 스스로 도는 일)', color: C.blue, fill: C.blueT, titleSize: 17 });
@@ -208,7 +207,7 @@ const FIGS = [];
   b += txt(380, 610, steps, { size: 15, fill: C.ink, lh: 31 });
   b += arrow([[270, 650], [360, 650]], { color: C.blue, dash: true, label: 'CI 결과', lcolor: C.blue });
   // docker
-  b += box(960, 190, 580, 646, { title: 'docker compose (저장소·관측)', color: C.ink, fill: '#F1EEE6', titleSize: 17 });
+  b += box(960, 190, 580, 646, { title: 'docker compose (저장소·관측)', color: C.ink, fill: '#F1EBE2', titleSize: 17 });
   const cs = [
     ['oracle-free 23', '127.0.0.1:1521 · DB RAM 2 GB', 'Oracle'], ['redis 7.4', '127.0.0.1:6379 · noeviction', 'Redis'],
     ['kafka 4.1 + kafka-init', '127.0.0.1:9092 · 토픽 미리 생성', 'Kafka'], ['mongo 8.0', '127.0.0.1:27017', 'MongoDB'],
@@ -259,7 +258,7 @@ const FIGS = [];
       const st = it.stores.includes('Oracle') ? 'Oracle' : it.stores[0];
       const [stroke, fill] = STORE[st] || STORE.Ext;
       const x = X0 + ci * (W + GAP);
-      b += `<rect x="${x}" y="${y}" width="${W}" height="${it.h}" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`;
+      b += `<rect x="${x}" y="${y}" width="${W}" height="${it.h}" rx="4" fill="${fill}" fill-opacity="0.6" stroke="${stroke}" stroke-width="1.6"/>`;
       b += txt(x + 14, y + 28, it.name, { size: 18, weight: 900 });
       b += txt(x + W - 14, y + 28, `${it.stores.join(' · ')} · ${it.ts.length}`, { size: 13.5, weight: 800, fill: stroke, anchor: 'end' });
       b += txt(x + 14, y + 56, it.lines, { size: 15, fill: C.ink, family: "'JetBrains Mono','D2Coding',monospace", lh: 22 });
@@ -304,8 +303,8 @@ function erdFigure(spec) {
       const st = dbOf(t);
       const [stroke, fill] = STORE[st];
       const isStar = id === 'seat_inventory';
-      b += `<rect x="${x}" y="${y}" width="${W}" height="${h}" rx="10" fill="${C.card}" stroke="${isStar ? C.sign : stroke}" stroke-width="${isStar ? 3.5 : 2}"${st === 'MongoDB' ? ' stroke-dasharray="7 4"' : ''}/>`;
-      b += `<path d="M${x} ${y + 10} a10 10 0 0 1 10 -10 h${W - 20} a10 10 0 0 1 10 10 v${HEAD - 10} h-${W} z" fill="${fill}"/>`;
+      b += `<rect x="${x}" y="${y}" width="${W}" height="${h}" rx="4" fill="${C.card}" fill-opacity="0.62" stroke="${isStar ? C.stop : stroke}" stroke-width="${isStar ? 3 : 1.6}"${st === 'MongoDB' ? ' stroke-dasharray="7 4"' : ''}/>`;
+      b += `<path d="M${x + 0.8} ${y + 4.8} a4 4 0 0 1 4 -4 h${W - 9.6} a4 4 0 0 1 4 4 v${HEAD - 4.8} h-${W - 1.6} z" fill="${fill}"/>`;
       b += txt(x + 12, y + 23, id + (isStar ? ' ★' : ''), { size: 16, weight: 900, family: "'JetBrains Mono','D2Coding',monospace" });
       b += txt(x + W - 10, y + 23, t.ko, { size: 13, weight: 700, fill: stroke, anchor: 'end' });
       const rowY = {};
@@ -317,9 +316,9 @@ function erdFigure(spec) {
         b += txt(x + 12, ry, kt, { size: 11.5, weight: 900, fill: keys.includes('PK') ? C.signD : keys.includes('FK') ? C.blue : C.mut });
         b += txt(x + 62, ry, c.name, { size: 14, weight: strong ? 900 : 600, fill: C.ink, family: "'JetBrains Mono','D2Coding',monospace" });
         const right = c.fk ? '→ ' + c.fk : (c.desc && /^[A-Z_]+( \/ [A-Z_]+)+/.test(c.desc) ? c.desc.match(/^[A-Z_]+( \/ [A-Z_]+)+/)[0].replace(/ \/ /g, '·') : c.type);
-        const room = W - 10 - (62 + c.name.length * 8.6) - 14; // 이름 끝에서 오른쪽 끝까지
+        const room = W - 10 - (62 + c.name.length * 8.8) - 26; // 이름 끝에서 오른쪽 끝까지
         let r = right;
-        while (r.length > 1 && textW(r, 11.5) > room) r = r.slice(0, -1);
+        while (r.length > 1 && textW(r, 11.5) * 1.12 > room) r = r.slice(0, -1);
         if (r !== right) r = r.replace(/[·\s]+$/, '') + '…';
         b += txt(x + W - 10, ry, r, { size: 11.5, fill: c.fk ? C.blue : C.faint, anchor: 'end', weight: c.fk ? 700 : 500 });
       });
@@ -334,7 +333,7 @@ function erdFigure(spec) {
     const a = pos[from], z = pos[to]; if (!a || !z) throw new Error('선 대상 없음 ' + from + '→' + to);
     const fy = a.rowY[col] ?? a.y + 17;
     const ty = z.y + 17;
-    const lc = color || '#7C8796';
+    const lc = color || '#8E857C';
     if (Math.abs(a.x - z.x) < 5) { // 같은 열: 왼쪽 바깥으로 돌아감
       const gx = a.x - 14 - off;
       b += `<polyline points="${a.x},${fy} ${gx},${fy} ${gx},${ty} ${z.x - 2},${ty}" fill="none" stroke="${lc}" stroke-width="1.8" marker-end="url(#${markerId(lc)})"/>`;
@@ -457,7 +456,7 @@ function erdFigure(spec) {
   const X = Object.fromEntries(L.map(([n, x]) => [n, x]));
   L.forEach(([n, x, st]) => {
     const [s, f] = STORE[st];
-    b += `<rect x="${x - 85}" y="118" width="170" height="40" rx="10" fill="${f}" stroke="${s}" stroke-width="2"/>` + txt(x, 144, n, { size: 17, weight: 900, anchor: 'middle' });
+    b += `<rect x="${x - 85}" y="118" width="170" height="40" rx="4" fill="${f}" stroke="${s}" stroke-width="1.6"/>` + txt(x, 144, n, { size: 17, weight: 900, anchor: 'middle' });
     b += `<line x1="${x}" y1="158" x2="${x}" y2="862" stroke="${s}" stroke-width="1.5" stroke-dasharray="4 5" opacity="0.6"/>`;
   });
   let y = 180;
@@ -516,7 +515,7 @@ function erdFigure(spec) {
   b += arrow([[114, 330], [200, 330]], { label: '좌석 선점 §2', at: [157, 330], dy: -14 });
   const node = (k) => {
     const [x, y] = S[k], [s, f] = fillOf[k];
-    b += `<rect x="${x - 100}" y="${y - 44}" width="200" height="88" rx="44" fill="${f}" stroke="${s}" stroke-width="3"/>` + txt(x, y - 4, k, { size: 18, weight: 900, anchor: 'middle', family: "'JetBrains Mono',monospace" }) + txt(x, y + 22, sub[k], { size: 14, fill: C.mut, anchor: 'middle', weight: 700 });
+    b += `<rect x="${x - 100}" y="${y - 44}" width="200" height="88" rx="10" fill="${f}" stroke="${s}" stroke-width="2.2"/>` + txt(x, y - 4, k, { size: 18, weight: 900, anchor: 'middle', family: "'JetBrains Mono',monospace" }) + txt(x, y + 22, sub[k], { size: 14, fill: C.mut, anchor: 'middle', weight: 700 });
   };
   // 간선
   b += arrow([[400, 330], [660, 330]], { label: ['결제 시작 §4', '(위험 점수 통과)'], at: [530, 330], dy: -24 });
@@ -552,7 +551,7 @@ function erdFigure(spec) {
   let ty0 = 190;
   topics.forEach(([n, p, e], i) => {
     const y = ty0; TY.push(y); ty0 += TH[i] + 14;
-    b += `<rect x="440" y="${y}" width="290" height="${TH[i]}" rx="8" fill="${i === 4 ? C.stopT : C.card}" stroke="${i === 4 ? C.stop : C.ink}" stroke-width="1.5"/>`;
+    b += `<rect x="440" y="${y}" width="290" height="${TH[i]}" rx="4" fill="${i === 4 ? C.stopT : C.card}" stroke="${i === 4 ? C.stop : C.ink}" stroke-width="1.5"/>`;
     b += txt(454, y + 26, n, { size: 16, weight: 900, family: "'JetBrains Mono',monospace" }) + txt(454, y + 50, p, { size: 13.5, fill: C.mut, weight: 700 });
     const words = e.split(' · '); const lines = []; let cur = '';
     for (const w of words) { const nx = cur ? cur + ' · ' + w : w; if (textW(nx, 12.5) > 262) { lines.push(cur); cur = w; } else cur = nx; }
@@ -573,7 +572,7 @@ function erdFigure(spec) {
     ['replay-sink', '녹화 적재', 'MongoDB replay_session · replay_event', 690],
   ];
   cons.forEach(([g, n, d, y]) => {
-    b += `<rect x="830" y="${y - 40}" width="420" height="92" rx="10" fill="${C.card}" stroke="${C.blue}" stroke-width="2"/>`;
+    b += `<rect x="830" y="${y - 40}" width="420" height="92" rx="4" fill="${C.card}" stroke="${C.blue}" stroke-width="1.6"/>`;
     b += txt(846, y - 12, n, { size: 17, weight: 900 }) + txt(1236, y - 12, g, { size: 13, weight: 800, fill: C.blue, anchor: 'end', family: "'JetBrains Mono',monospace" });
     const lines = []; let cur = '';
     for (const w of d.split(' ')) { const nx = cur ? cur + ' ' + w : w; if (textW(nx, 14) > 388) { lines.push(cur); cur = w; } else cur = nx; }
@@ -599,7 +598,7 @@ function erdFigure(spec) {
   b += txt(40, 150, '같은 좌석 1개에 100명이 동시에 (통합 테스트 T1)', { size: 19, weight: 900 });
   for (let i = 0; i < 100; i++) {
     const cx = 60 + (i % 20) * 22, cy = 180 + Math.floor(i / 20) * 22;
-    b += `<circle cx="${cx}" cy="${cy}" r="7" fill="${i === 37 ? C.go : C.gray}"/>`;
+    b += `<circle cx="${cx}" cy="${cy}" r="7" fill="${i === 37 ? C.stop : C.gray}"/>`;
   }
   b += arrow([[275, 290], [275, 330]], {});
   b += box(60, 330, 430, 120, { title: 'Redis hold.lua — 1차', store: 'Redis', lines: ['좌석 키를 SET (없을 때만, 값 = 예약 ID)', '99명 즉시 거절 → DB에 안 감', '한도 1차(limit_incr.lua)도 여기서'], size: 15 });
@@ -607,7 +606,7 @@ function erdFigure(spec) {
   b += arrow([[275, 450], [275, 490]], { label: '1명', at: [290, 478], anchor: 'start', dy: 0, color: C.go });
   b += box(60, 490, 430, 150, { title: 'Oracle 트랜잭션 — 최종', store: 'Oracle', lines: ['seat_inventory INSERT', 'PK (run_id, seat_id, segment_no)', 'Redis가 틀려도(재시작·키 유실) PK가', '두 번째 INSERT를 거절 → 롤백·보상'], size: 15 });
   b += arrow([[275, 640], [275, 680]], {});
-  b += `<rect x="60" y="680" width="430" height="70" rx="12" fill="${C.goT}" stroke="${C.go}" stroke-width="2"/>` + txt(275, 724, '성공 1 · 중복 예약 0', { size: 24, weight: 900, anchor: 'middle', fill: C.go });
+  b += `<rect x="60" y="680" width="430" height="70" rx="4" fill="${C.goT}" stroke="${C.go}" stroke-width="2"/>` + txt(275, 724, '성공 1 · 중복 예약 0', { size: 24, weight: 900, anchor: 'middle', fill: C.go });
   b += txt(60, 790, ['시나리오 53개(§16)를 통합 테스트와 맞춤', '같은 좌석 동시 선점 · 만료와 취소 동시 · 재선점 교차 ·', 'Redis 재시작 · 커밋 직후 앱 종료 · 늦은 승인 …'], { size: 14, fill: C.mut, lh: 20 });
   // 오른쪽: 측정 (DB 왕복, small multiples)
   const rows = [
@@ -626,7 +625,7 @@ function erdFigure(spec) {
       const y = y0 + 34 + i * 50, w = Math.max(4, (v / max) * W);
       const isC = n.startsWith('C');
       b += txt(X0 - 14, y + 23, n, { size: 15, weight: isC ? 900 : 600, anchor: 'end', fill: C.ink });
-      b += `<rect x="${X0}" y="${y + 6}" width="${w}" height="26" rx="4" fill="${isC ? C.blue : C.gray}"/>`;
+      b += `<rect x="${X0}" y="${y + 6}" width="${w}" height="26" rx="4" fill="${isC ? C.stop : C.gray}"/>`;
       b += txt(X0 + w + 10, y + 25, `${v.toLocaleString()}회`, { size: 16, weight: 900, fill: C.ink });
       b += txt(1570, y + 25, `TPS ${tps.toLocaleString()}`, { size: 13.5, fill: C.mut, anchor: 'end' });
     });
@@ -649,11 +648,11 @@ function erdFigure(spec) {
   flow.forEach(([n, st], i) => {
     const x = 560 + (i % 3) * 180, y = 196 + Math.floor(i / 3) * 96;
     const [s, f] = STORE[st];
-    b += `<rect x="${x}" y="${y}" width="160" height="56" rx="10" fill="${f}" stroke="${s}" stroke-width="2"/>` + txt(x + 80, y + 34, n, { size: 14.5, weight: 800, anchor: 'middle' });
+    b += `<rect x="${x}" y="${y}" width="160" height="56" rx="4" fill="${f}" stroke="${s}" stroke-width="1.6"/>` + txt(x + 80, y + 34, n, { size: 14.5, weight: 800, anchor: 'middle' });
     if (i % 3 < 2) b += arrow([[x + 160, y + 28], [x + 180, y + 28]], {});
   });
   b += arrow([[1000, 252], [1000, 274], [640, 274], [640, 292]], {});
-  b += txt(560, 394, ['규칙 15개 — 케이스를 여는 8개:', 'FAST_CLICK · SAME_SEAT_RETRY · CANCEL_AFTER_PAY · MULTI_ACCOUNT_SYNC', 'REGULAR_INTERVAL · LINEAR_MOUSE · INHUMAN_STEP · HEADLESS_HOLD', '+ 점수만 더하는 7개 (취소 비율·조회 없이 대기열 등)'], { size: 13.5, lh: 18.5, fill: C.ink });
+  b += txt(560, 394, ['규칙 15개 — 케이스를 여는 8개:', 'FAST_CLICK · SAME_SEAT_RETRY · CANCEL_AFTER_PAY · MULTI_ACCOUNT_SYNC', 'REGULAR_INTERVAL · LINEAR_MOUSE · INHUMAN_STEP · HEADLESS_HOLD', '+ 점수만 더하는 7개 (취소 비율·조회 없이 대기열 등)'], { size: 12.5, lh: 18.5, fill: C.ink });
   b += box(1130, 140, 440, 330, { title: '③ 돕는 층 — 모델 보조 의견', color: C.vio, fill: C.card });
   b += txt(1150, 205, ['· Python: 부스팅 + Isolation Forest + GRU', '· 매시 17분 최근 로그 채점 → model_score', '· 일요일 03:20 재학습 → 꺼진 후보로만', '· 관리자 화면에 "가능성 + 근거 3개"', '· 스스로 막지 않음 (사람 오탐 4/27)'], { size: 15, lh: 31 });
   // 점수가 쌓이면
@@ -708,11 +707,11 @@ const page = `<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>제자리 발표 도식</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;500;600;700;800;900&family=Gowun+Batang:wght@400;700&family=Nanum+Brush+Script&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#EDE6D3;--fg:#162436;--mut:#57534E}
+:root{--bg:#E6DFD5;--fg:#2B2521;--mut:#5F5750}
 [hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:'Noto Sans KR',sans-serif}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'Noto Serif KR',serif}
 header{max-width:1200px;margin:0 auto;padding:32px 16px 8px}
 h1{margin:0 0 6px;font-size:28px}
 header p{margin:0;color:var(--mut);line-height:1.6}
