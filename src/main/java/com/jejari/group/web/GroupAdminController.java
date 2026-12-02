@@ -20,6 +20,7 @@ import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
 import com.jejari.group.GroupAdminService;
 import com.jejari.group.GroupAllocator.Result;
+import com.jejari.admin.member.AdminMemberSearch;
 import com.jejari.group.GroupQueryService;
 import com.jejari.group.GroupQueryService.Detail;
 import com.jejari.group.GroupQueryService.Summary;
@@ -28,8 +29,8 @@ import com.jejari.group.GroupQueryService.Summary;
  * 관리자 단체 신청 화면. 조회는 관리자 누구나, 승인·반려는 REVIEWER 이상.
  *
  * <pre>
- * GET  /api/v1/admin/groups?status=REQUESTED   목록 (경고 있는 신청이 위)
- * GET  /api/v1/admin/groups/{id}               상세 (탑승자 마스킹)
+ * GET  /api/v1/admin/groups?status=REQUESTED&amp;q=…   목록 (경고 있는 신청이 위, q = 대표자·탑승자 번호 검색)
+ * GET  /api/v1/admin/groups/{id}               상세 (탑승자 이름·번호 원문, 관리자 화면)
  * POST /api/v1/admin/groups/{id}/approve       승인 (§18.3과 같은 절차)
  * POST /api/v1/admin/groups/{id}/reject        {"reason":"같은 명단으로 반복 신청"}
  * </pre>
@@ -55,11 +56,11 @@ public class GroupAdminController {
 
 	@GetMapping
 	public List<Summary> list(@RequestParam(required = false) String status,
-			@RequestParam(defaultValue = "50") int limit) {
-		if (status != null && !STATUSES.contains(status)) {
+			@RequestParam(required = false) String q, @RequestParam(defaultValue = "50") int limit) {
+		if ((status != null && !STATUSES.contains(status)) || (q != null && q.length() > AdminMemberSearch.MAX_QUERY)) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
-		return query.list(status, limit);
+		return query.list(status, q, limit);
 	}
 
 	@GetMapping("/{groupId}")

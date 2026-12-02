@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -24,6 +25,8 @@ import com.jejari.member.MemberStatusGuard;
 import com.jejari.payment.PaymentStartTx.Started;
 import com.jejari.payment.captcha.PaymentCaptcha;
 import com.jejari.payment.pg.PgClient;
+import com.jejari.risk.batch.RiskScoreNow;
+import com.jejari.risk.check.InstantStepGuard;
 import com.jejari.payment.pg.PgClient.ApproveResult;
 import com.jejari.payment.pg.PgClient.Outcome;
 import com.jejari.seat.SeatErrorCode;
@@ -100,6 +103,20 @@ public class PaymentService {
 		return start(memberId, reservationId, idempotencyKey, cardNumber, null);
 	}
 
+	private RiskScoreNow scoreNow; // 없으면(단위 시험) 저장된 점수만 본다
+
+	@Autowired(required = false)
+	void setRiskScoreNow(RiskScoreNow scoreNow) {
+		this.scoreNow = scoreNow;
+	}
+
+	private InstantStepGuard instant; // 없으면(단위 시험) 단계 속도를 보지 않음
+
+	@Autowired(required = false)
+	void setInstantStepGuard(InstantStepGuard instant) {
+		this.instant = instant;
+	}
+
 	/** @param captchaToken 결제 전 캡챠를 요구받은 뒤 화면이 붙여 보내는 Turnstile 토큰 (없으면 null) */
 	public PaymentResult start(long memberId, long reservationId, String idempotencyKey, String cardNumber,
 			String captchaToken) {
@@ -130,6 +147,10 @@ public class PaymentService {
 		// 1-1. 결제 단계 차단 (§7.5, PaymentRiskGuard): 위험 점수가 케이스 기준 이상이거나 케이스가 열려 자동 멈춘 회원이면 PG 전에 막는다.
 		//      오늘 본인 재확인 기회가 남은 ACTIVE 회원은 좌석을 그대로 두고 재확인을 요구, 아니면(제한 회원·두 번째) 좌석을 바로 돌려준다.
 		//      처음 요청에서만 본다 (위 재요청 = 이미 결제 중이면 상태만 돌려줌). 점수를 모르면 통과
+		// 1-1 직전. 점수가 1분 배치라 새 계정·새 기기 매크로는 첫 배치 전에 다 사고 끝났다 → 새 신호가 있으면 이 회원 점수를 지금 계산 (§7.5-10)
+		if (scoreNow != null) {
+			scoreNow.refresh(memberId);
+		}
 		PaymentRiskGuard.Verdict risk = riskGuard.check(memberId);
 		if (risk.blocked() && risk.selfCheck()) {
 			// 걸린 사람 처리 흐름 (11-30): 오늘 첫 번째면 좌석을 풀지 않고 본인 재확인을 요구한다.
@@ -144,6 +165,16 @@ public class PaymentService {
 			boolean released = seatRelease.releaseForRiskBlock(memberId, reservationId);
 			log.info("결제 단계 차단 member={} reservation={} 점수 {} ≥ 기준 {} → 좌석 {}", memberId, reservationId,
 					risk.score(), risk.threshold(), released ? "해제" : "해제할 HOLD 없음");
+			throw new BusinessException(PaymentErrorCode.PAYMENT_RISK_BLOCKED);
+		}
+
+		// 1-1a. 사람 손으로 불가능한 단계 속도 (§7.5-9, 12-01, InstantStepGuard): 선점 뒤 1초 안에 결제를 시작하는 일이 명의별 두 번째면
+		//       위험 점수(1분 배치)를 기다리지 않고 여기서 막는다. 결제 단계 차단과 같이 좌석을 바로 돌려준다
+		if (instant != null && instant.payTooFast(memberId, reservationId)) {
+			deleteIdem(idem, mine);
+			boolean released = seatRelease.releaseForRiskBlock(memberId, reservationId);
+			log.info("결제 단계 차단(단계 속도) member={} reservation={} → 좌석 {}", memberId, reservationId,
+					released ? "해제" : "해제할 HOLD 없음");
 			throw new BusinessException(PaymentErrorCode.PAYMENT_RISK_BLOCKED);
 		}
 

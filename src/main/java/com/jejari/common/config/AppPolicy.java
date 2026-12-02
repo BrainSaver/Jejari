@@ -42,6 +42,8 @@ public class AppPolicy implements PolicyBounds {
 	public static final String SEATMAP_COOLDOWN_SEC = "seatmap.cooldown_sec";
 	public static final String SALE_OPEN_INTERVAL_SEC = "sale.open_interval_sec";
 	/** 운행별 단체 할당석 비율 (concurrency.md §18.1). 행사 운행은 sale_event.group_quota_rate가 우선. ERD v36 */
+	/** 사람 손으로 불가능한 단계 속도를 그 자리에서 셀 때 명의별 횟수를 들고 있는 시간(초) (InstantStepGuard, ERD v45) */
+	public static final String RISK_INSTANT_STEP_WINDOW_SEC = "risk.rule.instant_step_window_sec";
 	public static final String GROUP_QUOTA_RATE = "group.quota_rate";
 	/** 출발 며칠 전까지 안 쓰인 할당석을 일반 판매로 돌릴지 (§18.4). ERD v36 */
 	public static final String GROUP_QUOTA_RELEASE_DAYS = "group.quota_release_days";
@@ -92,6 +94,7 @@ public class AppPolicy implements PolicyBounds {
 			Map.entry(SEATMAP_ABUSE_WINDOW_SEC, "60"),
 			Map.entry(SEATMAP_COOLDOWN_SEC, "60"),
 			Map.entry(SALE_OPEN_INTERVAL_SEC, "10"),
+			Map.entry(RISK_INSTANT_STEP_WINDOW_SEC, "3600"),
 			Map.entry(GROUP_QUOTA_RATE, "0.05"),
 			Map.entry(GROUP_QUOTA_RELEASE_DAYS, "30"),
 			Map.entry(GROUP_MIN_SIZE, "11"),
@@ -155,6 +158,7 @@ public class AppPolicy implements PolicyBounds {
 				range(GROUP_PAY_DEADLINE_DAYS, 1, 14),
 				range(GROUP_ROSTER_CHANGE_DAYS, 0, 30),
 				range(GROUP_DISCOUNT_WITHIN_DAYS, 0, 60),
+				range(RISK_INSTANT_STEP_WINDOW_SEC, 60, 86_400),
 				range(GROUP_QUOTA_RELEASE_DAYS, 0, 60));       // 판매는 출발 2개월 전부터라 그보다 길면 할당석이 만들어지지 않음         // 결제 마감 전에 중복 방지 키가 사라지지 않게 (팀장님)
 	}
 

@@ -23,7 +23,8 @@ import org.springframework.stereotype.Service;
 
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
-import com.jejari.common.pii.PiiMasker;
+import com.jejari.admin.member.AdminMemberSearch;
+import com.jejari.common.pii.PiiCipher;
 import com.jejari.risk.SubjectType;
 import com.jejari.risk.batch.RiskInputReader;
 import com.mongodb.client.MongoCursor;
@@ -37,7 +38,7 @@ import com.mongodb.client.model.Sorts;
  * <ul>
  *   <li><b>같은 대상의 모든 계정</b>: 타임라인은 케이스 대상(CI·결제 수단·기기)에 연결된 계정 전부의 행동 로그를 한 줄로 합친다.
  *       다계정 봇이 계정을 바꿔 가며 같은 좌석을 노리는 모습이 한 화면에 보여야 하기 때문이다 (기획서 차별점).</li>
- *   <li><b>계정은 "계정 1, 2 …"와 마스킹 이름</b>으로만 구분한다. 이메일·전화는 내보내지 않는다.</li>
+ *   <li><b>계정은 "계정 1, 2 …"와 이름·이메일·전화번호 원문</b>으로 보여 준다. 관리자 화면이라 가리지 않는다 (길동현 결정 2026-12-01).</li>
  *   <li><b>범위 제한</b>: 기본은 케이스의 의심 구간. 넓혀도 {@value #MAX_SPAN_HOURS}시간, {@value #MAX_EVENTS}건까지.
  *       관리자 요청 하나가 MongoDB를 오래 붙잡지 않게. 잘리면 {@code truncated = true}.</li>
  *   <li>행동 로그 조회는 {member_id, ts} 인덱스(ADM-05용, ERD)를 탄다.</li>
@@ -69,6 +70,22 @@ public class CaseAdminService {
 		this.payments = payments;
 	}
 
+	/** 이용자 검색 (없으면 단위 시험: 검색 없음) */
+	private AdminMemberSearch memberSearch;
+
+	@Autowired
+	void setMemberSearch(AdminMemberSearch memberSearch) {
+		this.memberSearch = memberSearch;
+	}
+
+	/** 연결 계정 전화번호 복호화. 없으면(단위 시험) 전화번호는 "***" */
+	private ObjectProvider<PiiCipher> cipher;
+
+	@Autowired
+	void setCipher(ObjectProvider<PiiCipher> cipher) {
+		this.cipher = cipher;
+	}
+
 	// ------------------------------------------------------------ 목록
 
 	public record CaseSummary(long caseId, String subjectType, String subjectHash, String triggerType,
@@ -86,8 +103,49 @@ public class CaseAdminService {
 			  LEFT JOIN risk_score s ON s.subject_type = c.subject_type AND s.subject_hash = c.subject_hash""";
 
 	public CasePage list(Set<String> statuses, int page, int size) {
+		return list(statuses, null, page, size);
+	}
+
+	/**
+	 * @param memberId 있으면 그 회원이 묶인 케이스만 (열 때 박아 둔 case_session 기준. 시연 화면 매크로가 끝난 뒤
+	 *                 "이 계정의 녹화 다시 보기"로 바로 가려고, 2026-12-01). ix_case_session_member_id 인덱스를 탄다
+	 */
+	public CasePage list(Set<String> statuses, Long memberId, int page, int size) {
+		return list(statuses, memberId, null, page, size);
+	}
+
+	/**
+	 * @param q 이용자 검색어 (회원 번호·휴대폰 번호·이메일·이름, {@link AdminMemberSearch}). 그 회원이 열 때 묶였거나
+	 *          (case_session, 회원 번호 인덱스) 지금 그 회원의 명의·기기·결제 수단이 대상인 케이스
+	 */
+	public CasePage list(Set<String> statuses, Long memberId, String q, int page, int size) {
 		StringBuilder sql = new StringBuilder(CASE_SELECT).append(" WHERE 1 = 1");
 		List<Object> args = new ArrayList<>();
+		String term = AdminMemberSearch.clean(q);
+		if (term != null && memberSearch != null) {
+			AdminMemberSearch.Found f = memberSearch.members(term);
+			List<String> keys = memberSearch.subjectKeys(f, term);
+			List<String> or = new ArrayList<>();
+			if (!f.isEmpty()) {
+				or.add("EXISTS (SELECT 1 FROM case_session cs WHERE cs.case_id = c.case_id AND cs.member_id IN ("
+						+ AdminMemberSearch.in(f.memberIds().size()) + "))");
+				args.addAll(f.memberIds());
+			}
+			if (!keys.isEmpty()) {
+				or.add("(c.subject_type, c.subject_hash) IN (" + String.join(", ", Collections.nCopies(keys.size(), "(?, ?)"))
+						+ ")");
+				for (String k : keys) {
+					int bar = k.indexOf('|');
+					args.add(k.substring(0, bar));
+					args.add(k.substring(bar + 1));
+				}
+			}
+			sql.append(or.isEmpty() ? " AND 1 = 0" : " AND (" + String.join(" OR ", or) + ")");
+		}
+		if (memberId != null) {
+			sql.append(" AND EXISTS (SELECT 1 FROM case_session cs WHERE cs.case_id = c.case_id AND cs.member_id = ?)");
+			args.add(memberId);
+		}
 		if (statuses != null && !statuses.isEmpty()) {
 			sql.append(" AND c.status IN (").append(String.join(", ", Collections.nCopies(statuses.size(), "?")))
 					.append(')');
@@ -117,13 +175,16 @@ public class CaseAdminService {
 	}
 
 	/**
-	 * 연결 계정. label은 화면 표시용 "계정 1"…, 이름은 마스킹.
+	 * 연결 계정. label은 화면 표시용 "계정 1"…, 이름·이메일·전화번호는 원문 (관리자 화면).
 	 *
 	 * @param linkReason 왜 묶였나: 케이스를 열 때 박아 둔 {@code case_session.link_reason} 중 가장 강한 것
 	 *                   (TRIGGER &gt; SAME_CI·SAME_DEVICE·SAME_PAYMENT). 열 때는 없었고 지금 연결돼 있으면 {@code AFTER_OPEN}
+	 * @param phone      전화번호 원문. 없으면 null, 복호화 실패면 "***"
+	 * @param testEmail    시험 계정(@loadtest.example.com, 가짜 도메인)이면 가리지 않은 이메일, 아니면 null ({@link TestAccounts})
+	 * @param testPassword 화면 매크로·k6 시험 계정이면 그 도구의 규칙으로 만든 비밀번호, 아니면 null
 	 */
-	public record Account(String label, long memberId, String maskedName, String status, Instant createdAt,
-			String linkReason) {
+	public record Account(String label, long memberId, String name, String email, String phone, String status, Instant createdAt,
+			String linkReason, String testEmail, String testPassword) {
 	}
 
 	public record ScorePoint(Instant at, BigDecimal score) {
@@ -187,13 +248,17 @@ public class CaseAdminService {
 		String snapshot = reasonOf.isEmpty() ? "" : " OR member_id IN (SELECT member_id FROM case_session WHERE case_id = ?)";
 		Object[] args = reasonOf.isEmpty() ? new Object[] { hash } : new Object[] { hash, caseId };
 		jdbc.query("""
-				SELECT member_id, name, status, created_at FROM member
+				SELECT member_id, name, status, created_at, email, phone_enc, enc_key_id FROM member
 				 WHERE member_id IN (""" + RiskInputReader.membersOf(type) + ")" + snapshot + """
 				 ORDER BY created_at, member_id FETCH FIRST %d ROWS ONLY""".formatted(MAX_ACCOUNTS),
 				rs -> {
 					long id = rs.getLong(1);
-					out.add(new Account("계정 " + (out.size() + 1), id, PiiMasker.name(rs.getString(2)),
-							rs.getString(3), instant(rs.getTimestamp(4)), reasonOf.getOrDefault(id, "AFTER_OPEN")));
+					String email = rs.getString(5);
+					out.add(new Account("계정 " + (out.size() + 1), id, rs.getString(2), email,
+							CaseActionService.phone(cipher == null ? null : cipher.getIfAvailable(), id, rs.getString(6),
+									rs.getString(7)),
+							rs.getString(3), instant(rs.getTimestamp(4)), reasonOf.getOrDefault(id, "AFTER_OPEN"),
+							TestAccounts.email(email), TestAccounts.password(email)));
 				}, args);
 		return out;
 	}

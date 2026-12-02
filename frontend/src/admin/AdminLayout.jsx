@@ -7,7 +7,7 @@ import { useAdminAuth } from './useAdminAuth.js';
 import { ROLE, ko } from './labels.js';
 
 const MENU = [
-  ['운영', [['dashboard', 'pulse', '실시간 현황'], ['traffic', 'flow', '트래픽 관제'], ['risk', 'shield', '위험 사용자'], ['cases', 'folder', '케이스'], ['groups', 'person', '단체 신청'], ['models', 'swap', '모델 관리'], ['contests', 'flag', '봇 대회 결과']]],
+  ['운영', [['dashboard', 'pulse', '실시간 현황'], ['traffic', 'flow', '트래픽 관제'], ['bigdata', 'bars', '빅데이터 시연'], ['risk', 'shield', '위험 사용자'], ['cases', 'folder', '케이스'], ['groups', 'person', '단체 신청'], ['models', 'swap', '모델 관리'], ['contests', 'flag', '봇 대회 결과']]],
   ['기준·설정', [['master', 'train', '기준 데이터'], ['runs', 'calendar', '운행·행사'], ['settings', 'gear', '운영 설정'], ['deploy', 'refresh', '배포'], ['api-docs', 'info', 'API 문서']]],
 ];
 
@@ -17,9 +17,10 @@ const RENEWED = new Set(['/admin/dashboard', '/admin/settings', '/admin/cases'])
 export default function AdminLayout() {
   const { claims, checking } = useAdminAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search, hash } = useLocation();
   if (checking) return <div className="adm-shell" />;
-  if (!claims) return <Navigate to="/admin/login" replace />;
+  // 로그인 뒤 원래 열려던 주소로 (예: 화면 매크로 패널의 "녹화 다시 보기" → /admin/cases?member=…)
+  if (!claims) return <Navigate to={`/admin/login?next=${encodeURIComponent(pathname + search + hash)}`} replace />;
 
   const out = async () => {
     await logout();

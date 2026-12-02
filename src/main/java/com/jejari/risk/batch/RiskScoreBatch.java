@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -33,6 +34,7 @@ import com.jejari.risk.SubjectType;
 import com.jejari.risk.batch.RiskInputReader.StoredScore;
 import com.jejari.risk.cache.RiskJobRunner;
 import com.jejari.risk.check.RiskAutoPause;
+import com.jejari.risk.check.RiskTicketRecall;
 import com.jejari.risk.store.RiskScoreStore;
 
 /**
@@ -99,6 +101,14 @@ public class RiskScoreBatch {
 	@Autowired
 	void setAutoPause(ObjectProvider<RiskAutoPause> autoPause) {
 		this.autoPause = autoPause;
+	}
+
+	/** 걸린 이용자의 표 회수 (§7.5-11). 없으면 건너뜀 */
+	private ObjectProvider<RiskTicketRecall> recall;
+
+	@Autowired
+	void setRecall(ObjectProvider<RiskTicketRecall> recall) {
+		this.recall = recall;
 	}
 
 	public RiskScoreBatch(RiskDirtyQueue dirty, RiskInputReader reader, RiskPolicySource policies, RiskScoreStore store,
@@ -197,6 +207,25 @@ public class RiskScoreBatch {
 	}
 
 	/**
+	 * 배치를 기다리지 않고 지금 계산한다 (결제 직전, {@link RiskScoreNow}, concurrency.md §7.5-10).
+	 * 배치 락을 잡지 않는다: 같은 대상을 배치와 동시에 계산해도 같은 증거로 같은 값을 쓰고, 케이스는 열린 케이스 유니크 인덱스로
+	 * 하나만 열린다 ({@link SuspiciousCaseOpener#open}). 대상 목록(risk:dirty)에서는 빼지 않는다 — 다음 배치가 다시 봐도
+	 * 바뀐 게 없으면 저장하지 않는다 ({@link #shouldWrite}).
+	 *
+	 * @return 케이스를 연 대상 수
+	 */
+	public int scoreNow(Collection<RiskSubject> subjects) {
+		RiskEngine engine = new RiskEngine(policies.current());
+		int opened = 0;
+		for (RiskSubject s : subjects) {
+			if (score(engine, s, clock.instant()) == Outcome.OPENED) {
+				opened++;
+			}
+		}
+		return opened;
+	}
+
+	/**
 	 * 오래 다시 계산하지 않은 점수 있는 대상을 목록에 넣는다. 새 신호가 없어도 감쇠가 캐시에 반영되게 (하루에 한 번 정도).
 	 * 이게 없으면 조용해진 대상의 점수가 계속 그대로 남는다.
 	 */
@@ -250,6 +279,11 @@ public class RiskScoreBatch {
 			RiskAutoPause pause = autoPause == null ? null : autoPause.getIfAvailable();
 			if (pause != null) {
 				pause.onCaseOpened(caseId, s.type(), s.hash());
+			}
+			// §7.5-11 걸린 이용자의 표 회수: 수상한 시간대에 이미 결제한 표를 바로 취소 (전액 환불)
+			RiskTicketRecall recall = this.recall == null ? null : this.recall.getIfAvailable();
+			if (recall != null) {
+				recall.onCaseOpened(caseId, s.type(), s.hash());
 			}
 		}
 		return caseId == null ? Outcome.WRITTEN : Outcome.OPENED;

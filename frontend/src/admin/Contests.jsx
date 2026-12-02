@@ -4,7 +4,7 @@ import { get } from '../api/client.js';
 import { Who } from './AdminLayout.jsx';
 import { ErrorBox } from './ui.jsx';
 import { ciText } from './stats.js';
-import { RUN_STATUS, ko } from './labels.js';
+import { RULE, RUN_STATUS, ko } from './labels.js';
 
 /**
  * 봇 대회 결과 (읽기 전용). GET /api/v1/admin/contests · /api/v1/admin/contests/{tag}?runId=
@@ -182,7 +182,7 @@ export default function Contests() {
                 <tr key={k.kind + x.subjectType + x.rule}>
                   <td>{k.kind}</td>
                   <td>{SUBJECT[x.subjectType] || x.subjectType}</td>
-                  <td><span className={'st plain ' + (k.human ? 'stop' : '')}>{x.rule}</span></td>
+                  <td><span className={'st plain ' + (k.human ? 'stop' : '')} title={x.rule}>{ko(RULE, x.rule)}</span></td>
                   <td className="n">{x.members}</td>
                 </tr>
               )))}

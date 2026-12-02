@@ -175,6 +175,20 @@ public class AuthPolicy implements PolicyBounds {
 		return (Set<String>) cached(RATE_RELAX_IP_HASHES, () -> parseIpHashes(raw(RATE_RELAX_IP_HASHES)));
 	}
 
+	/**
+	 * 지금 저장된 해제 IP 목록 (1초 캐시를 거치지 않음). 해제를 더할 때만 쓴다:
+	 * 캐시된 목록에 더해 덮어쓰면, 1초 안에 연달아 푼 IP가 앞의 것을 지워 마지막 하나만 남았다 (12-01 빅데이터 시연, 로컬 127.0.0.1·::1).
+	 * 해제가 끝났으면 빈 목록
+	 */
+	public Set<String> relaxIpHashesFresh() {
+		LocalDateTime until = parseRelaxUntil(raw(RATE_RELAX_UNTIL));
+		LocalDateTime now = LocalDateTime.now(clock);
+		if (until == null || !now.isBefore(until) || until.isAfter(now.plusHours(RATE_RELAX_MAX_HOURS))) {
+			return Set.of();
+		}
+		return parseIpHashes(raw(RATE_RELAX_IP_HASHES));
+	}
+
 	static LocalDateTime parseRelaxUntil(String raw) {
 		if (raw == null || raw.isBlank() || RELAX_OFF.equalsIgnoreCase(raw.strip())) {
 			return null;

@@ -81,6 +81,9 @@ export default function Login() {
       {params.get('changed') && !error && (
         <div className="alert go"><Icon name="info" /><span>비밀번호를 바꿨어요. 보안을 위해 모든 기기에서 로그아웃됐으니 새 비밀번호로 다시 로그인해 주세요.</span></div>
       )}
+      {params.get('reset') && !error && (
+        <div className="alert go"><Icon name="info" /><span>비밀번호를 새로 정했어요. 모든 기기에서 로그아웃됐고 로그인 잠금도 풀렸으니 새 비밀번호로 로그인해 주세요.</span></div>
+      )}
       {error && <div className="alert stop" role="alert"><Icon name="info" /><span>{error}</span></div>}
       {wait != null && (
         <div className="alert amber" role="status" aria-live="polite">
@@ -105,6 +108,8 @@ export default function Login() {
       </form>
       <p className="mut" style={{ textAlign: 'center', margin: '6px 0 0', fontSize: 14 }}>
         처음이신가요? <Link className="link" to={`/signup?next=${encodeURIComponent(next)}`}>회원가입</Link>
+        {' · '}
+        <Link className="link" to={`/password/reset?next=${encodeURIComponent(next)}${email ? `&email=${encodeURIComponent(email)}` : ''}`}>비밀번호를 잊으셨나요?</Link>
       </p>
       {guestOn && (
         <div className="card" style={{ margin: '10px 0 0' }}>

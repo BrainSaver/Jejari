@@ -1,8 +1,8 @@
 import ModelOpinion from './ModelOpinion.jsx';
 import ReplayPlayer from './ReplayPlayer.jsx';
-import { Badge, Button, Card, Col, Descriptions, Empty, Row, Segmented, Space, Spin, Table, Typography } from 'antd';
+import { Badge, Button, Card, Col, Descriptions, Empty, Input, Row, Segmented, Space, Spin, Table, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from 'react-router';
 import { get, post } from '../api/client.js';
 import { Who } from './AdminLayout.jsx';
 import RequestLog from './RequestLog.jsx';
@@ -19,7 +19,7 @@ import { seoulLocal } from '../lib/time.js';
  *   GET  /api/v1/admin/cases/{id}                    요약·마커·연결 계정·점수 이력·계정별 결제 상태(payment)
  *   GET  /api/v1/admin/cases/{id}/timeline           행동 로그(MongoDB) 타임라인, 의심 구간(inWindow)
  *   POST /api/v1/admin/cases/{id}/actions            판정·조치 (검토자 이상, 사유 5자 이상)
- *   POST /api/v1/admin/cases/{id}/unmask             가림 해제 (SUPERVISOR, 사유 필수, admin_action에 먼저 기록)
+ *   POST /api/v1/admin/cases/{id}/unmask             가림 해제 API (화면에서는 2026-12-01부터 안 씀: 연결 계정 정보를 처음부터 보여 줌)
  *
  * 백엔드가 보이게: 마커는 규칙 코드 그대로, 의심 구간 밖 이벤트는 흐리게, 이벤트 사이 간격(intervalMs)을 그대로 적는다.
  * 조치는 한 트랜잭션(admin_action → 케이스 → risk_score → 회원 상태)이고 커밋 뒤 Redis 위험 캐시가 바로 바뀐다.
@@ -40,15 +40,28 @@ export function CaseList() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [sel, setSel] = useState(null);
+  const [q, setQ] = useState(''); // 이용자 검색 (그 회원이 묶인 케이스)
+  // ?member=회원ID: 그 회원이 묶인 케이스의 녹화 재생으로 바로 (시연 화면 매크로가 끝난 뒤 패널의 [녹화 다시 보기])
+  const [sp, setSp] = useSearchParams();
+  const member = sp.get('member');
+  const [lookup, setLookup] = useState(null); // null | 'finding' | 'none'
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (!member || !/^\d{1,18}$/.test(member)) return;
+    setLookup('finding');
+    get(`/api/v1/admin/cases?memberId=${member}&size=1`)
+      .then((d) => (d.items[0] ? navigate(`/admin/cases/${d.items[0].caseId}#replay`, { replace: true }) : setLookup('none')))
+      .catch((e) => (setLookup(null), setError(e)));
+  }, [member, tries]);
   useEffect(() => {
     setData(null);
-    get(`/api/v1/admin/cases?size=${PAGE_SIZE}&page=${page}` + (status ? `&status=${status}` : ''))
+    get(`/api/v1/admin/cases?size=${PAGE_SIZE}&page=${page}` + (status ? `&status=${status}` : '') + (q ? `&q=${encodeURIComponent(q)}` : ''))
       .then((d) => {
         setData(d);
         setSel((cur) => cur ?? d.items[0]?.caseId ?? null);
       })
       .catch(setError);
-  }, [status, page]);
+  }, [status, page, q]);
 
   const columns = [
     { title: '케이스', dataIndex: 'caseId', width: 76, render: (id) => <Link to={`/admin/cases/${id}`} onClick={(e) => e.stopPropagation()}>C-{id}</Link> },
@@ -74,6 +87,17 @@ export function CaseList() {
 
   return (
     <>
+      {member && lookup && (
+        <Card size="small" style={{ marginBottom: 12 }}>
+          {lookup === 'finding' ? <span>회원 {member}의 케이스를 찾는 중…</span> : (
+            <Space wrap>
+              <span>회원 <b>{member}</b>이 묶인 케이스가 아직 없어요. 위험 점수 배치가 1분마다 돌아 케이스가 열리기까지 조금 걸려요.</span>
+              <Button size="small" type="primary" onClick={() => setTries((t) => t + 1)}>다시 찾기</Button>
+              <Button size="small" onClick={() => { setLookup(null); setSp({}); }}>전체 목록</Button>
+            </Space>
+          )}
+        </Card>
+      )}
       <div className="adm-title">
         <h1>의심 케이스</h1>
       </div>
@@ -82,6 +106,18 @@ export function CaseList() {
       <Row gutter={[16, 16]} style={{ alignItems: 'stretch' }}>
         <Col flex="1 1 420px" style={{ minWidth: 0 }}>
           <Card className="adm-work">
+            {/* 이용자 검색: 회원 번호·휴대폰 번호(하이픈 있어도 됨)·이메일·이름 → 그 회원이 묶인 케이스 (서버 AdminMemberSearch) */}
+            <div style={{ marginBottom: 12 }}>
+              <Input.Search
+                placeholder="이용자 검색: 이메일 · 이름 · 전화번호 · 회원 번호"
+                allowClear
+                enterButton="찾기"
+                maxLength={100}
+                style={{ maxWidth: 460 }}
+                onSearch={(v) => { setQ(v.trim()); setPage(0); setSel(null); }}
+              />
+              {q && <Typography.Text type="secondary" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>"{q}"(으)로 찾은 케이스</Typography.Text>}
+            </div>
             <Segmented
               style={{ marginBottom: 12, alignSelf: 'flex-start' }}
               value={status}
@@ -103,7 +139,7 @@ export function CaseList() {
               pagination={false}
               rowClassName={(c) => (c.caseId === sel ? 'ant-table-row-selected' : '')}
               onRow={(c) => ({ onClick: () => setSel(c.caseId), onDoubleClick: () => navigate(`/admin/cases/${c.caseId}`) })}
-              locale={{ emptyText: '이 상태의 케이스가 없어요' }}
+              locale={{ emptyText: q ? `"${q}"(으)로 찾은 케이스가 없어요` : '이 상태의 케이스가 없어요' }}
             />
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
               <Typography.Text type="secondary" className="adm-num">
@@ -257,7 +293,7 @@ export default function CaseDetail() {
           <div className="kpi">
             <div className="l">같은 키로 묶인 계정</div>
             <div className="n">{d.accounts.length}</div>
-            <div className="d">{d.accounts.map((a) => `${a.label} ${a.maskedName}${LINK[a.linkReason] ? ` (${LINK[a.linkReason]})` : ''}`).join(' · ')}</div>
+            <div className="d">{d.accounts.map((a) => `${a.label} ${a.name}${LINK[a.linkReason] ? ` (${LINK[a.linkReason]})` : ''}`).join(' · ')}</div>
           </div>
           <div className="kpi">
             <div className="l">발동 규칙</div>
@@ -271,6 +307,7 @@ export default function CaseDetail() {
           </div>
         </div>
       )}
+      {d?.accounts?.some((a) => a.testEmail) && <TestLogins accounts={d.accounts} />}
       {d?.scoreHistory?.length > 1 && <ScoreChart points={d.scoreHistory} />}
       <div className="cols">
         <Timeline tl={tl} color={color} range={range} />
@@ -281,7 +318,7 @@ export default function CaseDetail() {
             <PaymentStates caseId={caseId} accounts={d.accounts} payment={d.payment} />
             <Judge caseId={caseId} summary={s} claims={claims} onDone={load} />
             <hr className="sep" />
-            <Unmask caseId={caseId} claims={claims} />
+            <Accounts accounts={d.accounts} />
             {d.markers?.length > 0 && (
               <>
                 <hr className="sep" />
@@ -397,7 +434,7 @@ function PaymentStates({ caseId, accounts, payment }) {
         return (
           <div key={p.memberId} style={{ fontSize: 13, padding: '5px 0', borderBottom: '1px solid var(--line2)' }}>
             <div className="row">
-              <span className="grow">{a ? `${a.label} ${a.maskedName}` : `회원 ${p.memberId}`}</span>
+              <span className="grow">{a ? `${a.label} ${a.testEmail ? `🤖 ${a.testEmail}` : `${a.name} ${a.email}`}` : `회원 ${p.memberId}`}</span>
               <span className={'st plain ' + tone}>{text}</span>
             </div>
             {detail && <div className="faint" style={{ marginTop: 2 }}>{detail}</div>}
@@ -476,38 +513,25 @@ function Judge({ caseId, summary, claims, onDone }) {
   );
 }
 
-function Unmask({ caseId, claims }) {
-  const can = hasRole(claims, 'SUPERVISOR');
-  const [memo, setMemo] = useState('');
-  const [rows, setRows] = useState(null);
-  const [error, setError] = useState(null);
-  const go = async () => {
-    setError(null);
-    try {
-      const r = await post(`/api/v1/admin/cases/${caseId}/unmask`, { memo });
-      setRows(r.accounts);
-    } catch (e) {
-      setError(e);
-    }
-  };
+/** 연결 계정 개인정보. 관리자 화면이라 가리지 않는다 (길동현 결정 2026-12-01) */
+function Accounts({ accounts }) {
   return (
     <>
-      <h2 style={{ fontSize: 14 }}>개인정보 보기</h2>
-      <p className="sub" style={{ margin: '-6px 0 12px' }}>총괄 관리자만 가능해요. 사유와 함께 먼저 기록되고, 기록이 실패하면 원문도 안 나와요. 화면을 떠나면 사라져요.</p>
-      <ErrorBox error={error} />
-      {rows ? (
+      <h2 style={{ fontSize: 14 }}>연결 계정 정보</h2>
+      <div style={{ overflowX: 'auto' }}>
         <table>
-          <thead><tr><th>회원</th><th>이름</th><th>휴대폰</th><th>이메일</th><th>상태</th></tr></thead>
-          <tbody>{rows.map((a) => <tr key={a.memberId}><td className="num">{a.memberId}</td><td>{a.name}</td><td className="num">{a.phone}</td><td>{a.email}</td><td>{ko(MEMBER_STATUS, a.status)}</td></tr>)}</tbody>
+          <thead><tr><th>계정</th><th>회원</th><th>이름</th><th>휴대폰</th><th>이메일</th><th>상태</th></tr></thead>
+          <tbody>
+            {accounts.map((a) => (
+              <tr key={a.memberId}>
+                <td className="nw">{a.label}</td><td className="num">{a.memberId}</td><td className="nw">{a.name}</td>
+                <td className="num nw">{a.phone || '—'}</td><td>{a.email}</td><td className="nw">{ko(MEMBER_STATUS, a.status)}</td>
+              </tr>
+            ))}
+            {!accounts.length && <tr><td colSpan={6} className="mut">연결된 계정이 없어요.</td></tr>}
+          </tbody>
         </table>
-      ) : (
-        <fieldset disabled={!can} style={{ border: 0, padding: 0, margin: 0 }}>
-          <label className="field"><span className="lbl">해제 사유</span>
-            <input value={memo} onChange={(e) => setMemo(e.target.value)} placeholder="예: 경찰 수사 협조 요청 2027-0042" />
-          </label>
-          <ConfirmButton className="btn ghost wide" confirm="한 번 더 누르면 기록하고 보여 줘요" onConfirm={go} disabled={memo.trim().length < 5}>가림 해제</ConfirmButton>
-        </fieldset>
-      )}
+      </div>
     </>
   );
 }
@@ -550,4 +574,37 @@ function gapText(ms) {
   if (s < 60) return `${s}초`;
   if (s < 3600) return `${Math.floor(s / 60)}분 ${s % 60 ? `${s % 60}초` : ''}`.trim();
   return `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분`;
+}
+
+/**
+ * 시험 계정(@loadtest.example.com — 매크로·k6가 만든 가짜 도메인) 로그인 정보. 가림 해제 없이 보인다.
+ * 화면 매크로·k6 계정은 비밀번호 규칙이 공개 코드에 있어 서버가 같이 내려 준다 (TestAccounts.java).
+ * 이 계정으로 로그인해 예매 내역·결제 막힘을 직접 확인할 때 쓴다. 진짜 회원은 여기 나오지 않는다
+ */
+function TestLogins({ accounts }) {
+  const tests = accounts.filter((a) => a.testEmail);
+  const copy = (t) => navigator.clipboard?.writeText(t).catch(() => {});
+  return (
+    <section className="panel" style={{ marginBottom: 12 }}>
+      <h2 style={{ fontSize: 14 }}>
+        <span className="grow">🤖 시험 계정 로그인 <span className="mut" style={{ fontWeight: 500 }}>매크로·k6가 만든 가짜 계정이라 가리지 않아요</span></span>
+      </h2>
+      {tests.map((a) => (
+        <div key={a.memberId} className="row" style={{ flexWrap: 'wrap', gap: 8, fontSize: 13, padding: '5px 0', borderBottom: '1px solid var(--line2)' }}>
+          <span className="faint">{a.label}</span>
+          <code className="mono">{a.testEmail}</code>
+          <button type="button" className="btn ghost sm" onClick={() => copy(a.testEmail)}>이메일 복사</button>
+          {a.testPassword ? (
+            <>
+              <code className="mono">{a.testPassword}</code>
+              <button type="button" className="btn ghost sm" onClick={() => copy(a.testPassword)}>비밀번호 복사</button>
+            </>
+          ) : <span className="mut">비밀번호 규칙을 모르는 시험 계정</span>}
+        </div>
+      ))}
+      <p className="mut" style={{ fontSize: 12.5, margin: '6px 0 0' }}>
+        이 브라우저로 로그인하면 이 브라우저 기기 ID로 들어가 기기 점수가 섞일 수 있어요. 확인만 하고 로그아웃하거나 사생활 보호 창을 쓰세요.
+      </p>
+    </section>
+  );
 }

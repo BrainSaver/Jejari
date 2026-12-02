@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { adminLogin } from '../api/client.js';
 import { Seal } from './Icon.jsx';
 import { BUSY_MESSAGE, isBusy } from '../lib/busy.js';
@@ -14,12 +14,16 @@ const MESSAGES = {
 export default function AdminLogin() {
   const { claims, checking } = useAdminAuth();
   const navigate = useNavigate();
+  // 로그인 뒤 갈 곳: 관리자 화면 안의 주소만 (밖으로 내보내는 주소는 무시)
+  const [sp] = useSearchParams();
+  const n = sp.get('next') || '';
+  const next = n.startsWith('/admin/') && !n.startsWith('/admin/login') ? n : '/admin/dashboard';
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
 
-  if (!checking && claims) return <Navigate to="/admin/dashboard" replace />;
+  if (!checking && claims) return <Navigate to={next} replace />;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -27,7 +31,7 @@ export default function AdminLogin() {
     setError(null);
     try {
       await adminLogin(loginId.trim(), password);
-      navigate('/admin/dashboard');
+      navigate(next, { replace: true });
     } catch (err) {
       setError(err);
     } finally {

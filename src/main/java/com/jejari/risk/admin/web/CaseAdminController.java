@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
 import com.jejari.risk.model.ModelOpinionService;
+import com.jejari.admin.member.AdminMemberSearch;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
 import com.jejari.risk.admin.CaseAdminService;
@@ -28,7 +29,7 @@ import com.jejari.risk.admin.CaseAdminService.Timeline;
  * ADM-05 의심 케이스 (A-06). 조회는 VIEWER 이상. 판정·조치·마스킹 해제(ADM-06)는 {@code CaseActionController}.
  *
  * <pre>
- * GET /api/v1/admin/cases?status=OPEN,REVIEWING&amp;page=0&amp;size=20   목록 (최근 순)
+ * GET /api/v1/admin/cases?status=OPEN,REVIEWING&amp;q=…&amp;page=0&amp;size=20   목록 (최근 순, q = 이용자 검색)
  * GET /api/v1/admin/cases/{id}                                     요약·마커·연결 계정·점수 이력
  * GET /api/v1/admin/cases/{id}/timeline?from=…&amp;to=…               연결 계정 전부의 행동 로그 (기본: 의심 구간, 최대 24시간)
  * </pre>
@@ -51,10 +52,12 @@ public class CaseAdminController {
 
 	@GetMapping
 	public ResponseEntity<CasePage> list(@RequestParam(required = false) String status,
-			@RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size) {
+			@RequestParam(required = false) Integer page, @RequestParam(required = false) Integer size,
+			@RequestParam(required = false) Long memberId, @RequestParam(required = false) String q) {
 		int p = page == null ? 0 : page;
 		int n = size == null ? CaseAdminService.DEFAULT_SIZE : size;
-		if (p < 0 || p > 10_000 || n < 1 || n > CaseAdminService.MAX_SIZE) {
+		if (p < 0 || p > 10_000 || n < 1 || n > CaseAdminService.MAX_SIZE || (memberId != null && memberId < 1)
+				|| (q != null && q.length() > AdminMemberSearch.MAX_QUERY)) {
 			throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
 		}
 		Set<String> st = new LinkedHashSet<>();
@@ -67,7 +70,7 @@ public class CaseAdminController {
 				st.add(v);
 			}
 		}
-		return noStore(service.list(st, p, n));
+		return noStore(service.list(st, memberId, q, p, n));
 	}
 
 	@GetMapping("/{caseId}")

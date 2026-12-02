@@ -17,6 +17,7 @@ import Settings from './Settings.jsx';
 import { theme } from './theme.js';
 import '../styles/admin-antd.css';
 import Traffic from './Traffic.jsx';
+import BigDataDemo from './BigDataDemo.jsx';
 
 /**
  * 관리자 화면 묶음 (/admin/*). App.jsx가 lazy로 불러와서 Ant Design은 관리자 화면에서만 받는다.
@@ -42,6 +43,7 @@ export default function AdminApp() {
             <Route path="deploy" element={<Deploy />} />
             <Route path="models" element={<Models />} />
             <Route path="traffic" element={<Traffic />} />
+            <Route path="bigdata" element={<BigDataDemo />} />
             <Route path="contests" element={<Contests />} />
             <Route path="api-docs" element={<ApiDocs />} />
             <Route path="*" element={<Navigate to="/admin/dashboard" replace />} />

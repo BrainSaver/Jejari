@@ -55,6 +55,8 @@ public class SecurityConfig {
 			JwtAuthenticationEntryPoint entryPoint) throws Exception {
 		http
 				.csrf(csrf -> csrf.disable())
+				// 같은 사이트 안에서만 iframe 허용 (A-14 빅데이터 시연이 위쪽에 사용자 화면을 띄움). 다른 사이트가 감싸는 것(클릭재킹)은 여전히 막힘
+				.headers(h -> h.frameOptions(f -> f.sameOrigin()))
 				.formLogin(form -> form.disable())
 				.httpBasic(basic -> basic.disable())
 				.logout(logout -> logout.disable())
@@ -75,6 +77,8 @@ public class SecurityConfig {
 						.requestMatchers(HttpMethod.GET, "/api/v1/stations", "/api/v1/runs", "/api/v1/runs/{runId}").permitAll()
 						// 예매 안내 챗봇: 비회원도. Groq 호출량은 ChatController가 IP별로 제한
 						.requestMatchers(HttpMethod.GET, "/api/v1/chat/status").permitAll()
+						// 발표 시연 버튼을 그릴지 (DemoSwitch, 값 하나). 비회원 첫 화면에도 버튼이 보여야 해서
+						.requestMatchers(HttpMethod.GET, "/api/v1/demo/config").permitAll()
 						.requestMatchers(HttpMethod.POST, "/api/v1/chat").permitAll()
 						// 관리자 로그인(AUTH-05)만 토큰 없이. 나머지 관리자 API는 ADMIN, 세부 권한은 @PreAuthorize("hasAuthority('ADMIN_REVIEWER')") 등
 						.requestMatchers(HttpMethod.POST, "/api/v1/admin/auth/login", "/api/v1/admin/auth/refresh").permitAll()

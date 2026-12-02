@@ -148,10 +148,28 @@ export async function logout() {
  */
 const DEVICE_KEY = 'jejari.device';
 let deviceId = null;
+const fresh = () =>
+  (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
+
+/**
+ * 시연용 화면 매크로가 실행마다 <b>새 기기</b>로 돌게 이 탭이 보내는 기기 ID만 바꾼다. 브라우저 저장값은 그대로라
+ * 새로고침하면 원래 기기로 돌아온다. 이렇게 하지 않으면 실행마다 새 계정·새 명의여도 기기가 같아서, 그 기기의 위험 점수
+ * (연결 계정 수·이전 점수의 반감기)가 계속 쌓여 다음 실행이 처음부터 막힌다.
+ * @returns 바꾸기 전 기기 ID
+ */
+export function switchToFreshDevice() {
+  const prev = device();
+  deviceId = fresh();
+  return prev;
+}
+
+/** 화면 매크로가 끝나면 원래 기기 ID로 되돌린다 (switchToFreshDevice가 돌려준 값). 매크로 기기의 위험 점수가 원래 계정에 붙지 않게 */
+export function restoreDevice(prev) {
+  if (prev && /^[A-Za-z0-9_-]{8,128}$/.test(prev)) deviceId = prev;
+}
+
 function device() {
   if (deviceId) return deviceId;
-  const fresh = () =>
-    (crypto.randomUUID?.() || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`).replace(/[^A-Za-z0-9_-]/g, '');
   try {
     deviceId = localStorage.getItem(DEVICE_KEY);
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(deviceId || '')) {
@@ -186,10 +204,10 @@ async function send(method, path, body, { auth = true, extra } = {}) {
   }
   const ms = Math.round(performance.now() - started);
   const traceId = res.headers.get('X-Trace-Id');
-  record({ at: new Date(), method, path, status: res.status, ms, traceId });
-
   const text = await res.text();
   const data = text ? safeJson(text) : null;
+  // 실패면 오류 코드도 남긴다 (화면 매크로가 결제 위험 차단처럼 곧바로 다른 화면으로 넘어가는 막힘의 이유를 알려고)
+  record({ at: new Date(), method, path, status: res.status, ms, traceId, code: res.ok ? null : data?.code || null });
   if (!res.ok) {
     const after = Number(res.headers.get('Retry-After'));
     throw new ApiError(res.status, data, traceId, after > 0 ? after : null);

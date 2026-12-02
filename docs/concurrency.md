@@ -113,6 +113,7 @@ PG 호출, Kafka 발행 같은 네트워크 호출은 **DB 트랜잭션 밖**에
 
 0. 1회 매수 한도: 요청 매수 n이 `PER_RESERVATION` 한도(§10.6) 이하인지 확인합니다. 카운터 없이 값 비교만 합니다.
    - 0a. **선점 단계 차단 (11-30):** 결제 단계 차단(§7.5)과 같은 판정·기준·스위치를 쓰되, **결제에서도 본인 재확인으로 풀 수 없는 회원만** 여기서 403 `SEAT_RISK_BLOCKED`로 거절합니다. 막는 조건은 §7.5-6의 판정이 "막음"이고 재확인 기회가 없을 때(`blocked && !selfCheck`), 곧 `RESTRICTED` 회원이거나 오늘 재확인을 이미 쓴 ACTIVE 회원입니다 (위험 점수 ≥ `risk.rule.case_threshold` 또는 `risk:pause:{m}`). 오늘 처음 걸린 ACTIVE 회원은 좌석을 잡게 두고 결제에서 재확인합니다(§7.5-6) — 오탐인 진짜 사람이 표를 잃지 않게. 그래서 처음 걸린 봇이 좌석을 쥐는 것도 하루 한 번, 결제 기한 안으로 끝납니다. `risk:pass:{m}`(재확인 통과, 15분)이 있으면 통과합니다. 결제에서만 막으면 결제를 누르지 않는 봇이 결제 기한 동안 좌석을 묶어 다른 사람이 사지 못하므로 둡니다. Redis·DB에 쓰기 전이라 되돌릴 것이 없습니다. 점수를 모르면 통과합니다(§7.5-3). 지표는 `jejari_seat_risk_check_total{result=passed|blocked|self_check|unknown|off}`(`self_check` = 걸렸지만 결제에서 재확인하도록 통과)입니다.
+   - 0b. **사람 손으로 불가능한 단계 속도를 그 자리에서 (12-01, `InstantStepGuard`):** 좌석표를 보여 준 시각(`risk:seatview:{memberId}:{runId}`, 화면이 스스로 다시 부른 조회는 빼고, 30분)부터 이 선점 요청까지가 `risk.rule.inhuman_step_ms`(1초) 미만이면 명의별로 셉니다(`risk:fast:{ciHash}`, `risk.rule.instant_step_window_sec` 1시간). §7.5-9의 결제 쪽과 같은 횟수에 더하고, `risk.rule.inhuman_step.t1`(2)번째부터 403 `SEAT_RISK_BLOCKED`로 거절합니다. 위험 점수의 INHUMAN_STEP과 같은 기준이지만 점수는 1분 배치가 나중에 매기므로, 새 계정·새 기기로 도는 매크로는 배치 전에 다 사고 끝났습니다. 한 번은 봐줍니다(더블클릭·미리 고른 사람, 2차 대회 진짜 사람 가장 빠른 단계 2.74초). 좌석표 기록이 없거나 Redis를 못 읽으면 통과합니다(API만 부른 봇은 HEADLESS_HOLD가 잡음). Redis·DB에 쓰기 전입니다. 끄기 `jejari.risk.instant-step=false`, 지표 `jejari_instant_step_total{stage,result}`.
 1. §1로 `reservation_id` R을 받습니다 (시퀀스 또는 Snowflake).
 2. 매수 한도 1차: `limit_incr.lua`(§14.2)로 `limit:{runId}:{ciHash}`, `limit:day:{yyyymmdd}:{ciHash}`, `limit:event:{saleEventId}:{ciHash}`를 n만큼 올립니다. `{yyyymmdd}`는 **앱 시계의 오늘 날짜**입니다 (§0.7). 키 순서는 이 순서로 고정하고, 스크립트가 돌려준 걸린 키 번호로 `LIMIT_PER_RUN`·`LIMIT_PER_DAY`·`LIMIT_PER_HOLIDAY`를 가립니다. 한도를 넘으면 스크립트가 되돌리고 0을 반환하며, §10.7 자가 복구를 한 번 거친 뒤에도 넘으면 거절합니다. 키가 없으면 스크립트가 `purchase_counter` 값으로 먼저 채웁니다 (§10.4).
 3. 마감 `:d = 앱 시계 지금 + policy(reservation.pay_deadline_min)`을 계산합니다 (§0.7).
@@ -462,6 +463,19 @@ Redis가 죽어 있는 동안 결제 시작(§4)은 멱등 키(§1)에서 503이
    - **모르면 통과:** 응답 없음·5xx·`internal-error`·우리 비밀 키 오류면 결제를 막지 않습니다 (지표 `unavailable`). 캡챠 서버 장애로 예매가 멈추지 않게.
    - **켜고 끄기 (12-01):** 관리자 운영 설정(A-07)의 `app_policy` `payment.captcha_enabled` = `Y`/`N`(1초 캐시, 앱 재시작 없음). 그 행이 없으면 `jejari.captcha.enabled`(기본 false). 어느 쪽이든 사이트 키·비밀 키가 둘 다 있어야 켜집니다. 끄면 스위퍼가 `DEL captcha:pending` 해서 기다리던 사람의 좌석을 풀지 않습니다. 지표 `jejari_payment_captcha_total{result=off|not_needed|required|passed|failed|released|unavailable|timeout}`.
    - 화면은 `GET /api/v1/captcha/config`(켜짐, 사이트 키)로 위젯을 그리고, 스크립트는 캡챠가 필요할 때만 불러옵니다. CSP에 `challenges.cloudflare.com`(script-src, frame-src)이 필요합니다 (`deploy/Caddyfile`).
+9. **선점 → 결제가 사람 손으로 불가능하게 빠르면 (12-01, `InstantStepGuard`):** 위 1~6번 판정 뒤, 8번 캡챠 앞에서 예약의 `held_at`부터 이 결제 시작(처음 요청)까지가 `risk.rule.inhuman_step_ms`(1초) 미만이면 §2.1-0b와 같은 명의별 횟수(`risk:fast:{ciHash}`)에 더합니다. 2번째부터 4번과 같이 막습니다: 멱등 키를 지우고, 좌석을 바로 돌려주고(§7.1 `RISK_BLOCKED`), 403 `PAYMENT_RISK_BLOCKED`. 본인 재확인 기회는 주지 않습니다 — 사람 손으로 불가능한 속도라 사람일 가능성이 낮고, 점수와 달리 오탐이 잘 쌓이지 않는 물리적 근거라서입니다. 예약을 못 읽으면 통과합니다.
+10. **결제 직전 즉시 점수 계산 (12-01, `RiskScoreNow`):** 1-1(6번 판정) **바로 앞에서** 이 회원의 대상(명의, 기기 최대 5개, 결제 수단 최대 3개) 중 새 신호가 있어 다시 계산할 목록(`risk:dirty`·`risk:dirty:work`, `SISMEMBER`)에 올라 있는 것만 1분 배치와 같은 엔진으로 지금 계산합니다. 점수가 1분 배치라 새 계정·새 기기로 도는 매크로는 첫 배치 전에 매수 한도까지 다 사고 끝났기 때문입니다 (화면 매크로 시연에서 방어가 한 번도 막지 못함).
+   - **저장은 배치와 같습니다:** `risk_score` MERGE·이력, 규칙이 걸리면 케이스를 열고(열린 케이스 유니크 인덱스로 하나만) 커밋 뒤 자동 멈춤(6번)까지 끝낸 다음 6번 판정을 합니다. 그래서 규칙이 걸린 그 결제부터 본인 재확인(`PAYMENT_CHECK_REQUIRED`)으로 막힙니다. 배치 락은 잡지 않고 `risk:dirty`에서도 빼지 않습니다 — 다음 배치가 다시 계산해도 같은 증거면 저장하지 않습니다.
+   - **부담 줄이기:** 새 신호가 없으면 계산하지 않습니다(평범한 결제는 Redis 조회 3번). 같은 회원은 `jejari.risk.score-now-cooldown`(10초)에 한 번만 계산합니다 (앱 메모리, 새 Redis 키 없음). 전용 스레드 2개·대기 20건이 차면 건너뜁니다.
+   - **시간 한도:** `jejari.risk.score-now-timeout`(1.5초) 안에 안 끝나면 기다리지 않고 저장된 점수로 판정합니다. 계산은 뒤에서 마저 끝나 다음 결제부터 반영됩니다.
+   - **모르면 통과:** 회원·Redis·DB를 못 읽거나 계산이 실패하면 건너뛰고 저장된 점수로 판정합니다. 결제는 막지 않습니다.
+   - **한계:** 방금 한 행동은 Kafka 적재(행동 로그 수 초, 화면 녹화 5초 묶음) 뒤에야 보이므로, 보통 첫 구매가 아니라 그다음 구매에서 걸립니다. 끄기 `jejari.risk.score-now=false`, 지표 `jejari_risk_score_now_total{result=scored|opened|fresh|cooldown|timeout|busy|error|off}`.
+11. **걸린 이용자의 표 회수 (12-01, `RiskTicketRecall`, 팀 결정 "걸리자마자 바로 취소"):** 위험 점수가 케이스를 열고 커밋한 뒤(자동 멈춤 6번 다음, 1분 배치·10번 즉시 계산 둘 다), 그 대상에 묶인 계정(§7.5-6과 같은 연결)이 **수상한 행동 시간대**에 결제한 표를 바로 취소합니다. 결제 단계 차단은 앞으로의 결제만 막아서, 걸리기 전에 매크로가 이미 산 표가 그대로 남았기 때문입니다.
+   - **시간대:** 케이스의 `window_from` ~ max(`window_to`, `opened_at`), 앞뒤로 `jejari.risk.recall-margin`(30분). `window_from`이 없으면 열린 시각 1시간 전부터.
+   - **대상 표:** 그 시간대에 `confirmed_at`이 있는 `CONFIRMED` 예약, 출발 전, 단체(`source = 'GROUP'`) 제외 — 대표 한 명 때문에 같이 탄 사람들의 표까지 사라지지 않게. 케이스당 최대 20건.
+   - **취소:** §8.1을 관리자 강제 취소와 같은 계산으로 실행합니다 — `cancel_type = 'ADMIN'`(위험 점수의 사용자 취소로 세지 않음), 수수료 0·결제 금액 전액 환불. 다른 점은 `admin_action`을 남기지 않고 `reservation_history.actor_type = 'SYSTEM'`, outbox payload `reason = RISK_RECALL`·`caseId`. 좌석은 §8.2대로 취소표 대기자에게 먼저 갑니다. 표 하나가 실패해도(그 사이 사용자 취소 등) 로그만 남기고 다음 표로, 케이스·멈춤은 그대로입니다.
+   - **알림:** 이용자 화면이 들어올 때 `GET /api/v1/me/risk-recalls`(최근 7일, 시스템이 확정 예약을 취소한 것 = 표 회수뿐)로 읽어 창을 띄웁니다. 화면을 옮길 때 다시 보되 30초에 한 번까지, 한 번 확인한 예약은 브라우저에 기억합니다 (서버에 읽음 표시 없음 — 새 테이블·키 없이).
+   - **되돌리지 않음:** 관리자가 오탐으로 해제(CLEAR)해도 취소한 표는 돌아오지 않습니다(환불이 이미 나감). 끄기 `jejari.risk.recall=false`, 지표 `jejari_risk_recall_total{result=canceled|skipped|failed}`.
 
 ---
 
@@ -931,6 +945,8 @@ Oracle·Redis·MongoDB 장애처럼 **기다리면 낫는 실패**는 보관함�
 | T49 | 걸린 회원이 좌석 선점: 오늘 처음 걸린 ACTIVE(점수 ≥ 기준 또는 케이스) / 오늘 재확인을 쓴 뒤 통과 시간이 지남 / RESTRICTED | 처음은 HOLD 생기고 결제에서 `PAYMENT_CHECK_REQUIRED` → 재확인 → 결제 성공. 나머지 둘은 `SEAT_RISK_BLOCKED`(403), `reservation` 행·Redis 키 없음 | §2.1-0a, §7.5 |
 | T50 | 결제 전 캡챠를 켜고(시험 키) 가입 7일 이내·점수 낮은 회원이 결제: 토큰 없음 / 틀린 토큰 3번 / 맞는 토큰 | 토큰 없음은 `PAYMENT_CAPTCHA_REQUIRED`, 좌석 HOLD 그대로. 틀린 토큰 1·2번째 `PAYMENT_CAPTCHA_FAILED`(HOLD 그대로), 3번째 `PAYMENT_CAPTCHA_RELEASED`(예약 CANCELED). 맞는 토큰은 APPROVED → CONFIRMED. Cloudflare가 응답 없으면 통과 | §7.5-8 |
 | T51 | 결제 전 캡챠를 켜고 토큰 없이 결제한 뒤 아무것도 안 보냄 (캡챠 상자를 두고 버팀) / 그 사이 관리자가 `payment.captcha_enabled = N` | 요구한 지 `solve-timeout-sec`(120초) + 확인 주기(10초) 안에 예약 CANCELED, 좌석 반환 (지표 `timeout`). 토큰 없이 다시 보내도 마감은 처음 시각 그대로. 끄면 좌석을 풀지 않고 다음 결제는 캡챠 없이 진행 | §7.5-8 |
+| T52 | 새 계정·새 기기로 화면 매크로(직선 마우스)가 같은 날 여러 번 구매, 점수 배치는 멈춤 | 화면 녹화가 적재된 뒤의 결제에서 케이스가 열리고 `PAYMENT_CHECK_REQUIRED`(좌석 HOLD 그대로). 같은 회원 10초 안 두 번째 결제는 다시 계산하지 않음. 계산이 1.5초를 넘기면 결제는 지금 점수로 진행 | §7.5-10 |
+| T53 | 화면 매크로가 같은 날 3번 결제한 뒤 케이스가 열림 (그중 1건은 단체, 1건은 이미 출발) | 남은 1건만 CANCELED, `cancellation.cancel_type = 'ADMIN'`·수수료 0·전액 환불, 이력 `SYSTEM`, `admin_action` 없음, 좌석은 대기자 제안(`REOFFER`). 그 계정 다음 접속 때 `GET /api/v1/me/risk-recalls`에 1건 | §7.5-11 |
 
 ---
 

@@ -62,6 +62,21 @@ export async function getFile(env, path, ref) {
   }
 }
 
+// 사진 같은 바이너리 파일 그대로 읽기 (raw). 없으면 null.
+export async function getRaw(env, path, ref) {
+  const res = await fetch(`${apiOf(env)}/repos/${repoOf(env)}/contents/${encPath(path)}?ref=${encodeURIComponent(ref)}`, {
+    headers: {
+      'Authorization': `Bearer ${env.GITHUB_TOKEN}`,
+      'Accept': 'application/vnd.github.raw',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'jejari-docs-site',
+    },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new GhError(res.status, { message: await res.text().catch(() => '') }, path);
+  return res.arrayBuffer();
+}
+
 export async function listDir(env, dir, ref) {
   try {
     const d = await gh(env, 'GET', `/repos/{repo}/contents/${encPath(dir)}?ref=${encodeURIComponent(ref)}`);

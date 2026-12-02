@@ -8,6 +8,7 @@ import { EaseBar, EaseRoot } from './ease.jsx';
 import { useMember } from './useMember.js';
 import { useMyProfile } from './myName.js';
 import { UrgentBanner, useLiveNotifications } from './liveNotifications.jsx';
+import RiskRecallNotice from './RiskRecallNotice.jsx';
 
 /**
  * 사용자 화면 공통 틀 (시안 docs/ui/U-*.html): 도우미 줄 + PC 위쪽 메뉴 / 모바일 아래 탭.
@@ -82,6 +83,7 @@ export default function UserLayout() {
 
         {/* 결제 화면에서는 띄우지 않는다 (이미 결제하러 와 있음) */}
         {!pathname.startsWith('/pay/') && <UrgentBanner urgent={urgent} onClose={dismiss} />}
+        <RiskRecallNotice member={member && !guest ? member : null} pathname={pathname} />
 
         {/* 경로가 바뀌면 key가 바뀌어 새로 그려지며 살짝 올라오며 나타난다 */}
         <div key={pathname} className="page-enter" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>

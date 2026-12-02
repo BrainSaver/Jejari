@@ -1,6 +1,6 @@
 # 제자리
 
-> 기획서 · 2026-11-06 · 작성 길동현
+> 기획서 · 2026-11-06 · 작성 길동현 · 2026-12-01 구현 현황 반영 (핵심 기능·기술 스택)
 
 ## 목차
 
@@ -59,7 +59,8 @@
 | 관리자 | 열차·노선·좌석 등록, 실시간 예매 현황, 위험 사용자 목록 확인·조치 |
 | 깊게 구현 | 대기열(Redis), 좌석 동시성(락 방식별 성능 비교), 결제 기한 초과 시 좌석 자동 반환 |
 | 신뢰성 | Saga(결제 실패 시 좌석 복구), Outbox(이벤트 유실 방지), 멱등성(중복 예약·결제 방지) |
-| 선택 | Isolation Forest 이상 탐지, 타임라인 재생 기능 |
+| 선택 | Isolation Forest 이상 탐지, 타임라인 재생 기능 (12-01: 둘 다 구현) |
+| 추가 구현 (12-01 기준) | 비회원 예매·조회, 비밀번호 재설정(모의 본인인증), 단체 예매(같은 구간 11명 이상), 어린이·경로 할인(50%·30%)과 결제 전 구매 한도 미리 보기, 취소표 제안 실시간 알림(SSE·브라우저 알림), 결제 전 캡챠(Cloudflare Turnstile, 관리자가 켜고 끔), 걸린 사람 처리(케이스가 열리면 결제 전 자동 멈춤 → 본인 재확인 → 관리자 판정), 좌석 선점 단계 위험 차단, 관리자 API 문서, 발표용 시연 매크로(`?demo=1`) |
 
 선택 과제는 일정이 밀릴 때 덜어내는 대상이다. 구간별 좌석 재고와 앱(WebView)은 3주 일정에서 하지 않고, 좌석은 열차 1편당 좌석 1개 단위로 단순하게 관리한다.
 
@@ -133,10 +134,10 @@
 | Backend | Spring Boot (REST API), Spring Data JPA |
 | Messaging | Apache Kafka |
 | Database | Oracle(예약·결제), MongoDB(행동 로그), Redis(대기열·좌석 선점·캐시) |
-| Data | Python(가상 데이터 생성), scikit-learn(이상 탐지, 선택) |
-| Frontend | 반응형 웹 |
-| Infra | Docker Compose, GitHub Actions, Prometheus·Grafana |
-| Test | k6 또는 nGrinder(부하 테스트) |
+| Data | Python(가상 데이터 생성), scikit-learn(Isolation Forest 등 모델 비교, 주간 재학습) |
+| Frontend | React·Vite 반응형 웹 (관리자 화면 Ant Design), SSE 실시간 알림 |
+| Infra | Docker Compose 공용 서버, GitHub Actions(CI·main 자동 배포), Caddy, Prometheus·Grafana(관제·경보), Cloudflare Turnstile(결제 전 캡챠) |
+| Test | k6(부하 테스트), JUnit 통합 테스트, Playwright(화면 E2E) |
 
 <p align="right"><a href="#목차">↑ 목차로</a></p>
 </details>

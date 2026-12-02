@@ -64,6 +64,11 @@ services:
       HOST: 127.0.0.1
       PORT: "8098"
       MACRO_BOTS: hoard,botrotate
+      # 시연 중 관리자 로그인 없이 (12-01 대표 결정). 켜 둔 동안은 ?demo=1을 아는 누구나 시작할 수 있으니 발표가 끝나면 꼭 stop macro.
+      # 명절 운행 만들기·가입 한도 풀기는 실행기가 .env의 처음 관리자 계정으로 한다
+      MACRO_REQUIRE_ADMIN: "no"
+      JEJARI_ADMIN_BOOTSTRAP_ID: ${JEJARI_ADMIN_BOOTSTRAP_ID:-}
+      JEJARI_ADMIN_BOOTSTRAP_PASSWORD: ${JEJARI_ADMIN_BOOTSTRAP_PASSWORD:-}
     volumes:
       - ./loadtest:/app/loadtest:ro
 

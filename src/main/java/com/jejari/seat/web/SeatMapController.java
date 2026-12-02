@@ -5,6 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,10 +15,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import com.jejari.auth.AuthPrincipal;
 import com.jejari.behavior.BehaviorLog;
 import com.jejari.behavior.BehaviorType;
 import com.jejari.common.error.BusinessException;
 import com.jejari.common.error.CommonErrorCode;
+import com.jejari.risk.check.InstantStepGuard;
 import com.jejari.seat.SeatMapService;
 import com.jejari.seat.SeatMapService.State;
 import com.jejari.train.RunInfo;
@@ -58,8 +62,16 @@ public class SeatMapController {
 		this.seatMap = seatMap;
 	}
 
+	private InstantStepGuard instant; // 없으면(웹 단위 시험) 좌석표 시각을 남기지 않음
+
+	@Autowired(required = false)
+	void setInstantStepGuard(InstantStepGuard instant) {
+		this.instant = instant;
+	}
+
 	@GetMapping
-	public SeatMapView seats(@PathVariable long runId, @RequestParam(required = false) String from,
+	public SeatMapView seats(@AuthenticationPrincipal AuthPrincipal me, @PathVariable long runId,
+			@RequestParam(required = false) String from,
 			@RequestParam(required = false) String to, @RequestParam(required = false) String grade,
 			@RequestHeader(name = TrainController.AUTO_HEADER, required = false) String auto) {
 		Map<String, Object> meta = new LinkedHashMap<>();
@@ -96,6 +108,10 @@ public class SeatMapController {
 		}
 		meta.put("availableCount", total);
 		BehaviorLog.mark(BehaviorType.VIEW_SEAT, runId, meta);
+		// 사람이 좌석표를 본 시각 (§2.1-0b). 화면이 스스로 다시 부른 조회(auto)는 사람이 본 시각이 아니라 남기지 않음
+		if (instant != null && me != null && !"1".equals(auto)) {
+			instant.seatMapShown(me.memberId(), runId);
+		}
 		return new SeatMapView(runId, from, to, total, cars);
 	}
 

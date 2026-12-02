@@ -18,6 +18,7 @@ import com.jejari.common.web.UserAgents;
 import com.jejari.member.MemberAuthEnabled;
 import com.jejari.member.login.LoginGate;
 import com.jejari.member.login.LoginService;
+import com.jejari.member.password.PasswordResetService;
 import com.jejari.member.signup.SignupService;
 import com.jejari.member.verify.MockIdentityProvider.Provider;
 import com.jejari.member.verify.VerificationTokens;
@@ -25,10 +26,10 @@ import com.jejari.member.verify.VerificationTokens;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * AUTH-01·02·03 본인인증·회원가입·로그인. 경로는 {@code /api/v1/auth/**} (로그인 없이 호출, SecurityConfig).
+ * AUTH-01·02·03·08 본인인증·회원가입·로그인·비밀번호 재설정. 경로는 {@code /api/v1/auth/**} (로그인 없이 호출, SecurityConfig).
  * 모든 응답에 {@code Cache-Control: no-store} — 토큰·마스킹 정보가 브라우저·프록시 캐시에 남지 않게.
  */
-@Tag(name = "회원 인증", description = "AUTH-01~04 본인인증·회원가입·로그인·토큰 재발급·로그아웃")
+@Tag(name = "회원 인증", description = "AUTH-01~04·08 본인인증·회원가입·로그인·토큰 재발급·로그아웃·비밀번호 재설정")
 @RestController
 @RequestMapping("/api/v1/auth")
 @MemberAuthEnabled
@@ -40,10 +41,12 @@ public class MemberAuthController {
 	private final ClientIpResolver ipResolver;
 	private final Pseudonymizer pseudonymizer;
 	private final LoginGate gate;
+	private final PasswordResetService passwordReset;
 
 	public MemberAuthController(SignupService signup, LoginService login, TokenResponses tokenResponses,
-			ClientIpResolver ipResolver, Pseudonymizer pseudonymizer, LoginGate gate) {
+			ClientIpResolver ipResolver, Pseudonymizer pseudonymizer, LoginGate gate, PasswordResetService passwordReset) {
 		this.gate = gate;
+		this.passwordReset = passwordReset;
 		this.signup = signup;
 		this.login = login;
 		this.tokenResponses = tokenResponses;
@@ -51,7 +54,7 @@ public class MemberAuthController {
 		this.pseudonymizer = pseudonymizer;
 	}
 
-	/** 1단계: 모의 본인인증 → 1회용 verificationToken (가입 때 한 번만 쓸 수 있음) */
+	/** 1단계: 모의 본인인증 → 1회용 verificationToken (가입 또는 비밀번호 재설정에 한 번만 쓸 수 있음) */
 	@PostMapping("/verify")
 	public ResponseEntity<VerifyResponse> verify(@RequestBody VerifyRequest req, HttpServletRequest http) {
 		VerificationTokens.Issued issued = signup.verify(req.name(), req.phone(), req.provider(), ipHash(http));
@@ -65,6 +68,16 @@ public class MemberAuthController {
 		String masked = signup.signup(req.verificationToken(), req.email(), req.password(), ipHash(http));
 		return ResponseEntity.status(HttpStatus.CREATED).header(HttpHeaders.CACHE_CONTROL, "no-store")
 				.body(new SignupResponse(masked));
+	}
+
+	/**
+	 * AUTH-08 비밀번호 재설정 (모의 본인인증). 이메일과 본인인증(CI)이 둘 다 맞는 계정의 비밀번호를 바꾸고
+	 * 모든 기기의 로그인을 끊는다. 로그인 세션은 주지 않는다 (로그인 화면으로)
+	 */
+	@PostMapping("/password/reset")
+	public ResponseEntity<SignupResponse> resetPassword(@RequestBody PasswordResetRequest req, HttpServletRequest http) {
+		String masked = passwordReset.reset(req.verificationToken(), req.email(), req.newPassword(), ipHash(http));
+		return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(new SignupResponse(masked));
 	}
 
 	/**
@@ -111,7 +124,15 @@ public class MemberAuthController {
 		}
 	}
 
+	/** 가입·비밀번호 재설정 응답: 마스킹한 이메일 */
 	public record SignupResponse(String email) {
+	}
+
+	public record PasswordResetRequest(String verificationToken, String email, String newPassword) {
+		@Override
+		public String toString() {
+			return "PasswordResetRequest[***]";
+		}
 	}
 
 	/** @param remember "로그인 상태 유지" (없으면 false) */

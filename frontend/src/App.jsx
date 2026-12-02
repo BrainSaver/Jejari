@@ -14,8 +14,10 @@ import Waitlist from './user/Waitlist.jsx';
 import Groups from './user/Groups.jsx';
 import Seats from './user/Seats.jsx';
 import Signup from './user/Signup.jsx';
+import PasswordReset from './user/PasswordReset.jsx';
 import NotFound from './user/NotFound.jsx';
 import UserLayout, { AuthLayout } from './user/UserLayout.jsx';
+import ScreenMacro from './user/ScreenMacro.jsx';
 
 // 관리자 화면은 Ant Design을 써서 무겁다. 회원 화면이 같이 받지 않게 /admin에 들어올 때만 따로 불러온다
 const AdminApp = lazy(() => import('./admin/AdminApp.jsx'));
@@ -39,10 +41,13 @@ export default function App() {
   return (
     <>
     <ScrollToTop />
+    {/* 시연용 화면 매크로: 로그인 화면(AuthLayout)과 사용자 화면(UserLayout)을 오가도 패널이 이어지게 틀 바깥에 둔다 */}
+    <ScreenMacro />
     <Routes>
       <Route element={<AuthLayout />}>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
+        <Route path="/password/reset" element={<PasswordReset />} />
         <Route path="/guest" element={<Guest />} />
         <Route path="/guest/lookup" element={<GuestLookup />} />
       </Route>

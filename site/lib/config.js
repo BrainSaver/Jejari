@@ -19,8 +19,11 @@ export const PBKDF2_ITER = 100000; // Workers의 PBKDF2 최대 반복 수
 // 팀원별 폴더: docs/{한글이름}/ 아래 기여 정리, 개발일지, 기능 문서, 트러블슈팅 (글은 .md, 보고서·시연 페이지는 .html)
 export const PERSON_KINDS = ['devlog', 'features', 'troubleshooting'];
 const KO = Object.values(MEMBERS).join('|');
-export const PERSON_FILE = new RegExp(`^docs/(${KO})/(contribution\\.md|(devlog|features|troubleshooting)/[^/]+\\.(md|html))$`);
-export const PERSON_DIR = new RegExp(`^docs/(${KO})/(devlog|features|troubleshooting)$`);
+// 팀원 폴더 바로 아래 문서(보완할 일, 공부 정리 등)와 그 밖의 한 단계 하위 폴더(security 등)도 "기타 문서"로 읽는다
+export const PERSON_FILE = new RegExp(`^docs/(${KO})/([^/]+\\.(md|html)|[A-Za-z0-9_-]+/[^/]+\\.(md|html))$`);
+export const PERSON_DIR = new RegExp(`^docs/(${KO})(/[A-Za-z0-9_-]+)?$`);
+// 팀원 문서 속 사진 (기능 문서의 img/ 등). /api/img로 그대로 내려 준다
+export const PERSON_IMG = new RegExp(`^docs/(${KO})/[^?#]+\\.(png|jpe?g|gif|webp)$`, 'i');
 // 팀원 폴더 파일은 그 사람만 고친다 (다른 문서는 누구나)
 export function ownerOk(me, path) {
   const m = /^docs\/([^/]+)\//.exec(path || '');
@@ -38,7 +41,7 @@ export const EDITABLE = [
   /^docs\/erd\/exports\/[A-Za-z]+-\d{8}\.json$/,
   PERSON_FILE,
 ];
-export const READABLE = [...EDITABLE, /^docs\/erd\/jejari-erd\.html$/, /^docs\/ui\/index\.json$/, /^docs\/templates\/[^/]+\.md$/];
+export const READABLE = [...EDITABLE, /^docs\/erd\/jejari-erd\.html$/, /^docs\/Jejari_ERD\.md$/, /^docs\/ui\/index\.json$/, /^docs\/templates\/[^/]+\.md$/];
 
 // 커밋 메시지 범위 (경로 → 범위 이름)
 export function scopeOf(path) {

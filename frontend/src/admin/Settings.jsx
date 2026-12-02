@@ -1,8 +1,7 @@
 import { Alert, Button, Card, Col, Collapse, Descriptions, Empty, Input, Popconfirm, Row, Select, Table, Tag, Timeline, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import { useOutletContext } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 import { del, get, post, put } from '../api/client.js';
-import LoadTestPanel from './LoadTestPanel.jsx';
 import RequestLogPanel from './RequestLogPanel.jsx';
 import { ConfirmButton, ErrorBox } from './ui.jsx';
 import { ApiError } from './ui-antd.jsx';
@@ -111,20 +110,7 @@ export default function Settings() {
             children: (
               <div className="admin embed">
                 <AuthRelax canWrite={canWrite} st={relax} setSt={setRelax} onChanged={load} />
-              </div>
-            ),
-          },
-          {
-            key: 'k6',
-            label: (
-              <span>
-                접속 몰림 시험
-                <Typography.Text type="secondary" style={{ marginLeft: 12, fontSize: 13 }}>이 PC에서 실행</Typography.Text>
-              </span>
-            ),
-            children: (
-              <div className="admin embed">
-                <LoadTestPanel canWrite={canWrite} relax={relax} onRelaxChanged={() => { loadRelax(); load(); }} />
+                <p className="mut" style={{ marginBottom: 0 }}>접속 몰림 시험(k6)은 <Link to="/admin/bigdata">빅데이터 시연</Link> 화면으로 옮겼어요.</p>
               </div>
             ),
           },

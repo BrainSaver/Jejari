@@ -21,6 +21,8 @@ public enum AuthErrorCode implements ErrorCode {
 	/** 로그인 대기실이 가득 참 (LoginGate). Retry-After 헤더의 초만큼 뒤 자동으로 다시 */
 	AUTH_LOGIN_BUSY(HttpStatus.TOO_MANY_REQUESTS, "로그인하는 사람이 많아 잠시 기다려 주세요. 곧 자동으로 다시 시도합니다."),
 	AUTH_BANNED(HttpStatus.FORBIDDEN, "이용이 정지된 계정입니다."),
+	/** 비밀번호 재설정: 본인인증과 이메일이 맞는 계정이 없음. 이메일이 틀렸는지 인증이 틀렸는지는 구분하지 않습니다. */
+	AUTH_RESET_MISMATCH(HttpStatus.BAD_REQUEST, "본인인증 정보와 이메일이 맞는 계정이 없습니다."),
 
 	/** 액세스 토큰 만료. 클라이언트는 /auth/refresh로 재발급 후 다시 요청합니다. */
 	AUTH_TOKEN_EXPIRED(HttpStatus.UNAUTHORIZED, "로그인이 만료되었습니다."),

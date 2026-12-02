@@ -41,10 +41,13 @@ export default function Dashboard() {
           aria-label="운행 고르기"
           style={{ minWidth: 340 }}
           value={runId || undefined}
-          placeholder="판매 중인 운행 없음"
+          placeholder={runs.length ? '열차 번호·날짜·역으로 찾기' : '판매 중인 운행 없음'}
           disabled={!runs.length}
           onChange={(v) => setParams({ run: v })}
-          options={runs.map((r) => ({ value: String(r.runId), label: r.label }))}
+          showSearch
+          optionFilterProp="search"
+          notFoundContent="맞는 운행이 없어요"
+          options={runs.map((r) => ({ value: String(r.runId), label: r.label, search: r.search }))}
         />
         {data && <Badge status={data.status === 'ON_SALE' ? 'success' : 'warning'} text={ko(RUN_STATUS, data.status)} />}
         <span style={{ flex: 1 }} />
@@ -178,7 +181,7 @@ function useOnSaleRuns() {
           /* 이름만 못 붙임 */
         }
         const byId = new Map(meta.map((m) => [m.runId, m]));
-        const runs = ids.map((id) => ({ runId: id, label: runLabel(id, byId.get(id)) }));
+        const runs = ids.map((id) => ({ runId: id, label: runLabel(id, byId.get(id)), search: runSearch(id, byId.get(id)) }));
         if (alive) setState({ runs, error: null });
       } catch (error) {
         if (alive) setState({ runs: [], error });
@@ -196,6 +199,21 @@ function runLabel(id, m) {
   const dep = m.departureAt ? ` ${m.departureAt.slice(11, 16)}` : '';
   const route = m.origin && m.dest ? ` ${m.origin}→${m.dest}` : '';
   return `${m.trainNo} 열차, ${md(m.runDate)}${dep}${route} · #${id}`;
+}
+
+/**
+ * 운행 고르기 검색어. 화면 이름에 더해 날짜를 여러 모양(2026-12-24, 12-24, 1224, 12/24)으로 넣어
+ * 어떻게 쳐도 걸리게 한다. antd가 대소문자 무시 '포함' 비교를 한다
+ */
+function runSearch(id, m) {
+  const parts = [runLabel(id, m), String(id)];
+  if (m?.runDate) {
+    const mmdd = m.runDate.slice(5, 10);
+    parts.push(m.runDate.slice(0, 10), mmdd.replace('-', ''), mmdd.replace('-', '/'));
+  }
+  if (m?.departureAt) parts.push(m.departureAt.slice(11, 16).replace(':', ''));
+  if (m?.origin && m?.dest) parts.push(`${m.origin} ${m.dest}`, `${m.origin}-${m.dest}`);
+  return parts.join(' ');
 }
 
 /**
