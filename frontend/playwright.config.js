@@ -1,5 +1,7 @@
 // 화면 E2E (Playwright). 실제 앱(백엔드 + 같은 출처로 나가는 프론트)에 붙어 돈다.
-//   준비: docker compose up -d → ./gradlew buildFrontend bootJar → java -jar build/libs/*.jar
+//   준비: docker compose up -d → ./gradlew buildFrontend bootJar
+//         → java -jar build/libs/*.jar --jejari.risk.instant-step=false --jejari.payment.risk-block=false
+//         (Playwright는 봇처럼 움직여 위험 점수가 올라 결제에서 본인 확인에 걸린다. CI .github/workflows/e2e.yml과 같게)
 //   실행: cd frontend && npm run e2e            (주소를 바꾸려면 E2E_BASE_URL=http://localhost:5173)
 // 관리자 화면은 .env의 JEJARI_ADMIN_BOOTSTRAP_ID·PASSWORD를 E2E_ADMIN_ID·E2E_ADMIN_PASSWORD로 같이 넘겨야 돈다 (없으면 건너뜀)
 import { defineConfig, devices } from '@playwright/test';

@@ -308,7 +308,9 @@ class RiskScoreBatchInfraTest {
 				VALUES (?, ?, ?, 9001, '3900023', '3900114', 1, 59800, 'EXPIRED', 'WEB', 'NORMAL',
 				  SYSTIMESTAMP - NUMTODSINTERVAL(?, 'MINUTE'), SYSTIMESTAMP, ?, 0)""",
 				r, memberId, ci, minutesAgo + 1, UUID.randomUUID().toString());
-		long p = jdbc.queryForObject("SELECT payment_seq.NEXTVAL FROM dual", Long.class);
+		// 결제 번호 = 예약 번호 (앱 PaymentStartTx와 같은 규칙). payment_seq를 쓰면 다른 테스트가 앱으로 결제한 DB에서
+		// 예약 번호로 들어간 결제와 겹쳐 PK_PAYMENT 충돌 (12-02 로컬 전체 테스트에서 두 번째 실행 때 실패)
+		long p = r;
 		jdbc.update("""
 				INSERT INTO payment (payment_id, reservation_id, method_id, amount, status, fail_reason, idempotency_key, requested_at)
 				VALUES (?, ?, ?, 59800, 'FAILED', ?, ?, SYSTIMESTAMP - NUMTODSINTERVAL(?, 'MINUTE'))""",
