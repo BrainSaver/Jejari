@@ -5,6 +5,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 
 import com.jejari.queue.dev.DevMemberIdentityPort;
 import com.jejari.queue.dev.DevOnSaleRunProvider;
@@ -40,7 +42,9 @@ public class QueueTestBeans {
 		return new DevRiskScoreFallbackPort(redis);
 	}
 
+	/** MongoDB 적재 구현(MongoQueueLogSink)보다 먼저 골라지게 한다 (QueueConfig는 첫 번째 QueueLogSink를 쓴다) */
 	@Bean
+	@Order(Ordered.HIGHEST_PRECEDENCE)
 	RecordingSink recordingSink() {
 		return new RecordingSink();
 	}
