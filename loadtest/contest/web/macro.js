@@ -6,8 +6,6 @@
 //   PC     봇 대회 진행 서버(server.js)에 붙어 127.0.0.1:8098. 인증 없음, 이 PC·사설망 출처만 (CORS)
 //   서버   macro-server.js (compose.server.yaml 프로필 demo — 발표 때만 켬). Caddy가 /api/macro만 넘김.
 //          관리자 SUPERVISOR 토큰이 있어야 실행 (requireAdmin). 봇은 가벼운 것만 (allowedBots: 사재기·botrotate)
-//          관리자 확인을 끈 시연 모드(MACRO_REQUIRE_ADMIN=no)도 운영 설정 demo.macro_button = Y인 동안만 누구나 (demoGate).
-//          N이면 관리자 토큰이 있어야 한다. 실행기를 켜 둔 채 발표가 끝나도 아무나 봇·한도 해제를 못 쓰게 (12-02 점검)
 //
 //   GET  /api/macro              봇 목록·지금 실행 상태 (화면은 이 응답이 와야 버튼을 보인다)
 //   POST /api/macro/start        {bot, style, runId, from, to, accounts, seats, mode, tag, fast, show, relax}
@@ -67,13 +65,12 @@ const MODES = ['all', 'signup', 'buy'];
 const MAX_LINES = 400;
 const TOKEN_CACHE_MS = 60_000;
 const TICKET_MS = 2 * 3600_000;
-const DEMO_SWITCH_CACHE_MS = 3_000;
 
 /** 서울 날짜 YYYY-MM-DD (+n일) · 서울 지금 LocalDateTime */
 const kstDate = (n = 0) => new Date(Date.now() + 9 * 3600_000 + n * 86400_000).toISOString().slice(0, 10);
 const kstNow = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 19);
 
-function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BASE_URL, WIN, requireAdmin = false, allowedBots = null, demoGate = false }) {
+function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BASE_URL, WIN, requireAdmin = false, allowedBots = null }) {
   let current = null; // {bot, title, tag, runId, mode, accounts, seats, humans, startedAt, endedAt, code, stopped, compare}
   let kids = [];        // 지금 띄운 프로세스: 매크로 하나 + (고르면) 일반 사람 무리 하나
   const alive = () => kids.some((k) => k.code === null);
@@ -122,22 +119,6 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
     } catch { /* 앱이 응답하지 않으면 실패 */ }
     verified.set(key, { role, until: Date.now() + TOKEN_CACHE_MS });
     return role === 'SUPERVISOR';
-  }
-
-  /**
-   * 시연 스위치: 앱의 공개 설정(GET /api/v1/demo/config, 운영 설정 demo.macro_button)이 켜져 있는가.
-   * 관리자 확인을 끈 서버 모드(demoGate)에서 POST를 받을지 정한다. 앱이 응답하지 않거나 이상하면 꺼진 것으로 본다
-   */
-  let demoSwitch = { on: false, until: 0 };
-  async function demoOn() {
-    if (demoSwitch.until > Date.now()) return demoSwitch.on;
-    let on = false;
-    try {
-      const r = await fetch(`${BASE_URL}/api/v1/demo/config`, { headers: { Accept: 'application/json' } });
-      if (r.ok) on = (await r.json())?.macroButton === true;
-    } catch { /* 앱이 응답하지 않으면 끔 */ }
-    demoSwitch = { on, until: Date.now() + DEMO_SWITCH_CACHE_MS };
-    return on;
   }
 
   /** 관리자 API를 부를 토큰: 누른 사람의 토큰, 없으면(PC 모드) .env의 처음 관리자 계정으로 로그인 */
@@ -451,11 +432,6 @@ function create({ discoverBots, nodePath, killTree, readEnv, contestRunning, BAS
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || null;
     if (requireAdmin && !(await verify(token))) {
       json(res, 401, { error: '관리자(SUPERVISOR) 로그인이 필요합니다' });
-      return true;
-    }
-    // 관리자 확인을 끈 시연 모드: 시연 스위치가 켜진 동안만 누구나. 꺼져 있으면 관리자만 (멈추기는 언제나 받음)
-    if (demoGate && url.pathname !== '/api/macro/stop' && !(await demoOn()) && !(await verify(token))) {
-      json(res, 403, { error: '시연 스위치(운영 설정 demo.macro_button)가 꺼져 있습니다. 관리자(SUPERVISOR) 로그인이 필요합니다' });
       return true;
     }
     const given = requireAdmin ? token : null;

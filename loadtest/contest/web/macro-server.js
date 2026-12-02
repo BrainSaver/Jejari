@@ -9,8 +9,7 @@
 // - 127.0.0.1에서만 연다. 밖에서는 Caddy가 넘기는 /api/macro만 닿는다
 // - 무언가를 바꾸는 요청(시작·중지·명절 운행·로그 표)은 관리자 SUPERVISOR 토큰이 있어야 한다 (앱에 물어 확인).
 //   공용 서버 compose는 시연 편의로 MACRO_REQUIRE_ADMIN=no (12-01) — 그때 관리자 API는 .env의 처음 관리자 계정으로 부르고,
-//   그래도 누구나 시작할 수 있는 건 운영 설정 demo.macro_button = Y인 동안뿐 (demoGate, 12-02). N이면 관리자 토큰이 있어야 한다.
-//   발표가 끝나면 스위치를 N으로 돌리고 실행기도 끈다
+//   켜 둔 동안은 누구나 시작할 수 있으므로 발표가 끝나면 꼭 끈다
 // - 봇은 가벼운 것만: 사재기·botrotate (브라우저를 띄우는 botb·botc는 서버 메모리를 많이 써서 뺌). MACRO_BOTS로 바꿈
 //
 // 환경 변수: BASE_URL(기본 http://127.0.0.1:8080) · PORT(8098) · MACRO_BOTS(hoard,botrotate) · MACRO_REQUIRE_ADMIN(no면 끔, 시험용)
@@ -66,7 +65,7 @@ function json(res, code, obj) {
 
 const macro = macros.create({
   discoverBots, nodePath: () => process.env.NODE_PATH || '', killTree, readEnv: () => ({}), contestRunning: () => false,
-  BASE_URL, WIN: false, requireAdmin: REQUIRE_ADMIN, allowedBots: BOTS, demoGate: !REQUIRE_ADMIN,
+  BASE_URL, WIN: false, requireAdmin: REQUIRE_ADMIN, allowedBots: BOTS,
 });
 
 http.createServer(async (req, res) => {
