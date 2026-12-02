@@ -397,32 +397,46 @@ log('좌석 화면');
 await caption('차례가 되어 좌석을 골라요');
 await fr.locator('button.seat.free >> visible=true').first().waitFor({ timeout: 20000 });
 await sleep(1200);
-// 사람이 많으면 고른 좌석을 먼저 뺏길 수 있다 → 안내가 뜨면 다른 빈 좌석으로 다시 (사람도 그렇게 함)
+// 사람이 많으면 고른 좌석을 먼저 뺏길 수 있다 → "이미 선택된 좌석이에요" 창이 뜨면 창의 [나란히 빈 좌석 골라 주기]로 다시 (사람도 그렇게 함)
+const taken = fr.locator('[role=alertdialog]:visible');
+let autoPicked = false;
 for (let tryNo = 1; ; tryNo++) {
-  const seats = fr.locator('button.seat.free >> visible=true');
-  const n = await seats.count();
-  if (!n) throw new Error('빈 좌석이 없음 (매진)');
-  await userClick(seats.nth(Math.min(n - 1, Math.floor(Math.random() * Math.min(n, 12)))), 450);
-  await sleep(500);
+  if (!autoPicked) {
+    const seats = fr.locator('button.seat.free >> visible=true');
+    const n = await seats.count();
+    if (!n) throw new Error('빈 좌석이 없음 (매진)');
+    await userClick(seats.nth(Math.min(n - 1, Math.floor(Math.random() * Math.min(n, 12)))), 450);
+    await sleep(500);
+  }
+  autoPicked = false;
   await userClick(fr.locator('button:visible', { hasText: /좌석 잡기/ }).first(), 400);
-  // 결제 화면으로 넘어가거나, 안내가 뜨고 버튼이 다시 눌리는 상태가 될 때까지 (서버가 바쁘면 "좌석 잡는 중…"이 오래 감)
+  // 결제 화면으로 넘어가거나, 뺏김 창·안내가 뜰 때까지 (서버가 바쁘면 "좌석 잡는 중…"이 오래 감)
   const t1 = Date.now();
   let moved = false;
+  let lost = false;
   while (Date.now() - t1 < 40000) {
     if (framePath().startsWith('/pay/')) { moved = true; break; }
+    if (await taken.count().catch(() => 0)) { lost = true; break; }
     const busy = await fr.locator('button:visible', { hasText: /잡는 중/ }).count().catch(() => 0);
     const alerts = await fr.locator('[role=alert]').count().catch(() => 0);
     if (!busy && alerts && Date.now() - t1 > 1500) break;
     await sleep(300);
   }
   if (moved) break;
-  {
-    const e = new Error('좌석 잡기: 결제 화면으로 넘어가지 않음');
-    const alert = await fr.locator('[role=alert]').allInnerTexts().catch(() => []);
-    log(`  좌석 잡기 ${tryNo}번째 안 됨: ${alert.join(' / ').slice(0, 120) || '(안내 없음)'}`);
+  log(`  좌석 잡기 ${tryNo}번째 안 됨${lost ? ': 다른 사람이 먼저 잡음' : ''}`);
+  if (tryNo >= 5) {
     await page.screenshot({ path: path.join(OUT, `seat-fail-${tryNo}.png`) });
-    if (tryNo >= 4) throw e;
-    await caption('다른 사람이 먼저 잡았어요 — 다른 좌석으로');
+    throw new Error('좌석 잡기: 결제 화면으로 넘어가지 않음');
+  }
+  if (lost) {
+    await caption('다른 사람이 먼저 잡았어요 — 나란히 빈 좌석으로 다시');
+    await sleep(1400);
+    await userClick(taken.locator('button', { hasText: '나란히 빈 좌석' }), 400);
+    await taken.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+    await sleep(900);
+    autoPicked = await fr.locator('button:visible', { hasText: /좌석 잡기/ }).count().then((c) => c > 0).catch(() => false);
+  } else {
+    await caption('다른 좌석으로 다시');
     await sleep(800);
   }
 }
