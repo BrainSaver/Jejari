@@ -54,7 +54,7 @@ class ReservationCancelInfraTest {
 	static final long RUN = FullStackInfraTest.ON_SALE_RUN;
 	static final String FROM = "3900023";
 	static final String TO = "3900114";
-	static final long MEMBER_BASE = 930_000;
+	static final long MEMBER_BASE = 800_000; // 다른 통합 테스트와 겹치지 않는 대역 (정리 범위 +1~+9999 포함, 12-02)
 	static final AtomicLong NEXT = new AtomicLong(MEMBER_BASE + 1);
 	static final ZoneId ZONE = ZoneId.of("Asia/Seoul");
 	static final long ADMIN = 963_901;

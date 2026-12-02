@@ -53,7 +53,7 @@ class GroupCancelInfraTest {
 	static final long TRAIN = 1;
 	static final String FROM = "3900023";
 	static final String TO = "3900114";
-	static final long MEMBER_BASE = 987_000;
+	static final long MEMBER_BASE = 770_000; // 다른 통합 테스트와 겹치지 않는 대역 (정리 범위 +1~+9999 포함, 12-02)
 	static final AtomicLong NEXT = new AtomicLong(MEMBER_BASE + 1);
 	static final AtomicLong PHONE = new AtomicLong(20_000_000L + System.nanoTime() % 70_000_000L);
 	static final ZoneId ZONE = ZoneId.of("Asia/Seoul");

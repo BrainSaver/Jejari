@@ -65,7 +65,7 @@ class GroupBookingInfraTest {
 	static final long TRAIN = 1;
 	static final String FROM = "3900023";
 	static final String TO = "3900114";
-	static final long MEMBER_BASE = 986000;
+	static final long MEMBER_BASE = 780000; // 다른 통합 테스트와 겹치지 않는 대역 (정리 범위 +1~+9999 포함, 12-02)
 	static final AtomicLong NEXT = new AtomicLong(MEMBER_BASE + 1);
 	static final AtomicLong PHONE = new AtomicLong(10_000_000L + System.nanoTime() % 80_000_000L);
 

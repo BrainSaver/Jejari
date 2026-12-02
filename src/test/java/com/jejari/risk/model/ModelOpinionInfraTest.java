@@ -34,7 +34,7 @@ import com.jejari.support.FullStackInfraTest;
 @FullStackInfraTest
 class ModelOpinionInfraTest {
 
-	static final long MEMBER_BASE = 947_000;
+	static final long MEMBER_BASE = 850_000; // 다른 통합 테스트와 겹치지 않는 대역 (정리 범위 +1~+9999 포함, 12-02)
 	static final AtomicLong NEXT = new AtomicLong(MEMBER_BASE + 1);
 	static final long ADMIN = 965_901;
 	static final String VERSION = "ens-test-01";

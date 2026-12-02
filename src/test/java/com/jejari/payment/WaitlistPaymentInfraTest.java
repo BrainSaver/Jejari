@@ -59,7 +59,7 @@ class WaitlistPaymentInfraTest {
 	static final long RUN = 9001;
 	static final String SEOUL = "3900023";
 	static final String BUSAN = "3900114";
-	static final long MEMBER_BASE = 940000;
+	static final long MEMBER_BASE = 810000; // 다른 통합 테스트와 겹치지 않는 대역 (정리 범위 +1~+9999 포함, 12-02)
 	static final AtomicLong NEXT_MEMBER = new AtomicLong(MEMBER_BASE + 1);
 
 	static final String OK = "4111111111111111";
