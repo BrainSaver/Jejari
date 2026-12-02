@@ -244,7 +244,24 @@ public class RiskScoreBatch {
 		dirty.markAll(stale);
 	}
 
-	Outcome score(RiskEngine engine, RiskSubject s, Instant now) {
+	/**
+	 * 저장하지 않고 지금 점수만 계산한다 (시연 화면의 실시간 규칙 점수, {@link RiskScoreNow#preview}, 12-02).
+	 * 배치와 같은 증거·같은 엔진이라 배치가 곧 저장할 값과 같다. 케이스를 열거나 점수를 쓰지 않는다.
+	 */
+	public RiskResult preview(RiskSubject s) {
+		RiskEngine engine = new RiskEngine(policies.current());
+		return evaluate(engine, s, clock.instant()).result();
+	}
+
+	/** 시연 화면이 문턱을 그리려고 쓰는 지금 정책 */
+	public com.jejari.risk.RiskPolicy policy() {
+		return policies.current();
+	}
+
+	private record Evaluated(StoredScore stored, RiskResult result, Instant behaviorFrom, Instant purchaseFrom) {
+	}
+
+	private Evaluated evaluate(RiskEngine engine, RiskSubject s, Instant now) {
 		StoredScore stored = reader.stored(s);
 		PreviousScore prev = stored == null ? null : stored.previous();
 		Instant behaviorFrom = now.minus(behaviorWindow);
@@ -260,7 +277,15 @@ public class RiskScoreBatch {
 		reader.transactions(c, s, purchaseFrom);
 		reader.declinedCards(c, s, purchaseFrom, now);
 		reader.accounts(c, s, now);
-		RiskResult r = engine.score(c.build(), prev, now);
+		return new Evaluated(stored, engine.score(c.build(), prev, now), behaviorFrom, purchaseFrom);
+	}
+
+	Outcome score(RiskEngine engine, RiskSubject s, Instant now) {
+		Evaluated ev = evaluate(engine, s, now);
+		StoredScore stored = ev.stored();
+		RiskResult r = ev.result();
+		Instant behaviorFrom = ev.behaviorFrom();
+		Instant purchaseFrom = ev.purchaseFrom();
 		if (!shouldWrite(stored, r, decayRefreshAfter)) {
 			return Outcome.UNCHANGED;
 		}

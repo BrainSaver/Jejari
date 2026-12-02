@@ -4,6 +4,7 @@ import { get } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 import { hm } from './fmt.js';
 import { SCREEN_MACRO_EVENT } from './ScreenMacro.jsx';
+import { SCENARIOS } from './macro/scenarios.js';
 
 /**
  * 시연용 [매크로] 버튼 — 발표에서 "봇이 이렇게 들어오고, 이렇게 잡힌다"를 화면 하나로 보여 주려고 (2026-12-01).
@@ -161,7 +162,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
       tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10,
-      people: 9, date2: plusDays(seoulToday(), 1), speed: 'fast', rounds: 20, device: 'new', refund: true, screenHumans: 10 }; // 화면 매크로 (평시 열차: 1회 9 → 열차당 10 → 하루 20에서 막히기까지 약 9회차)
+      people: 9, kind: 'all', refund: true, screenHumans: 0 }; // 일반 사람 동시 예매는 ⚙에서 고를 때만 (12-02 리메이크: 목적이 "막히는 방식 보여 주기"로 바뀜)
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
@@ -304,7 +305,8 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
   const screenHumans = runnerOk && st ? f.screenHumans : 0;
   const [startingScreen, setStartingScreen] = useState(false);
   // 화면 매크로: (고르면) 일반 사람을 먼저 띄우고, 창을 닫고 이 탭에서 시작 (ScreenMacro가 받음)
-  const startScreen = async () => {
+  const startScreen = async (kindArg) => {
+    const kind = typeof kindArg === 'string' ? kindArg : f.kind;
     if (screenHumans && needLogin && !token) {
       setWantAdmin(true);
       return;
@@ -335,30 +337,29 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
       }
     }
     window.dispatchEvent(new CustomEvent(SCREEN_MACRO_EVENT, { detail: {
-      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, date2: f.date2, speed: f.speed, rounds: f.rounds, device: f.device, refund: f.refund,
+      from: f.from, to: f.to, date: f.date, runId: String(f.runId), people: f.people, kind, refund: f.refund,
       humans, runner: RUNNER, runnerToken: token, note,
     } }));
     onClose();
   };
-  // [▶ 매크로 바로 실행]: 역·열차(첫 예매 가능)·실행기 상태가 채워지면 기본값으로 한 번만 시작. 열차가 없으면 설정 창으로 남는다
-  const fired = useRef(false);
-  const [autoNote, setAutoNote] = useState(auto ? '기본 설정으로 바로 시작하는 중…' : null);
-  useEffect(() => {
-    if (!auto || fired.current) return;
-    if (runnerOk && !st) return; // 실행기 상태를 아직 못 받음
-    if (screenHumans && needLogin && !token) {
-      set('screenHumans', 0); // 관리자 로그인이 필요한 실행기면 일반 사람 없이
-      return;
-    }
-    if (runs === null || !f.from || !f.to) return;
-    if (!f.runId) {
-      fired.current = true;
-      setAutoNote(`${f.date}에 예매할 수 있는 열차가 없어요. 날짜·열차를 골라 [화면 매크로 시작]을 누르세요`);
-      return;
-    }
-    fired.current = true;
-    startScreen();
-  }, [auto, runnerOk, st, runs, f.runId, f.from, f.to, screenHumans, needLogin, token]); // eslint-disable-line react-hooks/exhaustive-deps
+  // [▶ 매크로 바로 실행]: 설정 없이 매크로 종류만 고르면 바로 시작 (12-02 리메이크: 목적 = 막히는 방식을 하나씩 보여 주기)
+  const autoNote = null;
+  const canStart = !!f.runId && !!f.from && !!f.to && !startingScreen && !(!!screenHumans && running && cur?.bot !== 'humans');
+  const kinds = (onPick, selected) => (
+    <div className="mc-kinds" role="group" aria-label="매크로 종류">
+      {[...SCENARIOS, { id: 'all', icon: '▶', title: '전부 차례로', what: '가입 공장을 뺀 12가지를 하나씩 (약 10분)', expect: '막히는 방식 전부' }].map((s, i) => (
+        <button key={s.id} type="button" className={'mc-kind' + (s.rule ? ' score' : s.id === 'all' ? ' all' : ' instant') + (selected === s.id ? ' on' : '')}
+          disabled={onPick !== null && !canStart} aria-pressed={selected === s.id} onClick={() => (onPick ? onPick(s.id) : set('kind', s.id))}>
+          <span className="mc-kind-ico" aria-hidden="true">{s.icon}</span>
+          <span className="mc-kind-txt">
+            <b>{s.rule ? `${i + 1}. ` : ''}{s.title}{s.solo ? ' ⚠' : ''}</b>
+            <span>{s.what}</span>
+            <span className="mc-kind-exp">→ {s.expect}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
 
   const picker = (
     <>
@@ -440,31 +441,31 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
           </form>
         )}
 
-        {where === 'screen' && !(wantAdmin && !token) && (
+        {where === 'screen' && auto && !(wantAdmin && !token) && (
           <>
-            <p className="mc-warn">이 탭 안에서 <b className="mc-red">빨간 커서</b>가 진짜 버튼을 눌러요: 새 시험 계정으로 로그인 → 검색 → 줄 서기 → 좌석 → 결제.
-              한 번에 많이 사려다 <b>매수 한도</b>에 막히고, 같은 열차를 또 사려다 막히고, 다른 열차를 사람이 못 따라 할 속도로 계속 사다가
-              <b> 위험 점수</b>(배치 1분마다)에 걸려 <b>"이용 확인이 필요해요"</b>로 막히는 데까지 가요. 지금 로그인한 회원은 로그아웃돼요.</p>
+            <p className="mc-warn">고르면 바로 시작해요. 이 탭 안에서 <b className="mc-red">빨간 커서</b>가 새 시험 계정으로 진짜 버튼을 눌러,
+              그 매크로가 <b>우리 방어 어디에 막히는지</b>까지 보여 줘요. 오른쪽에는 케이스를 여는 규칙 8개의 점수가 실시간으로 올라가요.
+              지금 로그인한 회원은 로그아웃되고, 끝나면 이 계정 로그인 화면으로 돌아와요.</p>
+            {!f.runId && <p className="mut">{runs === null ? '열차를 찾는 중…' : `${f.date}에 예매할 수 있는 열차가 없어요. [⚙]에서 날짜·열차를 고르세요.`}</p>}
+            {kinds(startScreen)}
+            <p className="mut" style={{ fontSize: 13 }}>1~8은 점수 규칙(하나만 걸려도 케이스 → 결제 멈춤), 나머지는 그 자리에서 바로 거절하는 방어예요.
+              느린 마우스(캡챠)·카드 돌려쓰기는 운영 설정이 켜져 있어야 막혀요 (<code>payment.captcha_enabled</code>, <code>payment.max_ci_per_card</code>).</p>
+          </>
+        )}
+
+        {where === 'screen' && !auto && !(wantAdmin && !token) && (
+          <>
+            <p className="mc-warn">이 탭 안에서 <b className="mc-red">빨간 커서</b>가 진짜 버튼을 눌러, 고른 매크로가 우리 방어 어디에 막히는지까지 보여 줘요.
+              시나리오마다 새 시험 계정·새 기기를 쓰고, 끝나면 산 표를 돌려준 뒤 원래 계정 로그인 화면으로 돌아와요.</p>
+            {kinds(null, f.kind)}
             {picker}
             <div className="alert amber" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <span className="grow">처음 고른 열차는 <b>명절 행사 운행</b>(1회 4석·열차당 4석·명절 8석)이어야 한도에 막히는 장면이 잘 보여요.</span>
+              <span className="grow">사재기는 <b>명절 행사 운행</b>(1회 4석·열차당 4석·명절 8석)이어야 한도에 막히는 장면이 잘 보여요.</span>
               <button type="button" className="pill on" disabled={making} onClick={makeHolidayRun}>{making ? '만드는 중…' : '명절 운행 만들기'}</button>
             </div>
             <div className="mc-grid">
-              <label>처음 노릴 인원<select value={f.people} onChange={(e) => set('people', Number(e.target.value))}>
+              <label>사재기 처음 인원<select value={f.people} onChange={(e) => set('people', Number(e.target.value))}>
                 {[2, 4, 6, 9].map((n) => <option key={n} value={n}>{n}명</option>)}
-              </select></label>
-              <label>3회차부터 살 날짜<input type="date" value={f.date2} min={seoulToday()} onChange={(e) => set('date2', e.target.value)} /></label>
-              <label>속도<select value={f.speed} onChange={(e) => set('speed', e.target.value)}>
-                <option value="fast">매크로답게 빠르게 (잘 걸림)</option>
-                <option value="show">천천히 (설명하면서 보기)</option>
-              </select></label>
-              <label>최대 회차<select value={f.rounds} onChange={(e) => set('rounds', Number(e.target.value))}>
-                {[6, 12, 20].map((n) => <option key={n} value={n}>{n}회</option>)}
-              </select></label>
-              <label>기기<select value={f.device} onChange={(e) => set('device', e.target.value)}>
-                <option value="new">실행마다 새 기기 (따로 시험)</option>
-                <option value="same">이 브라우저 기기 그대로 (다계정 봇 흉내)</option>
               </select></label>
               <label>끝나면<select value={f.refund ? 'yes' : 'no'} onChange={(e) => set('refund', e.target.value === 'yes')}>
                 <option value="yes">산 표 돌려주기 (좌석 반환, 녹화는 남음)</option>
@@ -482,7 +483,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
             </p>
             <footer>
               <button type="button" className="pill" onClick={onClose}>닫기</button>
-              <button type="button" className="pill on" disabled={!f.runId || !f.from || !f.to || startingScreen || (!!screenHumans && running && cur?.bot !== 'humans')} onClick={startScreen}>
+              <button type="button" className="pill on" disabled={!canStart} onClick={startScreen}>
                 {startingScreen ? '일반 사람 띄우는 중…' : screenHumans && running ? (cur?.bot === 'humans' ? '앞 일반 사람 멈추고 시작' : '실행기가 다른 실행 중') : '화면 매크로 시작'}
               </button>
             </footer>
