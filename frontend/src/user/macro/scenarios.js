@@ -302,12 +302,17 @@ export const SCENARIOS = [
       let runId = k.o.runId;
       if (!runId) runId = (await k.apiGet(searchPath(k.o), { 'X-Search-Auto': '1' })).find((r) => r.bookable)?.runId;
       if (!runId) return { blocked: false, final: '예매할 열차가 없어요' };
-      for (let i = 1; i <= 3; i++) {
+      // 서로 다른 카드 3장이 거절돼야 +30. 중간에 결제 화면이 꼬여 한 장이 안 셈해지면(12-02 촬영: "예약을 찾을 수 없어요") 3장 될 때까지 다시
+      let declined = 0;
+      for (let i = 1; declined < 3 && i <= 6; i++) {
         const card = `4000${String(Date.now() + i).slice(-11)}0`; // 끝자리 0 = 거절되는 시험 카드
-        const r = await k.buyOnce({ label: `남의 카드 ${i}`, direct: runId, card, decline: true });
+        const r = await k.buyOnce({ label: `남의 카드 ${declined + 1}`, direct: runId, card, decline: true });
         if (['risk', 'captcha'].includes(r.result)) return done(r, (x) => `카드 대입 중에 막혔어요 (${x.code || x.result})`, '');
+        if (r.result === 'declined') declined += 1;
+        else ui.log(`카드 대입 ${i}번째가 거절까지 못 감 (${r.result}) → 다시`);
         await k.wait(1500);
       }
+      if (declined < 3) return { blocked: false, final: `거절된 카드가 ${declined}장뿐이라 점수가 덜 쌓였어요` };
       ui.log('점수만 올리는 신호가 쌓였어요 → 정상 카드로 마지막 결제');
       await k.wait(3000);
       const r = await k.buyOnce({ label: '마지막 결제', direct: runId });

@@ -53,6 +53,36 @@ export function cursor() {
 }
 export function removeCursor() {
   document.getElementById(CURSOR_ID)?.remove();
+  document.getElementById(MARK_ID)?.remove();
+}
+
+/**
+ * 누르는 자리에 빨간 네모 + 설명 (k6 시연 영상처럼). 화면 전체를 어둡게 하지 않는다 (12-02: 깜빡임처럼 보였음)
+ */
+const MARK_ID = '__screen_macro_mark';
+let markTimer = null;
+export function markEl(el, label) {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  let m = document.getElementById(MARK_ID);
+  if (!m) {
+    m = document.createElement('div');
+    m.id = MARK_ID;
+    m.innerHTML = '<span></span>';
+    document.body.appendChild(m);
+  }
+  const pad = 6;
+  m.style.left = `${r.left - pad}px`;
+  m.style.top = `${r.top - pad}px`;
+  m.style.width = `${r.width + pad * 2}px`;
+  m.style.height = `${r.height + pad * 2}px`;
+  m.querySelector('span').textContent = label;
+  m.classList.toggle('below', r.top < 60);
+  m.classList.remove('show');
+  void m.offsetWidth; // 다시 나타나는 모션
+  m.classList.add('show');
+  clearTimeout(markTimer);
+  markTimer = setTimeout(() => m.classList.remove('show'), 2200);
 }
 export function cursorLabel(text) {
   const s = cursor().querySelector('span');
@@ -126,24 +156,40 @@ export function makeKit(o, ctl, ui, navigate) {
       pos = { x, y };
       return;
     }
-    // 사람처럼: 휘는 곡선(3차 베지어) + 천천히 출발해 빨라졌다 느려짐 + 손떨림, 끝에서 살짝 지나쳤다 돌아옴
-    const bend = Math.min(160, dist * 0.35) * (Math.random() < 0.5 ? -1 : 1);
+    // 사람처럼: 휘는 곡선(3차 베지어) + 천천히 출발해 빨라졌다 느려짐 + 손떨림, 끝에서 살짝 지나쳤다 돌아옴.
+    // 12-03: 위험 사용자 촘촘한 녹화(0.05초 간격)에서는 짧은 구간이 곧고 속도가 고르게 보여 예매 한 번에 "기계 직선"이 11번 잡혔다
+    // (서버 MouseMotion: 점 5개가 현/호 ≥ 0.98, 속도 변동 ≤ 15%). 모의 계산(scratchpad mousesim)으로 맞춘 값:
+    // 속도를 0.03~0.08초 덩어리마다 0.15~2.8배로 바꾸고, 진행 방향에 수직인 손떨림 8~14px → 예매 한 번에 0.6번
+    const bend = Math.max(40, Math.min(180, dist * 0.35)) * (Math.random() < 0.5 ? -1 : 1);
     const nx = dist ? -dy / dist : 0;
     const ny = dist ? dx / dist : 0;
     const c1 = { x: from.x + dx * rand(0.2, 0.4) + nx * bend * rand(0.5, 1), y: from.y + dy * rand(0.2, 0.4) + ny * bend * rand(0.5, 1) };
     const c2 = { x: from.x + dx * rand(0.6, 0.85) + nx * bend * rand(0.1, 0.5), y: from.y + dy * rand(0.6, 0.85) + ny * bend * rand(0.1, 0.5) };
-    const ms = Math.max(260, 280 + dist * rand(0.9, 1.6));
-    const steps = Math.max(12, Math.round(ms / 16));
+    const ms = Math.max(300, 300 + dist * rand(0.9, 1.6));
+    const steps = Math.max(14, Math.round(ms / 16));
     const over = { x: x + rand(-6, 6), y: y + rand(-5, 5) };
+    const amp = rand(8, 14);
+    const per = rand(70, 130);
+    let speed = 1;
+    let chunkLeft = 0;
+    let t0 = 0;
     for (let i = 1; i <= steps; i++) {
       check();
+      if (chunkLeft <= 0) {
+        speed = rand(0.15, 2.8);
+        chunkLeft = rand(30, 80);
+      }
       const lin = i / steps;
       const t = lin < 0.5 ? 2 * lin * lin : 1 - (-2 * lin + 2) ** 2 / 2; // 가감속
       const u = 1 - t;
       const bx = u * u * u * from.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * over.x;
       const by = u * u * u * from.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * over.y;
-      emit(bx + rand(-1.2, 1.2), by + rand(-1.2, 1.2));
-      await sleep((ms / steps) * rand(0.6, 1.5));
+      const dt = (ms / steps) * speed;
+      t0 += dt;
+      chunkLeft -= dt;
+      const w = amp * Math.sin((t0 / per) * 2 * Math.PI) * (1 - Math.abs(2 * lin - 1)); // 출발·도착에서는 떨림 0
+      emit(bx + nx * w + rand(-1, 1), by + ny * w + rand(-1, 1));
+      await sleep(dt);
     }
     for (let i = 1; i <= 4; i++) {
       emit(over.x + ((x - over.x) * i) / 4, over.y + ((y - over.y) * i) / 4);
@@ -172,6 +218,7 @@ export function makeKit(o, ctl, ui, navigate) {
     if (!shown(el) && el.dataset?.rec) el = $$(`[data-rec="${el.dataset.rec}"]`).find(shown) || el;
     el.scrollIntoView({ block: 'center', inline: 'nearest' });
     await sleep(style.steps === 'fast' ? 40 : 220);
+    if (what) markEl(el, what);
     const { x, y } = center(el);
     await moveTo(x, y);
     if (style.mouse === 'human') await sleep(rand(90, 260));
