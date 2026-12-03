@@ -76,6 +76,16 @@ export default function Pay() {
   const alive = useRef(true);
   const [check, setCheck] = useState(null); // 본인 확인 입력 {name, phone, sending}
   const [cap, setCap] = useState(null); // 결제 전 캡챠 {siteKey, round} (round가 바뀌면 상자를 새로 그림)
+  const [capFails, setCapFails] = useState(0); // 이 화면에서 캡챠 확인이 틀린 횟수 (3번이면 서버가 좌석을 푼다)
+  const [capOn, setCapOn] = useState(false); // 캡챠 칸을 보여 주는 중 (상자를 다시 그리는 동안에도 칸과 실패 표시는 남김)
+  const [capGone, setCapGone] = useState(false); // 3번 틀려 좌석이 풀림 → 캡챠 칸에 그대로 보여 줌
+  // 화면 매크로 시연(ScreenMacro): 매크로가 가짜 캡챠 토큰을 이 화면의 캡챠 칸에 넣는 장면. 화면 JS는 원래 API를 직접 부를 수 있어 새로 열리는 길은 없다
+  const capHook = useRef(null);
+  useEffect(() => {
+    const h = (e) => capHook.current?.(String(e.detail || ''));
+    window.addEventListener('jejari:macro-captcha', h);
+    return () => window.removeEventListener('jejari:macro-captcha', h);
+  }, []);
   // 화면을 떠나면 재시도를 멈춘다. 붙을 때 다시 true로 둬야 한다: 개발 모드(StrictMode)는 붙였다 뗐다 다시 붙여서,
   // 떼는 쪽만 두면 alive가 false로 남아 503 뒤 재시도도, 결과 화면 이동도 안 된다 (2026-11-27 실제 앱으로 시험하다 발견)
   useEffect(() => {
@@ -135,8 +145,12 @@ export default function Pay() {
       else if (e.code === 'RESERVATION_NOT_HOLD') load();
       else if (e.code === 'PAYMENT_RISK_BLOCKED') { setError(e); load(); } // 좌석이 풀려 예약이 취소 상태로 바뀜
       else if (e.code === 'PAYMENT_CHECK_REQUIRED') { setError(e); setCheck((c) => c || { name: '', phone: '', sending: false }); }
-      else if (e.code === 'PAYMENT_CAPTCHA_REQUIRED' || e.code === 'PAYMENT_CAPTCHA_FAILED') { setError(e); openCaptcha(); }
-      else if (e.code === 'PAYMENT_CAPTCHA_RELEASED') { setError(e); setCap(null); load(); } // 좌석이 풀려 예약이 취소 상태로 바뀜
+      else if (e.code === 'PAYMENT_CAPTCHA_REQUIRED' || e.code === 'PAYMENT_CAPTCHA_FAILED') {
+        setError(e);
+        if (e.code === 'PAYMENT_CAPTCHA_FAILED') setCapFails((n) => n + 1);
+        openCaptcha();
+      }
+      else if (e.code === 'PAYMENT_CAPTCHA_RELEASED') { setError(e); setCap(null); setCapOn(false); setCapFails(3); setCapGone(true); load(); } // 좌석이 풀려 예약이 취소 상태로 바뀜
       else setError(e);
     } finally {
       setWait(null);
@@ -149,16 +163,21 @@ export default function Pay() {
     try {
       const c = await get('/api/v1/captcha/config');
       if (!alive.current || !c.enabled) return;
+      setCapOn(true);
       setCap((p) => ({ siteKey: c.siteKey, round: (p?.round || 0) + 1 }));
     } catch (e) {
       if (alive.current) setError(e);
     }
   };
-  // 통과 토큰을 받으면 상자를 닫고 같은 예약을 바로 다시 결제 (서버가 캡챠를 요구할 때 멱등 키를 지웠으므로 같은 키로 처음처럼)
+  // 통과 토큰을 받으면 상자만 닫고 같은 예약을 바로 다시 결제 (서버가 캡챠를 요구할 때 멱등 키를 지웠으므로 같은 키로 처음처럼).
+  // 칸(capOn)은 남긴다: 틀리면 같은 칸에 실패 ! 를 보여 주고 새 상자를 그린다 (12-03: 칸이 사라졌다 다시 나와 실패가 안 보였음)
   const onCaptcha = (token) => {
+    // 화면 매크로 시연 중에는 이 브라우저(사람이 쓰는 크롬)에서 저절로 나온 진짜 통과 토큰을 쓰지 않는다 → 매크로가 넣은 가짜 토큰만
+    if (window.__jejariMacroCaptcha && !String(token).startsWith('fake-')) return;
     setCap(null);
     pay(token);
   };
+  capHook.current = (token) => { if (cap && !busy) onCaptcha(token); };
 
   // 본인 확인 → 통과하면 같은 예약을 바로 다시 결제 (서버가 막을 때 멱등 키를 지웠으므로 같은 키로 보내도 처음처럼 처리된다)
   const selfCheck = async () => {
@@ -250,15 +269,32 @@ export default function Pay() {
                   </button>
                 </section>
               )}
-              {cap && !expired && (
-                <section className="card" style={{ order: 2 }} aria-labelledby="cap-h">
+              {capGone && (
+                <section className="card cap-card" style={{ order: 2 }} aria-labelledby="cap-h" data-cap-gone="">
+                  <div className="row" style={{ marginBottom: 8 }}><b className="grow" id="cap-h">사람인지 확인</b></div>
+                  <div className="cap-fail big" role="alert">
+                    <span className="cap-fail-ic" aria-hidden="true">!</span>
+                    <span>확인을 3번 통과하지 못했어요. 잡아 둔 좌석을 풀었고 결제는 되지 않았어요.</span>
+                  </div>
+                </section>
+              )}
+              {capOn && !expired && (
+                <section className="card cap-card" style={{ order: 2 }} aria-labelledby="cap-h">
                   <div className="row" style={{ marginBottom: 8 }}><b className="grow" id="cap-h">사람인지 확인</b></div>
                   <p className="mut" style={{ margin: '0 0 10px', fontSize: 14 }}>
                     잠시만 기다리면 대부분 저절로 확인돼요. 상자가 나오면 한 번 눌러 주세요. 확인되면 바로 결제해요. <b>2분 안에</b> 확인하지 않으면 잡아 둔 좌석이 풀려요.
                   </p>
-                  <Turnstile key={cap.round} siteKey={cap.siteKey} onToken={onCaptcha} />
+                  {cap
+                    ? <Turnstile key={cap.round} siteKey={cap.siteKey} onToken={onCaptcha} />
+                    : <p className="mut" style={{ minHeight: 65, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}><span className="spinner" />확인하는 중…</p>}
+                  {capFails > 0 && (
+                    <div className="cap-fail" role="alert" key={capFails} data-cap-fail={capFails}>
+                      <span className="cap-fail-ic" aria-hidden="true">!</span>
+                      <span>확인에 실패했어요 ({capFails}/3). 3번 실패하면 잡아 둔 좌석이 풀려요.</span>
+                    </div>
+                  )}
                   <button className="btn ghost sm" type="button" style={{ marginTop: 8 }}
-                    onClick={() => setCap((p) => p && { ...p, round: p.round + 1 })}>다시 확인</button>
+                    disabled={!cap} onClick={() => setCap((p) => p && { ...p, round: p.round + 1 })}>다시 확인</button>
                 </section>
               )}
               <article className="ticket rail" style={{ order: 3 }}>

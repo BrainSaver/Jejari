@@ -402,57 +402,66 @@ export const SCENARIOS = [
         const r = await k.buyOnce({ label: '천천히 예매' });
         if (r.result === 'risk') return { blocked: true, final: `캡챠 전에 위험 점수에 막혔어요 (${r.code || ''})` };
         if (r.result !== 'captcha') return { blocked: false, final: '캡챠가 뜨지 않고 결제됐어요' };
-        const rid = k.path().split('/')[2];
+        // 시연 브라우저는 사람이 쓰는 진짜 크롬이라 Turnstile이 저절로 통과시킬 수 있다 → 이 장면 동안은 매크로가 넣은 가짜 토큰만 결제에 쓰게 (Pay.jsx)
+        window.__jejariMacroCaptcha = true;
         // 캡챠 상자가 다 뜰 때까지 보여 준다 (12-03: 로딩 중에 떠나 상자가 안 보였음)
         ui.step('결제 전 캡챠가 떴어요 — 매크로는 이 확인을 풀 수 없어요');
-        // Turnstile은 닫힌 그림자 DOM이라 다 떴는지 바깥에서 못 본다 → 상자가 알려 주는 상태(interactive·passed·error)를 기다림 (최대 10초).
-        // 12-03: 상자에 무언가 붙자마자(로딩 시작) 3초 뒤 떠나 영상에 캡챠가 제대로 안 나왔음 → 다 뜬 뒤에도 5초 더 보여 줌
+        // Turnstile은 닫힌 그림자 DOM이라 다 떴는지 바깥에서 못 본다 → 상자가 알려 주는 상태(interactive·passed·error)를 기다림 (최대 10초)
         const boxNow = () => k.$('[data-captcha-box]');
-        const box = await k.waitFor(() => {
-          const b = boxNow();
-          return b && b.childElementCount > 0 && b;
-        }, 6000, '캡챠 상자').catch((e) => {
-          if (e instanceof Stopped) throw e;
-          return boxNow();
-        });
-        if (box) {
-          box.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          await k.wait(700);
-          ui.step('결제 전 캡챠를 불러오는 중…');
+        const loaded = async () => {
           await k.waitFor(() => ['interactive', 'passed', 'error'].includes(boxNow()?.dataset.captchaState), 10000, '캡챠 로딩').catch((e) => {
             if (e instanceof Stopped) throw e;
           });
-          await k.wait(1200); // 상태가 바뀐 뒤 상자 안 그림이 다 그려질 시간
-          const b = boxNow();
-          if (b) {
-            ui.step('결제 전 캡챠 — 사람만 체크할 수 있어요. 매크로는 이 확인을 풀지 못해요');
-            k.mark(b, '결제 전 캡챠 (사람만 풀 수 있음)', 5200);
-            const r = b.getBoundingClientRect();
-            await k.moveTo(r.left + 28, r.top + r.height / 2 + 4); // 커서가 상자에 가 보지만 누르지 못함
-          }
-        }
-        await k.wait(4500);
+          await k.wait(1000); // 상태가 바뀐 뒤 상자 안 그림이 다 그려질 시간
+        };
+        const box = await k.waitFor(() => boxNow(), 6000, '캡챠 상자').catch((e) => {
+          if (e instanceof Stopped) throw e;
+          return null;
+        });
+        if (!box) return { blocked: false, final: '결제 화면에 캡챠 칸이 안 보여요' };
+        box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        await k.wait(700);
+        ui.step('결제 전 캡챠를 불러오는 중…');
+        await loaded();
         if (k.path().endsWith('/result')) return { blocked: false, final: '캡챠가 저절로 풀려 결제됐어요 (Turnstile이 이 브라우저를 사람으로 봄)' };
-        // 매크로는 캡챠를 못 푼다 → 결제 화면을 떠나(화면의 캡챠 상자가 스스로 풀리지 않게) 가짜 토큰으로 결제를 다시 보내 봄
-        await k.toSearch(1);
-        ui.step('캡챠를 못 풀어 가짜 토큰으로 결제 재시도');
-        const mid = String(Number(k.tokenClaims()?.sub || 1) % 1e11 || 1).padStart(11, '0');
+        const at = () => { const b = boxNow(); const r = b?.getBoundingClientRect(); return r && { x: r.left + 28, y: r.top + r.height / 2 + 4 }; };
+        let p = at();
+        if (p) {
+          ui.step('결제 전 캡챠 — 사람만 체크할 수 있어요. 매크로는 이 확인을 풀지 못해요');
+          k.mark(boxNow(), '결제 전 캡챠 (사람만 풀 수 있음)', 4200);
+          await k.moveTo(p.x, p.y); // 커서가 상자에 가 보지만 풀지 못함
+        }
+        await k.wait(3500);
+        // 매크로는 캡챠를 못 푼다 → 이 화면의 캡챠 칸에 가짜 토큰을 넣어 결제를 다시 보냄 (Pay.jsx가 같은 칸에 실패 ! 를 보여 줌)
         for (let i = 1; i <= 3; i++) {
-          try {
-            await k.apiPost(`/api/v1/reservations/${rid}/payments`, { cardNumber: `4111${mid}1`, captchaToken: `fake-${k.uuid()}` }, { 'Idempotency-Key': k.uuid() });
-            return { blocked: false, final: '가짜 캡챠 토큰으로 결제가 됐어요 (서버 확인을 다시 봐야 함)' };
-          } catch (e) {
-            const code = e.code || '';
-            if (code === 'PAYMENT_CAPTCHA_RELEASED' || i === 3) {
-              ui.block(`가짜 캡챠 토큰 ${i}번 → ${e.message}`, 'defense', code);
-              return { blocked: true, final: `사람처럼 움직여도 캡챠는 못 넘어요: 가짜 토큰 ${i}번 거절 → 잡은 좌석 풀림 (${code})` };
-            }
-            ui.log(`가짜 캡챠 토큰 ${i}번 → ${code}`);
-            await k.wait(1500);
+          ui.step(`캡챠를 못 풀어 가짜 토큰을 넣음 (${i}/3)`);
+          p = at();
+          if (p) { k.mark(boxNow(), `가짜 캡챠 토큰 ${i}번째`, 1600); await k.moveTo(p.x, p.y); }
+          await k.wait(600);
+          window.dispatchEvent(new CustomEvent('jejari:macro-captcha', { detail: `fake-${k.uuid()}` }));
+          const res = await k.waitFor(() => (k.path().endsWith('/result') && 'paid')
+            || (k.$('[data-cap-gone]') && 'gone')
+            || (Number(k.$('[data-cap-fail]')?.dataset.capFail || 0) >= i && 'fail'), 10000, '캡챠 결과').catch((e) => {
+            if (e instanceof Stopped) throw e;
+            return 'none';
+          });
+          if (res === 'paid') return { blocked: false, final: '가짜 캡챠 토큰으로 결제가 됐어요 (서버 확인을 다시 봐야 함)' };
+          if (res === 'gone') {
+            const g = k.$('[data-cap-gone]');
+            if (g) { g.scrollIntoView({ block: 'center', behavior: 'smooth' }); await k.wait(500); k.mark(g, '캡챠 3번 실패 → 잡은 좌석 풀림', 4000); }
+            ui.block(`가짜 캡챠 토큰 ${i}번 → 확인을 여러 번 통과하지 못해 잡아 둔 좌석을 풀었어요`, 'defense', 'PAYMENT_CAPTCHA_RELEASED');
+            await k.wait(3500);
+            return { blocked: true, final: `사람처럼 움직여도 캡챠는 못 넘어요: 가짜 토큰 ${i}번 거절 → 잡은 좌석 풀림 (PAYMENT_CAPTCHA_RELEASED)` };
           }
+          const f = k.$('[data-cap-fail]');
+          if (f) k.mark(f, `캡챠 거절 (${i}/3)`, 2600);
+          ui.log(`가짜 캡챠 토큰 ${i}번 → PAYMENT_CAPTCHA_FAILED`);
+          await k.wait(3000);
+          if (i < 3) await loaded(); // 틀리면 새 상자를 그린다 → 다 뜬 뒤 다음 시도
         }
         return { blocked: true, final: '결제 전 캡챠에서 멈췄어요' };
       } finally {
+        window.__jejariMacroCaptcha = false;
         if (before !== 'Y') {
           await setCaptcha(before || 'N').then(() => ui.log('결제 전 캡챠를 원래대로 껐어요')).catch((e) => ui.log(`캡챠를 다시 끄지 못했어요 — 운영 설정에서 ${KEY}를 N으로: ${e.message}`));
         }

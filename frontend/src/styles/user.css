@@ -837,3 +837,11 @@ body.rl-on .sm-cap{left:calc(50% - 162px)}
 .mc-kind-ico{color:#e11d2e}
 .mc-kind.all .mc-kind-ico{color:#fff}
 #__screen_macro_addr .lock{display:inline-flex;color:#1f8a4c}
+
+/* 결제 전 캡챠 실패: 캡챠 칸 안에 빨간 ! (12-03 시연 요청, 실제 사용자에게도 몇 번째 실패인지 보임) */
+.user .cap-fail{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--stop-t);color:var(--stop);font-weight:800;font-size:14px;line-height:1.45;animation:cap-shake .5s ease-in-out}
+.user .cap-fail-ic{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--stop);color:#fff;font-weight:900;font-size:18px;line-height:1}
+.user .cap-fail.big{font-size:16px;padding:14px 16px}
+.user .cap-fail.big .cap-fail-ic{width:40px;height:40px;font-size:26px}
+@keyframes cap-shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+@media (prefers-reduced-motion:reduce){.user .cap-fail{animation:none}}
