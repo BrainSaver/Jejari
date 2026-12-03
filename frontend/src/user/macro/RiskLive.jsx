@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { get } from '../../api/client.js';
-import { RULE_KO } from './scenarios.js';
+import { ALL_ORDER, OTHERS, SCENARIO_BY_ID } from './scenarios.js';
 
 /**
  * 오른쪽 세로 패널: 케이스를 여는 규칙 8개의 점수가 지금 매크로 계정에서 실시간으로 오르는 모습 (12-02 팀 확정, k6 대시보드처럼 세로로).
@@ -9,11 +9,23 @@ import { RULE_KO } from './scenarios.js';
  * 규칙마다 막대 = 관측값 / 1단계 문턱, 점수가 붙으면(걸림) 빨갛게 터지고 "케이스" 표시. 지금 시나리오가 노리는 규칙은 테두리.
  * 매크로 계정에서 나가면(원래 계정으로 돌아감) 마지막 값을 그대로 둔다.
  */
-export default function RiskLive({ active, target, account }) {
+export default function RiskLive({ active, target, account, codes = [] }) {
   const [data, setData] = useState(null);
   const [state, setState] = useState('wait'); // wait · ok · missing(서버에 아직 없음) · denied(매크로 계정 아님)
   const [pops, setPops] = useState({}); // 규칙 → 점수가 막 오른 시각 (터지는 모션)
   const prev = useRef({});
+  const rows = useRef({});
+  // 지금 매크로가 노리는 칸이 보이게 패널 안에서 스크롤 (12-03: 9번째부터는 화면 밖이라 무엇을 하는지 안 보였음)
+  useEffect(() => {
+    const el = target && rows.current[target];
+    const box = el?.closest('.rl-scroll');
+    if (!box) return;
+    // 패널 안에서만 스크롤 (scrollIntoView는 뒤의 화면까지 움직일 수 있어서 직접 계산)
+    const top = el.offsetTop - box.offsetTop;
+    if (top < box.scrollTop || top + el.offsetHeight > box.scrollTop + box.clientHeight) {
+      box.scrollTo({ top: Math.max(0, top - box.clientHeight / 2 + el.offsetHeight / 2), behavior: 'smooth' });
+    }
+  }, [target, codes.length]);
 
   // 패널이 떠 있는 동안 화면 내용을 왼쪽으로 비켜 준다 (오른쪽 버튼·로그인 칸을 가리지 않게)
   useEffect(() => {
@@ -63,12 +75,36 @@ export default function RiskLive({ active, target, account }) {
 
   const score = data ? Number(data.score) : 0;
   const caseLine = data?.caseThreshold ?? 80;
+  const rule = (k) => data?.rules?.find((r) => r.rule === k) || { rule: k, observed: 0, threshold: 1, points: 0 };
+  const extrasSum = (data?.extras || []).reduce((a, e) => a + e.points, 0);
+  /** 한 방식의 지금 상태: 걸림(hit) · 막대(pct) · 오른쪽 값(value) · 아래 설명(note) */
+  const stateOf = (sc) => {
+    const key = sc.rule || sc.defense;
+    if (sc.rule) {
+      const r = rule(sc.rule);
+      const instant = sc.rule === 'INHUMAN_STEP' && codes.some((c) => c === 'PAYMENT_RISK_BLOCKED' || c === 'SEAT_RISK_BLOCKED');
+      const hit = r.points > 0 || instant;
+      return { key, hit, pct: instant ? 100 : Math.min(100, (r.observed / (r.threshold || 1)) * 100),
+        value: r.points > 0 ? `+${r.points}` : instant ? '거절' : '0',
+        note: instant ? '그 자리에서 거절 (점수를 기다리지 않음)' : `${fmt(r)}${r.points > 0 ? ' · 케이스' : ''}`, points: r.points };
+    }
+    if (sc.defense === 'SCORE') {
+      const hit = data?.trigger === 'RISK_THRESHOLD';
+      return { key, hit, pct: Math.min(100, (score / caseLine) * 100), value: extrasSum ? `+${extrasSum}` : '0',
+        note: data?.extras?.length ? data.extras.map((e) => `${EXTRA_KO[e.rule] || e.rule} +${e.points}`).join(' · ') : '점수만 올리는 신호가 80점이면 케이스', points: extrasSum };
+    }
+    const d = DEFENSES[sc.defense];
+    const hitCode = d && codes.find((c) => d[1].test(c));
+    return { key, hit: !!hitCode, pct: hitCode ? 100 : 0, value: hitCode ? '거절' : '—', note: hitCode || (d ? d[0] : sc.expect), points: 0 };
+  };
+  const main = ALL_ORDER.map((id) => SCENARIO_BY_ID[id]).filter(Boolean);
+  const more = OTHERS.map((id) => SCENARIO_BY_ID[id]).filter(Boolean);
   return (
-    <aside className="rl-panel" aria-label="실시간 위험 규칙 점수">
+    <aside className="rl-panel" aria-label="실시간 방어 현황">
       <header className="rl-head">
-        <div className="rl-title">🛡 위험 점수 <span className="rl-sub">케이스를 여는 규칙 8개 · 실시간</span></div>
+        <div className="rl-title">🛡 매크로 방어 현황 <span className="rl-sub">지금 매크로 계정 기준 · 실시간</span></div>
         <div className="rl-total">
-          <b className={score >= caseLine ? 'hot' : ''}>{score.toFixed(0)}</b><span>/100</span>
+          <b className={score >= caseLine ? 'hot' : ''}>{score.toFixed(0)}</b><span>/100 위험 점수</span>
           {data?.caseLikely && <span className="rl-case">{data.trigger === 'RISK_THRESHOLD' ? `점수 ${caseLine} 넘음` : '규칙 걸림'} · 결제 멈춤</span>}
         </div>
         <div className="rl-gauge" aria-hidden="true">
@@ -76,43 +112,55 @@ export default function RiskLive({ active, target, account }) {
           <em style={{ left: `${caseLine}%` }} />
         </div>
       </header>
-      {state === 'missing' && <p className="rl-note">실시간 점수 API가 아직 이 서버에 없어요 (main 배포 뒤에 보여요). 매크로는 그대로 돌아요.</p>}
-      {state === 'denied' && <p className="rl-note">매크로 시험 계정으로 로그인하면 보여요.</p>}
-      <ol className="rl-rules">
-        {(data?.rules || Object.keys(RULE_KO).map((rule) => ({ rule, observed: 0, threshold: 1, points: 0 }))).map((r, i) => {
-          const hit = r.points > 0;
-          const pct = Math.min(100, (r.observed / (r.threshold || 1)) * 100);
-          const popped = pops[r.rule] && Date.now() - pops[r.rule] < 2500;
-          const cls = ['rl-rule', hit && 'hit', target === r.rule && 'target', popped && 'pop'].filter(Boolean).join(' ');
-          return (
-            <li key={r.rule} className={cls}>
-              <div className="rl-top">
-                <span className="rl-no">{i + 1}</span>
-                <b className="rl-name">{RULE_KO[r.rule]?.[0] || r.rule}</b>
-                <span className="rl-pts" key={r.points}>{hit ? `+${r.points}` : '0'}</span>
-              </div>
-              <div className="rl-bar" aria-hidden="true"><i style={{ width: `${pct}%` }} /></div>
-              <div className="rl-meta">
-                <span>{fmt(r)}</span>
-                {r.subject && r.observed > 0 && <span className="rl-subj">{SUBJECT[r.subject] || r.subject}</span>}
-                {hit && <span className="rl-flag">케이스</span>}
-                {target === r.rule && !hit && <span className="rl-aim">노리는 규칙</span>}
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-      <div className="rl-extras">
-        <div className="rl-ex-title">점수만 올리는 신호 <span>(케이스를 직접 열지 않음)</span></div>
-        {data?.extras?.length
-          ? <ul>{data.extras.map((e) => <li key={e.rule}>{EXTRA_KO[e.rule] || e.rule}<b>+{e.points}</b></li>)}</ul>
-          : <p>아직 없음</p>}
+      {state === 'missing' && <p className="rl-note">실시간 점수 API가 아직 이 서버에 없어요 (main 배포 뒤에 보여요).</p>}
+      <div className="rl-scroll">
+        <ol className="rl-rules">
+          {main.map((sc, i) => {
+            const st = stateOf(sc);
+            const popped = sc.rule && pops[sc.rule] && Date.now() - pops[sc.rule] < 2500;
+            return (
+              <li key={sc.id} className={['rl-rule', st.hit && 'hit', target === st.key && 'target', popped && 'pop'].filter(Boolean).join(' ')} ref={(el) => { rows.current[st.key] = el; }}>
+                <div className="rl-top">
+                  <span className="rl-no">{i + 1}</span>
+                  <b className="rl-name">{sc.icon} {sc.title}</b>
+                  <span className="rl-pts" key={st.value}>{st.value}</span>
+                </div>
+                <div className="rl-bar" aria-hidden="true"><i style={{ width: `${st.pct}%` }} /></div>
+                <div className="rl-meta">
+                  <span>{st.note}</span>
+                  {target === st.key && !st.hit && <span className="rl-aim">지금</span>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="rl-more">
+          <div className="rl-more-title">이런 매크로도 막아요</div>
+          <ul>
+            {more.map((sc) => {
+              const st = stateOf(sc);
+              return (
+                <li key={sc.id} className={[st.hit && 'hit', target === st.key && 'target'].filter(Boolean).join(' ')} ref={(el) => { rows.current[st.key] = el; }}>
+                  <span>{sc.icon} {sc.title}</span>
+                  <b>{st.points > 0 || st.hit ? st.value : ''}</b>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
     </aside>
   );
 }
 
 const SUBJECT = { CI: '명의', DEVICE: '기기', PAYMENT: '카드' };
+/** 점수와 상관없이 그 자리에서 거절하는 방어 (사이드바 10~13번) */
+const DEFENSES = {
+  LIMIT: ['본인인증 기준으로 산 매수를 셈', /^LIMIT_/],
+  CAPTCHA: ['가입 7일 이내 · 3번 틀리면 좌석 풀림', /^PAYMENT_CAPTCHA_/],
+  CARD: ['명의를 바꿔도 같은 카드면 거절', /^PAYMENT_CARD_LINK_LIMIT$/],
+  QUEUE_TOKEN: ['줄을 안 섰거나 위조한 토큰', /^QUEUE_TOKEN_/],
+};
 const EXTRA_KO = {
   LINKED_ACCOUNTS: '같은 명의·기기의 계정 여러 개', NO_SEARCH_ENTRY: '열차 조회 없이 대기열', DECLINED_CARDS: '1시간에 다른 카드 3장 거절',
   NEW_ACCOUNT: '가입 7일 미만', BULK_PURCHASE: '누적 구매 많음', HIGH_CANCEL_RATIO: '취소 비율 높음', LAST_MINUTE_CANCEL: '출발 3시간 안 취소',

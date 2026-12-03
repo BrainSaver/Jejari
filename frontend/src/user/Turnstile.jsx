@@ -51,7 +51,7 @@ export default function Turnstile({ siteKey, onToken }) {
 
   return (
     <div>
-      <div ref={box} style={{ minHeight: 65 }} />
+      <div ref={box} data-captcha-box="" style={{ minHeight: 65 }} />
       {failed && (
         <p className="mut" role="status" style={{ fontSize: 13.5, margin: '6px 0 0' }}>
           확인 상자를 불러오지 못했어요. 인터넷 연결을 확인하고 아래 [다시 확인]을 눌러 주세요.

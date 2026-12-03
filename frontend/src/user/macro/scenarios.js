@@ -1,5 +1,5 @@
 import { ApiError } from '../../api/client.js';
-import { MACRO_PASSWORD, sleep } from './kit.js';
+import { MACRO_PASSWORD, sleep, Stopped } from './kit.js';
 
 /**
  * 화면 매크로 시나리오 (12-02 팀 확정: "매크로의 목적 = 우리가 막는 모든 방식을 하나씩 보여 주기").
@@ -64,9 +64,46 @@ async function apiSession(email, password, device) {
   const login = await call('POST', '/api/v1/auth/login', { email, password, remember: false });
   const token = login.accessToken;
   return {
+    token, device,
     get: (p, h) => call('GET', p, null, h, token),
     post: (p, b, h) => call('POST', p, b ?? {}, h, token),
   };
+}
+
+/**
+ * 화면과 따로 도는 작업자(Web Worker)에서 정확한 간격으로 요청. 화면 쪽은 녹화·모션으로 바쁘면 타이머가 밀려
+ * 간격이 흔들린다 (12-03 전체 화면 촬영: 1초 간격이 흔들려 일정 간격 규칙(흔들림 5% 이하)에 안 걸림)
+ */
+const METRONOME = `onmessage = async (e) => {
+  const { url, token, device, n, gap } = e.data;
+  const t0 = performance.now();
+  for (let i = 1; i <= n; i++) {
+    const wait = t0 + i * gap - performance.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    fetch(url, { credentials: 'omit', headers: { Accept: 'application/json', 'X-Device-Id': device, Authorization: 'Bearer ' + token } }).catch(() => {});
+    postMessage(i);
+  }
+  postMessage('done');
+};`;
+function metronome({ url, token, device, n, gap }, onTick, ctl) {
+  return new Promise((resolve) => {
+    const w = new Worker(URL.createObjectURL(new Blob([METRONOME], { type: 'text/javascript' })));
+    const stopWatch = setInterval(() => {
+      if (ctl.stop) {
+        w.terminate();
+        clearInterval(stopWatch);
+        resolve();
+      }
+    }, 300);
+    w.onmessage = (e) => {
+      if (e.data === 'done') {
+        w.terminate();
+        clearInterval(stopWatch);
+        resolve();
+      } else onTick(e.data);
+    };
+    w.postMessage({ url, token, device, n, gap });
+  });
 }
 const searchPath = (o, date = o.date) => `/api/v1/runs?${new URLSearchParams({ from: o.from, to: o.to, date })}`;
 const newDevice = () => 'mc' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 30);
@@ -150,10 +187,10 @@ export const SCENARIOS = [
       for (let i = 1; i <= 2; i++) {
         const r = await k.buyOnce({ label: `${i}번째 사기` });
         if (r.result !== 'paid') return { blocked: ['risk', 'captcha'].includes(r.result), final: `${i}번째 사기에서 멈춤 (${r.result})` };
-        await k.wait(1500);
-        await k.cancel(r.reservationId);
-        ui.log(`↩ 방금 산 표 바로 취소 (${i}/2)`);
-        await k.wait(2000);
+        await k.wait(800);
+        // 화면에서 직접: 예매 내역 → [취소] → 취소 시트 → [취소하기] 두 번 (12-03: API로 몰래 취소해 화면에 안 보였음)
+        await k.cancelOnScreen(r.reservationId, `${i}/2`);
+        await k.wait(800);
       }
       return done(await untilBlocked(k, ui), caseFinal('결제 30분 안 취소 반복(CANCEL_AFTER_PAY)'), '바로 취소를 반복한 뒤에도 결제가 됐어요');
     },
@@ -162,32 +199,29 @@ export const SCENARIOS = [
     id: 'multi', rule: 'MULTI_ACCOUNT_SYNC', icon: '👥', title: '계정 돌려쓰기',
     what: '한 기기에서 계정 A로 좌석을 잡고, 바로 계정 B로 바꿔 또 잡음', expect: '같은 기기의 두 계정이 60초 안에 선점 → 케이스 → 결제 멈춤',
     async run(k, ui) {
-      await k.newAccount({ name: '계정A' });
+      await k.newAccount({ name: '계정A', show: true });
       const a = await k.buyOnce({ label: '계정 A 좌석 잡기', stopAt: 'pay' });
       if (a.result !== 'held') return { blocked: false, final: `계정 A가 좌석을 못 잡았어요 (${a.result})` };
       ui.step('같은 기기에서 계정 B로 바꾸기');
-      await k.newAccount({ fresh: false, name: '계정B', quick: true });
+      await k.newAccount({ fresh: false, name: '계정B', quick: true, show: true });
       return done(await untilBlocked(k, ui, { label: '계정 B 예매', first: a.id }), caseFinal('같은 기기 여러 계정 동시 선점(MULTI_ACCOUNT_SYNC)'), '계정을 바꿔 잡아도 결제가 됐어요');
     },
   },
   {
     id: 'regular', rule: 'REGULAR_INTERVAL', icon: '⏱', title: '일정 간격 매크로',
-    what: '정확히 1초마다 조회를 35번 (고정 sleep 봇)', expect: '간격이 기계처럼 일정(30번 이상) → 케이스 → 결제 멈춤',
+    what: '정확히 1초마다 조회를 40번 (고정 sleep 봇)', expect: '간격이 기계처럼 일정(30번 이상) → 케이스 → 결제 멈춤',
     async run(k, ui) {
       const acc = await k.newAccount();
       await k.toSearch(1);
       const btn = k.button(/^열차 찾기$/);
       // 화면 세션의 다른 요청(검색·줄 서기·좌석…)이 섞이면 간격이 들쭉날쭉해진다 → 매크로 세션을 따로(자기 기기 ID) 열어 그 세션만 1초 간격
       const s = await apiSession(acc.email, MACRO_PASSWORD, newDevice());
-      ui.step('1초마다 조회 (매크로 세션)');
-      const t0 = Date.now();
-      for (let i = 1; i <= 35; i++) {
-        k.check();
-        await sleep(Math.max(0, t0 + i * 1000 - Date.now()));
+      ui.step('정확히 1초마다 조회 (매크로 세션, 0/40)');
+      await metronome({ url: location.origin + searchPath(k.o), token: s.token, device: s.device, n: 40, gap: 1000 }, (i) => {
         if (btn) k.tap(btn);
-        s.get(searchPath(k.o)).catch(() => {});
-        if (i % 5 === 0) ui.log(`일정 간격 조회 ${i}/35`);
-      }
+        if (i % 5 === 0) ui.step(`정확히 1초마다 조회 (매크로 세션, ${i}/40)`);
+      }, k.ctl);
+      k.check();
       await k.wait(3000);
       return done(await untilBlocked(k, ui), caseFinal('기계처럼 일정한 요청 간격(REGULAR_INTERVAL)'), '일정 간격 조회 뒤에도 결제가 됐어요');
     },
@@ -264,7 +298,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'instant', rule: 'INHUMAN_STEP', icon: '🚀', title: '순간 클릭 매크로',
+    id: 'instant', rule: 'INHUMAN_STEP', icon: '🚀', title: '1초 만에 결제하는 매크로',
     what: '좌석표 → 선점, 선점 → 결제를 1초 안에', expect: '1시간 안 두 번째부터 점수를 기다리지 않고 그 자리에서 거절',
     async run(k, ui) {
       k.style.mouse = 'linear-fast';
@@ -283,7 +317,7 @@ export const SCENARIOS = [
   },
   // ---------------------------------------------------------- 점수로 막힘 (케이스 규칙 없이 점수만 80)
   {
-    id: 'pile', rule: null, scoreOnly: true, icon: '📈', title: '점수 쌓기 매크로',
+    id: 'pile', rule: null, defense: 'SCORE', scoreOnly: true, icon: '📈', title: '점수 쌓기 매크로',
     what: '한 명의로 계정 4개 · 검색 없이 대기열 직행 · 남의 카드 3장 대입 (케이스 규칙 8개는 하나도 안 건드림)',
     expect: '점수만 올리는 신호가 쌓여 80점 → 점수 문턱으로 케이스 → 결제 멈춤',
     async run(k, ui) {
@@ -302,12 +336,17 @@ export const SCENARIOS = [
       let runId = k.o.runId;
       if (!runId) runId = (await k.apiGet(searchPath(k.o), { 'X-Search-Auto': '1' })).find((r) => r.bookable)?.runId;
       if (!runId) return { blocked: false, final: '예매할 열차가 없어요' };
-      for (let i = 1; i <= 3; i++) {
+      // 서로 다른 카드 3장이 거절돼야 +30. 중간에 결제 화면이 꼬여 한 장이 안 셈해지면(12-02 촬영: "예약을 찾을 수 없어요") 3장 될 때까지 다시
+      let declined = 0;
+      for (let i = 1; declined < 3 && i <= 6; i++) {
         const card = `4000${String(Date.now() + i).slice(-11)}0`; // 끝자리 0 = 거절되는 시험 카드
-        const r = await k.buyOnce({ label: `남의 카드 ${i}`, direct: runId, card, decline: true });
+        const r = await k.buyOnce({ label: `남의 카드 ${declined + 1}`, direct: runId, card, decline: true });
         if (['risk', 'captcha'].includes(r.result)) return done(r, (x) => `카드 대입 중에 막혔어요 (${x.code || x.result})`, '');
+        if (r.result === 'declined') declined += 1;
+        else ui.log(`카드 대입 ${i}번째가 거절까지 못 감 (${r.result}) → 다시`);
         await k.wait(1500);
       }
+      if (declined < 3) return { blocked: false, final: `거절된 카드가 ${declined}장뿐이라 점수가 덜 쌓였어요` };
       ui.log('점수만 올리는 신호가 쌓였어요 → 정상 카드로 마지막 결제');
       await k.wait(3000);
       const r = await k.buyOnce({ label: '마지막 결제', direct: runId });
@@ -316,7 +355,7 @@ export const SCENARIOS = [
   },
   // ---------------------------------------------------------- 즉시 막힘
   {
-    id: 'hoard', rule: null, icon: '🛒', title: '사재기 매크로',
+    id: 'hoard', rule: null, defense: 'LIMIT', icon: '🛒', title: '사재기 매크로',
     what: '한 번에 9명 → 같은 열차를 계속', expect: '1회·열차당·하루·명절 매수 한도 (본인인증 기준, 바로 거절)',
     async run(k, ui) {
       k.style.steps = 'fast';
@@ -335,7 +374,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'captcha', rule: null, icon: '🐢', title: '느린 마우스 매크로 (캡챠)',
+    id: 'captcha', rule: null, defense: 'CAPTCHA', icon: '🐢', title: '사람 흉내 매크로 (캡챠)',
     what: '사람처럼 천천히·곡선으로 움직여 점수 규칙을 피함 → 결제 직전 캡챠를 못 풀어 가짜 토큰을 보냄', expect: '새 계정은 결제 전 캡챠 → 3번 틀리면 잡은 좌석도 풀림',
     async run(k, ui) {
       // 캡챠는 켜 두면 모든 새 계정(팀원 테스트 포함)이 결제 직전에 풀어야 해서, 이 시나리오 동안만 관리자 권한으로 켜고 끝나면 되돌린다 (12-02 팀 결정)
@@ -364,7 +403,23 @@ export const SCENARIOS = [
         if (r.result === 'risk') return { blocked: true, final: `캡챠 전에 위험 점수에 막혔어요 (${r.code || ''})` };
         if (r.result !== 'captcha') return { blocked: false, final: '캡챠가 뜨지 않고 결제됐어요' };
         const rid = k.path().split('/')[2];
-        await k.wait(2000);
+        // 캡챠 상자가 다 뜰 때까지 보여 준다 (12-03: 로딩 중에 떠나 상자가 안 보였음)
+        ui.step('결제 전 캡챠가 떴어요 — 매크로는 이 확인을 풀 수 없어요');
+        // Turnstile은 상자 안에 그림자 DOM으로 그려서 iframe을 바로 찾을 수 없다 → 상자에 무언가 그려졌는지로 (최대 6초, 12-03: 15초 멈춤)
+        const box = await k.waitFor(() => {
+          const b = k.$('[data-captcha-box]');
+          return b && b.childElementCount > 0 && b;
+        }, 6000, '캡챠 상자').catch((e) => {
+          if (e instanceof Stopped) throw e;
+          return k.$('[data-captcha-box]');
+        });
+        if (box) {
+          box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          await k.wait(600);
+          k.mark(box, '결제 전 캡챠 (사람만 풀 수 있음)');
+        }
+        await k.wait(2500);
+        if (k.path().endsWith('/result')) return { blocked: false, final: '캡챠가 저절로 풀려 결제됐어요 (Turnstile이 이 브라우저를 사람으로 봄)' };
         // 매크로는 캡챠를 못 푼다 → 결제 화면을 떠나(화면의 캡챠 상자가 스스로 풀리지 않게) 가짜 토큰으로 결제를 다시 보내 봄
         await k.toSearch(1);
         ui.step('캡챠를 못 풀어 가짜 토큰으로 결제 재시도');
@@ -392,7 +447,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'card', rule: null, icon: '💳', title: '카드 돌려쓰기',
+    id: 'card', rule: null, defense: 'CARD', icon: '💳', title: '카드 돌려쓰기',
     what: '명의(계정)를 바꿔 가며 같은 카드 한 장으로 결제', expect: '한 카드에 붙는 명의 수 상한 → 결제 거절',
     async run(k, ui) {
       const card = `4000${String(Date.now()).slice(-11)}1`;
@@ -408,25 +463,46 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'jump', rule: null, icon: '🚧', title: '줄 안 서기',
-    what: '대기열을 건너뛰고 좌석 API를 바로 부름 (입장 토큰 없이·가짜 토큰)', expect: '입장 토큰 없음·위조 → 바로 거절',
+    id: 'jump', rule: null, defense: 'QUEUE_TOKEN', icon: '🚧', title: '줄 안 서기',
+    what: '대기열을 건너뛰고 좌석 화면 주소로 바로 들어감 → 안 되자 가짜 입장 토큰을 만들어 다시', expect: '입장 토큰 없음·위조 → 바로 거절',
     async run(k, ui) {
       await k.newAccount();
-      const runs = await k.apiGet(searchPath(k.o));
+      const runs = await k.apiGet(searchPath(k.o), { 'X-Search-Auto': '1' });
       const run = runs.find((r) => r.bookable);
       if (!run) return { blocked: false, final: '예매할 열차가 없어요' };
-      ui.step('줄 서지 않고 좌석 API 직행');
+      const seatsUrl = `/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`;
       const codes = [];
-      for (const [what, h] of [['토큰 없이', {}], ['가짜 토큰으로', { 'X-Queue-Token': 'fake-' + k.uuid() }]]) {
-        try {
-          await k.apiGet(`/api/v1/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`, h);
-          ui.log(`${what} 좌석표가 열렸어요`);
-        } catch (e) {
-          codes.push(errCode(e));
-          ui.block(`${what} 좌석표 → ${KO(e)}`, 'defense', errCode(e));
-        }
-        await k.wait(1500);
+      // 1) 줄을 건너뛰고 좌석 화면 주소를 직접 입력 (12-03: API만 불러 화면이 가만히 있었음)
+      ui.step('줄을 건너뛰고 좌석 화면 주소를 직접 입력');
+      await k.typeAddress(seatsUrl);
+      const guard = await k.waitFor(() => k.$$('span').find((x) => /줄 서기를 먼저 해야/.test(x.textContent)), 8000, '좌석 화면 안내').catch(() => null);
+      if (guard) k.mark(guard.closest('div') || guard, '입장 토큰이 없어 좌석표를 못 열어요');
+      await k.wait(1200);
+      ui.step('화면을 우회해 좌석 API를 토큰 없이 직접 부름');
+      try {
+        await k.apiGet(`/api/v1/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`);
+      } catch (e) {
+        codes.push(errCode(e));
+        ui.block(`입장 토큰 없이 좌석표 → ${KO(e)}`, 'defense', errCode(e));
       }
+      await k.wait(2600);
+      // 2) 가짜 입장 토큰을 만들어 다시 들어감 → 화면이 그 토큰으로 좌석표를 부르면 서버가 위조로 거절
+      ui.step('가짜 입장 토큰을 만들어 좌석 화면에 다시 들어감');
+      // 좌석 화면을 떠날 때 화면이 입장 토큰을 지우므로, 떠난 뒤에 가짜 토큰을 넣는다
+      k.navigate('/');
+      await k.wait(500);
+      k.savePass(run.runId, `fake-${k.uuid()}`, new Date(Date.now() + 10 * 60_000).toISOString());
+      await k.typeAddress(seatsUrl);
+      const notice = await k.waitFor(() => k.$$('span').find((x) => /순서가 끝났어요|토큰이 만료/.test(x.textContent)), 8000, '거절 안내').catch(() => null);
+      if (notice) k.mark(notice.closest('div') || notice, '가짜 입장 토큰 → 서버가 거절');
+      try {
+        await k.apiGet(`/api/v1/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`, { 'X-Queue-Token': `fake-${k.uuid()}` });
+      } catch (e) {
+        codes.push(errCode(e));
+        ui.block(`가짜 입장 토큰으로 좌석표 → ${KO(e)}`, 'defense', errCode(e));
+      }
+      await k.wait(1800);
+      k.clearPass(run.runId);
       return codes.length ? { blocked: true, final: `대기열을 건너뛴 요청은 바로 거절돼요 (${codes.join(' · ')})` } : { blocked: false, final: '줄 서지 않고 좌석표가 열렸어요' };
     },
   },
@@ -452,8 +528,13 @@ export const SCENARIOS = [
 ];
 
 export const SCENARIO_BY_ID = Object.fromEntries(SCENARIOS.map((s) => [s.id, s]));
-/** "전부 차례로": 가입 공장은 뺀다 (그 PC의 새 가입이 한동안 막혀 다음 시나리오가 못 돎) */
-export const ALL_ORDER = SCENARIOS.filter((s) => !s.solo).map((s) => s.id);
+/**
+ * "전부 차례로" (발표 영상, 12-03 팀 결정): 방어 층이 서로 다른 6가지를 예매 흐름 순서로 —
+ * 입장(줄 안 서기) → 매수(사재기) → 행동 속도(1초 만에) → 계정·기기(계정 돌려쓰기) → 결제 수단(카드 돌려쓰기) → 사람 확인(캡챠).
+ * 나머지는 마지막 카드에 글로만 (OTHERS). 가입 공장은 그 PC의 가입이 막혀 뺀다
+ */
+export const ALL_ORDER = ['jump', 'hoard', 'instant', 'multi', 'card', 'captcha'];
+export const OTHERS = ['pile', 'flip', 'fastclick', 'sameseat', 'regular', 'linear', 'headless'];
 export const RULE_KO = {
   FAST_CLICK: ['0.2초 미만 연속 요청', '연타'],
   SAME_SEAT_RETRY: ['같은 좌석 선점 반복 실패', '같은 좌석'],

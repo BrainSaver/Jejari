@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { get as apiGet, logout, restoreDevice, tokenClaims } from '../api/client.js';
-import { BLOCK_KIND, blockKind, cursor, cursorBlocked, makeKit, removeCursor, sleep, Stopped } from './macro/kit.js';
+import { BLOCK_KIND, blockKind, cursor, cursorBlocked, hideMark, makeKit, removeCursor, sleep, Stopped } from './macro/kit.js';
 import RiskLive from './macro/RiskLive.jsx';
-import { ALL_ORDER, SCENARIO_BY_ID } from './macro/scenarios.js';
+import { ALL_ORDER, OTHERS, SCENARIO_BY_ID } from './macro/scenarios.js';
 
 /**
  * 화면 매크로 — 이 탭 안에서 빨간 커서가 실제 화면을 눌러, 우리가 막는 방식 하나하나에 걸리는 모습을 보여 준다
@@ -30,6 +30,11 @@ const isMacroAccount = (email) => /^(macro|screen)[a-z0-9]+@loadtest\.example\.c
 
 export default function ScreenMacro() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // 다음 화면으로 넘어가면 빨간 네모를 바로 지운다 (12-03: 앞 화면 자리에 남아 있었음)
+  useEffect(() => {
+    hideMark();
+  }, [pathname]);
   const [run, setRun] = useState(null);
   const [stamp, setStamp] = useState(null); // 막힌 순간 화면 가운데 도장 {text, code, at}
   const ctl = useRef({ stop: false });
@@ -113,10 +118,36 @@ export default function ScreenMacro() {
     removeCursor();
     setRun(null);
   };
-  const lastBlockAt = run.blocks.length ? run.blocks[run.blocks.length - 1].at : 0;
+  const n = run.results.length + (done ? 0 : 1);
+  const restoredTo = typeof run.restored === 'string' && run.restored !== 'out' ? run.restored : null;
   return (
     <>
-      <RiskLive active={!done || !run.restored} target={sc?.rule} account={run.account} />
+      <RiskLive active={!done || !run.restored} target={sc?.rule || sc?.defense} account={run.account} codes={run.blocks.map((b) => b.code).filter(Boolean)} />
+      {run.outro && (
+        <div className="sm-intro outro" aria-hidden="true">
+          <div className="sm-intro-in">
+            <span className="sm-intro-ico">🛡</span>
+            <b>그 밖에도 이런 매크로를 막아요</b>
+            <ul className="sm-others">
+              {OTHERS.map((id) => SCENARIO_BY_ID[id]).map((x) => (
+                <li key={x.id}><span>{x.icon} {x.title}</span>{x.expect}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+      {/* 매크로마다 처음 몇 초: 이번 매크로가 무엇을 하고, 우리 방어 어디에 막히는지 (k6 영상처럼 화면 가운데 카드) */}
+      {run.intro && sc && (
+        <div className="sm-intro" key={`i${run.sc}`} aria-hidden="true">
+          <div className="sm-intro-in">
+            {run.list.length > 1 && <span className="sm-intro-n">{n} / {run.list.length}</span>}
+            <span className="sm-intro-ico">{sc.icon}</span>
+            <b>{sc.title}</b>
+            <p><span>이 매크로가 하는 일</span>{sc.what}</p>
+            <p className="exp"><span>보여 주는 방어</span>{sc.expect}</p>
+          </div>
+        </div>
+      )}
       {stamp && (
         <div className={'sm-stamp ' + stamp.kind} key={stamp.at} aria-hidden="true">
           <div className="sm-stamp-in">
@@ -127,62 +158,51 @@ export default function ScreenMacro() {
           </div>
         </div>
       )}
-      <div className={'sm-panel ' + run.status} role="status" aria-live="polite" key={lastBlockAt ? `b${lastBlockAt}` : 'p'}>
-        <div className="sm-head">
-          <b>🤖 화면 매크로</b>
-          <span className="sm-step">{run.status === 'running' ? run.step : run.status === 'blocked' ? '막혔어요' : run.status === 'stopped' ? '멈춤' : run.status === 'error' ? '오류' : '끝'}</span>
-          {done
-            ? <button type="button" onClick={close}>닫기</button>
-            : <button type="button" onClick={stopAll}>멈추기</button>}
+      {/* 화면 아래 자막: 지금 무엇을 하는지 */}
+      {!done && !run.intro && run.step && (
+        <div className="sm-cap" aria-hidden="true">
+          {sc && <span className="sm-cap-sc">{sc.icon} {sc.title}{run.list.length > 1 ? ` ${n}/${run.list.length}` : ''}</span>}
+          <span className="sm-cap-txt">{run.step}</span>
         </div>
-        {sc && (
-          <div className="sm-sc">
-            <span className="sm-sc-ico" aria-hidden="true">{sc.icon}</span>
-            <div>
-              <b>{sc.title}{run.list.length > 1 ? <span className="sm-sc-n"> {run.results.length + (done ? 0 : 1)}/{run.list.length}</span> : null}</b>
-              <span>{sc.what}</span>
-              <span className="sm-sc-exp">→ {sc.expect}</span>
-            </div>
+      )}
+      {/* 실행 중에는 작은 멈추기만 */}
+      {!done && (
+        <div className="sm-pill">
+          <span>🤖 화면 매크로 실행 중</span>
+          <button type="button" onClick={stopAll}>멈추기</button>
+        </div>
+      )}
+      {/* 끝나면 결과 카드 */}
+      {done && (
+        <div className={'sm-sum ' + run.status} role="dialog" aria-label="화면 매크로 결과">
+          <div className="sm-sum-head">
+            <b>🤖 화면 매크로 · {run.status === 'blocked' ? '막혔어요' : run.status === 'stopped' ? '멈춤' : run.status === 'error' ? '오류' : '끝'}</b>
+            <button type="button" onClick={close}>닫기</button>
           </div>
-        )}
-        {run.final && <div className="sm-final">{run.status === 'blocked' ? '🛑 ' : ''}{run.final}</div>}
-        {run.results.length > 0 && (run.list.length > 1 || done) && (
-          <ul className="sm-results">
-            {run.results.map((x) => (
-              <li key={x.id} className={x.blocked ? 'ok' : 'no'} title={x.final}>
-                <span aria-hidden="true">{SCENARIO_BY_ID[x.id]?.icon}</span> {SCENARIO_BY_ID[x.id]?.title} <b>{x.blocked ? '막힘' : x.error ? '오류' : '안 막힘'}</b>
-              </li>
-            ))}
-          </ul>
-        )}
-        {hu && (
-          <div className="sm-vs">
-            <span>🤖 매크로 <b>{run.seats}석</b></span>
-            {hu.done
-              ? (hu.got != null
-                ? <span>👥 일반 사람 {hu.people}명 중 <b>{hu.got}명</b>이 표 · <b>{hu.seats}석</b>{hu.stopped ? ' (멈춤)' : ''}</span>
-                : <span>👥 일반 사람 결과를 못 받았어요{hu.stopped ? ' (멈춤)' : ''}</span>)
-              : <span>👥 일반 사람 {hu.want}명이 같은 열차를 예매하는 중…</span>}
-          </div>
-        )}
-        {done && run.memberId && (
-          <a className="sm-replay" href={`/admin/cases?member=${encodeURIComponent(run.memberId)}`} target="_blank" rel="noopener">
-            ▶ 관리자 화면에서 이 매크로의 녹화 다시 보기
-          </a>
-        )}
-        {run.restored && (
-          <div className="sm-back">↩ {typeof run.restored === 'string' || run.restored === 'out' ? '매크로 계정에서 나와 ' : ''}원래 기기로 돌아왔어요{typeof run.restored === 'string' && run.restored !== 'out' ? <> · <b>{run.restored}</b>로 다시 로그인하세요</> : ''}</div>
-        )}
-        {run.blocks.length > 0 && (
-          <ul className="sm-blocks">
-            {run.blocks.slice(-4).map((b) => (
-              <li key={b.at} className={b.kind + (b.at === lastBlockAt ? ' new' : '')}>
-                <b>{BLOCK_KIND[b.kind][0]} {BLOCK_KIND[b.kind][1]}</b>{b.code ? <code>{b.code}</code> : null} · {b.text}
-              </li>
-            ))}
-          </ul>
-        )}
-        <ol className="sm-log">{run.lines.slice(-6).map((l, i) => <li key={i}>{l}</li>)}</ol>
+          {run.final && <div className="sm-final">{run.status === 'blocked' ? '🛑 ' : ''}{run.final}</div>}
+          {run.results.length > 0 && (
+            <ul className="sm-results">
+              {run.results.map((x) => (
+                <li key={x.id} className={x.blocked ? 'ok' : 'no'} title={x.final}>
+                  <span aria-hidden="true">{SCENARIO_BY_ID[x.id]?.icon}</span> {SCENARIO_BY_ID[x.id]?.title} <b>{x.blocked ? '막힘' : x.error ? '오류' : '안 막힘'}</b>
+                </li>
+              ))}
+            </ul>
+          )}
+          {hu?.done && hu.got != null && <div className="sm-vs">👥 일반 사람 {hu.people}명 중 <b>{hu.got}명</b>이 표 · 매크로 {run.seats}석</div>}
+          {run.memberId && (
+            <a className="sm-replay" href={`/admin/cases?member=${encodeURIComponent(run.memberId)}`} target="_blank" rel="noopener">▶ 관리자 화면에서 이 매크로의 녹화 다시 보기</a>
+          )}
+          {run.restored
+            ? <div className="sm-back">↩ 매크로 계정에서 나와 원래 기기로 돌아왔어요{restoredTo ? <> · <b>{restoredTo}</b>로 다시 로그인하세요</> : ''}</div>
+            : <div className="sm-back wait">곧 원래 기기·계정으로 돌아가요…</div>}
+        </div>
+      )}
+      {/* 화면 읽기 프로그램·시험 스크립트용 진행 기록 (화면에는 안 보임) */}
+      <div className="sm-sr" role="status" aria-live="polite" data-status={run.status} data-restored={run.restored ? '1' : ''}>
+        {run.final ? `${run.final}. ` : ''}{run.results.map((x) => `${SCENARIO_BY_ID[x.id]?.title} ${x.blocked ? '막힘' : '안 막힘'}`).join(', ')}
+        {run.restored ? ' 원래 기기로 돌아왔어요.' : ''}
+        <ol>{run.lines.slice(-3).map((l, i) => <li key={i}>{l}</li>)}</ol>
       </div>
     </>
   );
@@ -226,8 +246,10 @@ async function engine(o, list, navigate, ctl, patch, showStamp) {
       const sc = SCENARIO_BY_ID[id];
       if (!sc) continue;
       if (ctl.stop) throw new Stopped();
-      patch(() => ({ sc: id, final: null, account: null }));
+      patch(() => ({ sc: id, final: null, account: null, intro: true, step: '' }));
       log(`━━ ${sc.icon} ${sc.title}: ${sc.what}`);
+      await sleep(3000); // 소개 카드를 잠깐 보여 준다
+      patch(() => ({ intro: false }));
       const k = makeKit(o, ctl, ui, navigate);
       let res;
       try {
@@ -244,10 +266,14 @@ async function engine(o, list, navigate, ctl, patch, showStamp) {
       anyBlocked ||= res.blocked;
       patch((r) => ({ final: res.final, results: [...r.results, { id, ...res }] }));
       if (list.length > 1 && id !== list[list.length - 1]) {
-        await sleep(3500); // 결과를 잠깐 보여 주고 다음 시나리오
+        await sleep(1500); // 결과를 잠깐 보여 주고 다음 시나리오
       }
     }
     if (list.length > 1) {
+      // 마지막: 화면으로 안 보여 준 방어를 글로만 (연타·같은 좌석·일정 간격·순간이동 마우스·화면 없는 봇)
+      patch(() => ({ outro: true, step: '' }));
+      await sleep(6500);
+      patch(() => ({ outro: false }));
       patch((r) => {
         const n = r.results.filter((x) => x.blocked).length;
         return { status: n ? 'blocked' : 'done', final: `${r.results.length}가지 매크로 중 ${n}가지가 막혔어요` };
