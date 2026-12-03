@@ -230,7 +230,16 @@ export function makeKit(o, ctl, ui, navigate) {
       return;
     }
     el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: style.steps === 'fast' ? 'auto' : 'smooth' });
-    await sleep(style.steps === 'fast' ? 60 : 450);
+    // 스크롤이 다 끝날 때까지 (칸 위치가 더 안 바뀔 때까지, 최대 1.5초). 12-03: 멀리 내려가는 동안 커서가 먼저 가서
+    // 카드번호 칸·커서가 화면 밖에 있었다
+    let last = el.getBoundingClientRect().top;
+    let still = 0;
+    for (let t = 0; t < 1500 && still < 3; t += 50) {
+      await sleep(50);
+      const top = el.getBoundingClientRect().top;
+      still = Math.abs(top - last) < 0.5 ? still + 1 : 0;
+      last = top;
+    }
   };
   const click = async (el, what) => {
     check();
@@ -287,8 +296,8 @@ export function makeKit(o, ctl, ui, navigate) {
     await sleep(260);
     return true;
   };
-  const type = async (el, text, perKey) => {
-    await click(el);
+  const type = async (el, text, perKey, what) => {
+    await click(el, what);
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
     for (let i = 1; i <= text.length; i++) {
       check();
@@ -519,7 +528,7 @@ export function makeKit(o, ctl, ui, navigate) {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(cn, '');
       cn.dispatchEvent(new Event('input', { bubbles: true }));
-      await type(cn, card);
+      await type(cn, card, undefined, `카드번호 입력 (···· ${card.slice(-4)})`);
       ui.log(`카드 ···· ${card.slice(-4)} 직접 입력`);
     }
     // 사람은 결제 화면을 읽고 누른다. 그 사이 행동 로그·화면 녹화가 서버에 닿아 결제 직전 점수 계산(RiskScoreNow)이 본다
