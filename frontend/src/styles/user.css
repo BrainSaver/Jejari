@@ -746,7 +746,7 @@ body.rl-on .user{padding-right:324px}
 /* ---- 화면 매크로 화면 정리 (12-03): 로그 창 대신 소개 카드 · 빨간 네모 · 아래 자막 · 멈추기 알약 · 결과 카드 ---- */
 .sm-intro{position:fixed;inset:0;z-index:2147483645;display:grid;place-items:center;pointer-events:none;background:rgba(8,14,24,.35)}
 .sm-intro-in{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:min(640px,calc(100vw - 40px));background:#0f1a28;color:#e8eef7;border:3px solid #e11d2e;border-radius:20px;
-  padding:22px 30px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.5);animation:sm-intro 4.2s ease both}
+  padding:22px 30px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.5);animation:sm-intro 3s ease both}
 .sm-intro-n{font-weight:800;font-size:14px;color:#9fb3cc;letter-spacing:.06em}
 .sm-intro-ico{font-size:52px;line-height:1}
 .sm-intro-in b{font-size:30px;font-weight:900}
@@ -790,3 +790,18 @@ body.rl-on .sm-cap{left:calc(50% - 162px)}
 .sm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 @media (max-width:600px){.sm-cap{bottom:70px}.sm-cap-txt{font-size:14px}.sm-intro-in b{font-size:24px}}
 @media (prefers-reduced-motion:reduce){.sm-intro-in,#__screen_macro_mark.show{animation:none}}
+
+/* 12-03 둘째: 마지막 "그 밖에도" 카드 · 사이드바 스크롤 · 9번 점수 칸 · 10~13 즉시 거절 방어 */
+.sm-intro.outro .sm-intro-in{animation-duration:6.5s;max-width:min(980px,calc(100vw - 40px))}
+.sm-others li{font-size:13.5px}
+.sm-others{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left}
+.sm-others li{display:flex;flex-direction:column;gap:1px;font-size:15px;color:#ffb4bb;font-weight:700;background:rgba(255,255,255,.06);border-radius:10px;padding:8px 12px}
+.sm-others li span{color:#fff;font-size:16px;font-weight:900}
+.rl-scroll{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;padding-right:2px;pointer-events:none}
+.rl-scroll .rl-rules{justify-content:flex-start}
+.rl-rule.rl-extras ul{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:11.5px}
+.rl-rule.rl-extras li{display:flex;justify-content:space-between;gap:6px;color:#dbe6f3}
+.rl-rule.rl-extras li b{color:#fbbf24;font-variant-numeric:tabular-nums}
+.rl-rule.rl-extras p{margin:4px 0 0;color:#8ea3bd;font-size:11.5px}
+.rl-rule.rl-def .rl-meta{margin-top:3px}
+.rl-rule.rl-def.hit .rl-meta span:first-child{font:800 11px/1.3 ui-monospace,Consolas,monospace;color:#fff}

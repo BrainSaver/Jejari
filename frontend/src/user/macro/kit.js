@@ -61,6 +61,9 @@ export function removeCursor() {
  */
 const MARK_ID = '__screen_macro_mark';
 let markTimer = null;
+export function hideMark() {
+  document.getElementById(MARK_ID)?.classList.remove('show');
+}
 export function markEl(el, label) {
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return;
@@ -165,8 +168,9 @@ export function makeKit(o, ctl, ui, navigate) {
     const ny = dist ? dx / dist : 0;
     const c1 = { x: from.x + dx * rand(0.2, 0.4) + nx * bend * rand(0.5, 1), y: from.y + dy * rand(0.2, 0.4) + ny * bend * rand(0.5, 1) };
     const c2 = { x: from.x + dx * rand(0.6, 0.85) + nx * bend * rand(0.1, 0.5), y: from.y + dy * rand(0.6, 0.85) + ny * bend * rand(0.1, 0.5) };
-    const ms = Math.max(300, 300 + dist * rand(0.9, 1.6));
-    const steps = Math.max(14, Math.round(ms / 16));
+    // 12-03 "마우스가 너무 느리다" → 두 배 빠르게. 모의 계산에서 촘촘한 녹화 기준 예매 한 번에 기계 직선 0.75번(문턱 8)이라 보안을 끄지 않아도 됨
+    const ms = Math.max(160, 140 + dist * rand(0.35, 0.6));
+    const steps = Math.max(10, Math.round(ms / 16));
     const over = { x: x + rand(-6, 6), y: y + rand(-5, 5) };
     const amp = rand(8, 14);
     const per = rand(70, 130);
@@ -213,15 +217,29 @@ export function makeKit(o, ctl, ui, navigate) {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2 + (style.mouse === 'human' ? rand(-r.width / 6, r.width / 6) : 0), y: r.top + r.height / 2 + (style.mouse === 'human' ? rand(-r.height / 6, r.height / 6) : 0) };
   };
+  /**
+   * 누를 칸이 화면에 다 보이게 부드럽게 스크롤 (아래 자막·오른쪽 패널에 가리지 않는 곳까지).
+   * 12-03: 카드번호 칸처럼 아래쪽 칸이 반만 보인 채 입력됐다
+   */
+  const reveal = async (el) => {
+    const r = el.getBoundingClientRect();
+    const safeTop = 80;
+    const safeBottom = innerHeight - 110; // 아래 자막 자리
+    if (r.top >= safeTop && r.bottom <= safeBottom) {
+      await sleep(style.steps === 'fast' ? 20 : 80);
+      return;
+    }
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: style.steps === 'fast' ? 'auto' : 'smooth' });
+    await sleep(style.steps === 'fast' ? 60 : 450);
+  };
   const click = async (el, what) => {
     check();
     if (!shown(el) && el.dataset?.rec) el = $$(`[data-rec="${el.dataset.rec}"]`).find(shown) || el;
-    el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    await sleep(style.steps === 'fast' ? 40 : 220);
+    await reveal(el);
     if (what) markEl(el, what);
     const { x, y } = center(el);
     await moveTo(x, y);
-    if (style.mouse === 'human') await sleep(rand(90, 260));
+    if (style.mouse === 'human') await sleep(rand(40, 120));
     const c = cursor();
     c.classList.add('down');
     const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window, detail: 1, pointerType: 'mouse' };
@@ -232,7 +250,7 @@ export function makeKit(o, ctl, ui, navigate) {
     el.dispatchEvent(new PointerEvent('click', opts));
     setTimeout(() => c.classList.remove('down'), 140);
     if (what) ui.log(`클릭: ${what}`);
-    await sleep(style.steps === 'fast' ? 60 : rand(300, 650));
+    await sleep(style.steps === 'fast' ? 60 : rand(150, 300));
   };
   /** 누르는 모양만 (요청은 시나리오가 따로 보냄: 연타·일정 간격처럼 요청 시각을 정확히 맞춰야 할 때) */
   const tap = async (el) => {
@@ -276,7 +294,7 @@ export function makeKit(o, ctl, ui, navigate) {
       check();
       setter.call(el, text.slice(0, i));
       el.dispatchEvent(new Event('input', { bubbles: true }));
-      await sleep(perKey ?? (style.steps === 'fast' ? 8 : rand(35, 90)));
+      await sleep(perKey ?? (style.steps === 'fast' ? 8 : rand(15, 40)));
     }
   };
   /** 화면이 바뀔 때까지 (조건 함수가 값을 돌려줄 때까지) */
@@ -457,7 +475,7 @@ export function makeKit(o, ctl, ui, navigate) {
     for (const s of free) await click(s, null);
     ui.log(`좌석 ${need}석 고름`);
     // 사람은 좌석표를 보고 고르는 데 몇 초가 걸린다. fast는 1초 안에 (INHUMAN_STEP)
-    if (style.steps === 'human') await wait(rand(1800, 2800));
+    if (style.steps === 'human') await wait(rand(1200, 1600)); // 1초는 넘게 (INHUMAN_STEP)
     hb = holdBtn();
     const w1 = watchCodes();
     await click(hb, '이 좌석 잡기');
@@ -489,7 +507,7 @@ export function makeKit(o, ctl, ui, navigate) {
       ui.log(`카드 ···· ${card.slice(-4)} 직접 입력`);
     }
     // 사람은 결제 화면을 읽고 누른다. 그 사이 행동 로그·화면 녹화가 서버에 닿아 결제 직전 점수 계산(RiskScoreNow)이 본다
-    if (style.steps === 'human') await wait(rand(3500, 5000));
+    if (style.steps === 'human') await wait(rand(2200, 2800));
     const w = watchCodes();
     await click(button(/결제하기$/) || pay, '결제하기');
     let seen = '';
@@ -535,6 +553,24 @@ export function makeKit(o, ctl, ui, navigate) {
   };
 
   /** 산 표를 그 자리에서 취소 (사고 바로 취소 시나리오·끝난 뒤 돌려주기) */
+  /** 화면에서 직접 취소: 예매 내역 → 그 표의 [취소] → 취소 시트 → [취소하기] 두 번 */
+  const cancelOnScreen = async (reservationId, label = '') => {
+    ui.step(`방금 산 표 바로 취소${label ? ` (${label})` : ''}: 예매 내역으로`);
+    navigate('/reservations');
+    const btn = await waitFor(() => button(/^취소$/), 15000, '예매 내역의 [취소]');
+    await sleep(500);
+    await click(btn, '이 표 취소');
+    const go = await waitFor(() => button(/^취소하기$/), 15000, '취소 시트');
+    await sleep(600);
+    await click(go, '취소하기');
+    const again = await waitFor(() => button(/한 번 더 누르면 취소돼요/), 5000, '한 번 더 확인');
+    await click(again, '한 번 더 눌러 확정');
+    await waitFor(() => /취소했어요/.test(document.body.textContent), 15000, '취소 완료');
+    ui.log(`↩ 결제 직후 화면에서 취소${label ? ` (${label})` : ''}`);
+    const i = paidIds.indexOf(String(reservationId));
+    if (i >= 0) paidIds.splice(i, 1);
+    await sleep(900);
+  };
   const cancel = async (reservationId) => {
     await apiPost(`/api/v1/reservations/${reservationId}/cancel`);
     const i = paidIds.indexOf(String(reservationId));
@@ -565,7 +601,7 @@ export function makeKit(o, ctl, ui, navigate) {
 
   return {
     o, ctl, style, check, wait, sleep, moveTo, click, tap, jumpClick, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
-    newAccount, signup, buyOnce, payHere, cancel, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
+    newAccount, signup, buyOnce, payHere, cancel, cancelOnScreen, mark: markEl, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
     restoreDevice, logout, tokenClaims,
   };
 }

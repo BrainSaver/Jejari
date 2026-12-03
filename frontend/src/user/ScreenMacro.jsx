@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { get as apiGet, logout, restoreDevice, tokenClaims } from '../api/client.js';
-import { BLOCK_KIND, blockKind, cursor, cursorBlocked, makeKit, removeCursor, sleep, Stopped } from './macro/kit.js';
+import { BLOCK_KIND, blockKind, cursor, cursorBlocked, hideMark, makeKit, removeCursor, sleep, Stopped } from './macro/kit.js';
 import RiskLive from './macro/RiskLive.jsx';
-import { ALL_ORDER, SCENARIO_BY_ID } from './macro/scenarios.js';
+import { ALL_ORDER, OTHERS, SCENARIO_BY_ID } from './macro/scenarios.js';
 
 /**
  * 화면 매크로 — 이 탭 안에서 빨간 커서가 실제 화면을 눌러, 우리가 막는 방식 하나하나에 걸리는 모습을 보여 준다
@@ -30,6 +30,11 @@ const isMacroAccount = (email) => /^(macro|screen)[a-z0-9]+@loadtest\.example\.c
 
 export default function ScreenMacro() {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // 다음 화면으로 넘어가면 빨간 네모를 바로 지운다 (12-03: 앞 화면 자리에 남아 있었음)
+  useEffect(() => {
+    hideMark();
+  }, [pathname]);
   const [run, setRun] = useState(null);
   const [stamp, setStamp] = useState(null); // 막힌 순간 화면 가운데 도장 {text, code, at}
   const ctl = useRef({ stop: false });
@@ -117,7 +122,20 @@ export default function ScreenMacro() {
   const restoredTo = typeof run.restored === 'string' && run.restored !== 'out' ? run.restored : null;
   return (
     <>
-      <RiskLive active={!done || !run.restored} target={sc?.rule} account={run.account} />
+      <RiskLive active={!done || !run.restored} target={sc?.rule || sc?.defense} account={run.account} codes={run.blocks.map((b) => b.code).filter(Boolean)} />
+      {run.outro && (
+        <div className="sm-intro outro" aria-hidden="true">
+          <div className="sm-intro-in">
+            <span className="sm-intro-ico">🛡</span>
+            <b>그 밖에도 이런 매크로를 막아요</b>
+            <ul className="sm-others">
+              {OTHERS.map((id) => SCENARIO_BY_ID[id]).map((x) => (
+                <li key={x.id}><span>{x.icon} {x.title}</span>{x.expect}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
       {/* 매크로마다 처음 몇 초: 이번 매크로가 무엇을 하고, 우리 방어 어디에 막히는지 (k6 영상처럼 화면 가운데 카드) */}
       {run.intro && sc && (
         <div className="sm-intro" key={`i${run.sc}`} aria-hidden="true">
@@ -230,7 +248,7 @@ async function engine(o, list, navigate, ctl, patch, showStamp) {
       if (ctl.stop) throw new Stopped();
       patch(() => ({ sc: id, final: null, account: null, intro: true, step: '' }));
       log(`━━ ${sc.icon} ${sc.title}: ${sc.what}`);
-      await sleep(4200); // 소개 카드를 잠깐 보여 준다
+      await sleep(3000); // 소개 카드를 잠깐 보여 준다
       patch(() => ({ intro: false }));
       const k = makeKit(o, ctl, ui, navigate);
       let res;
@@ -248,10 +266,14 @@ async function engine(o, list, navigate, ctl, patch, showStamp) {
       anyBlocked ||= res.blocked;
       patch((r) => ({ final: res.final, results: [...r.results, { id, ...res }] }));
       if (list.length > 1 && id !== list[list.length - 1]) {
-        await sleep(3500); // 결과를 잠깐 보여 주고 다음 시나리오
+        await sleep(1500); // 결과를 잠깐 보여 주고 다음 시나리오
       }
     }
     if (list.length > 1) {
+      // 마지막: 화면으로 안 보여 준 방어를 글로만 (연타·같은 좌석·일정 간격·순간이동 마우스·화면 없는 봇)
+      patch(() => ({ outro: true, step: '' }));
+      await sleep(6500);
+      patch(() => ({ outro: false }));
       patch((r) => {
         const n = r.results.filter((x) => x.blocked).length;
         return { status: n ? 'blocked' : 'done', final: `${r.results.length}가지 매크로 중 ${n}가지가 막혔어요` };
