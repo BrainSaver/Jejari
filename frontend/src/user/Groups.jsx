@@ -58,6 +58,10 @@ const msgOf = (e) => MESSAGES[e?.code] || e?.message;
 
 const blank = () => ({ name: '', phone: '', noPhone: false, passengerType: 'ADULT' });
 
+// 서버 GroupApplyService.NAME과 같은 규칙. 제출 전에 몇 번 칸이 틀렸는지 알려 주려고 화면에서도 한 번 본다
+const NAME_RE = /^[\p{L}\p{M}][\p{L}\p{M} ·.'\-]{0,48}[\p{L}\p{M}.]$|^\p{L}$/u;
+const badName = (s) => !NAME_RE.test((s || '').trim());
+
 export default function Groups() {
   const [params] = useSearchParams();
   const runId = params.get('run');
@@ -129,7 +133,8 @@ function ApplyCard({ runId, from, to, onApplied }) {
     get(`/api/v1/runs/${runId}?from=${from}&to=${to}`).then(setRun).catch(setMsg);
   }, [runId, from, to]);
   useEffect(() => {
-    if (myName && !rep.name) setRep((r) => ({ ...r, name: myName }));
+    // /api/v1/me 이름은 가린 값(홍*동)이라 그대로 넣으면 서버 이름 검사에 걸린다. 가린 이름은 채우지 않는다
+    if (myName && !myName.includes('*') && !rep.name) setRep((r) => ({ ...r, name: myName }));
   }, [myName]);
 
   const total = rows.length + 1;
@@ -144,6 +149,15 @@ function ApplyCard({ runId, from, to, onApplied }) {
 
   const submit = async () => {
     setMsg(null);
+    if (badName(rep.name)) {
+      setMsg({ message: '대표자 이름을 실제 이름으로 적어 주세요 (기호·숫자는 쓸 수 없어요).' });
+      return;
+    }
+    const bad = rows.map((r, i) => (badName(r.name) ? i + 2 : null)).filter((n) => n != null);
+    if (bad.length) {
+      setMsg({ message: `${bad.slice(0, 5).join(', ')}${bad.length > 5 ? ' 외' : ''}번 탑승자 이름을 확인해 주세요 (비었거나 기호·숫자가 있어요).` });
+      return;
+    }
     setBusy(true);
     try {
       const passengers = [
