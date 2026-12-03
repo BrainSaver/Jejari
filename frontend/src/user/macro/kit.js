@@ -1,5 +1,5 @@
 import { get as apiGet, logout, memberLogin, post as apiPost, restoreDevice, subscribeRequestLog, switchToFreshDevice, tokenClaims } from '../../api/client.js';
-import { loadPass } from '../../lib/pass.js';
+import { clearPass, loadPass, savePass } from '../../lib/pass.js';
 import { seoulToday } from '../../lib/time.js';
 
 /**
@@ -295,6 +295,34 @@ export function makeKit(o, ctl, ui, navigate) {
     setTimeout(() => c.classList.remove('down'), 120);
     await sleep(260);
     return true;
+  };
+  /**
+   * 가짜 주소창에 주소를 직접 입력하는 장면 (키오스크 촬영엔 진짜 주소창이 없어서). 다 치면 그 주소로 이동
+   */
+  const typeAddress = async (to) => {
+    let bar = document.getElementById('__screen_macro_addr');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = '__screen_macro_addr';
+      bar.innerHTML = '<span class="lock">🔒</span><span class="url"></span><span class="caret"></span>';
+      document.body.appendChild(bar);
+    }
+    const url = bar.querySelector('.url');
+    const full = location.host + to;
+    url.textContent = '';
+    bar.classList.add('show');
+    await moveTo(innerWidth / 2 - 200, 40);
+    for (let i = 1; i <= full.length; i++) {
+      check();
+      url.textContent = full.slice(0, i);
+      await sleep(i < location.host.length ? 8 : 28);
+    }
+    await sleep(500);
+    bar.classList.add('enter');
+    await sleep(250);
+    navigate(to);
+    await sleep(700);
+    bar.classList.remove('show', 'enter');
   };
   const type = async (el, text, perKey, what) => {
     await click(el, what);
@@ -626,7 +654,7 @@ export function makeKit(o, ctl, ui, navigate) {
 
   return {
     o, ctl, style, check, wait, sleep, moveTo, click, tap, jumpClick, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
-    newAccount, signup, buyOnce, payHere, cancel, cancelOnScreen, mark: markEl, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
+    newAccount, signup, buyOnce, payHere, cancel, cancelOnScreen, mark: markEl, typeAddress, navigate, savePass, clearPass, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
     restoreDevice, logout, tokenClaims,
   };
 }

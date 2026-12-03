@@ -464,24 +464,45 @@ export const SCENARIOS = [
   },
   {
     id: 'jump', rule: null, defense: 'QUEUE_TOKEN', icon: '🚧', title: '줄 안 서기',
-    what: '대기열을 건너뛰고 좌석 API를 바로 부름 (입장 토큰 없이·가짜 토큰)', expect: '입장 토큰 없음·위조 → 바로 거절',
+    what: '대기열을 건너뛰고 좌석 화면 주소로 바로 들어감 → 안 되자 가짜 입장 토큰을 만들어 다시', expect: '입장 토큰 없음·위조 → 바로 거절',
     async run(k, ui) {
       await k.newAccount();
-      const runs = await k.apiGet(searchPath(k.o));
+      const runs = await k.apiGet(searchPath(k.o), { 'X-Search-Auto': '1' });
       const run = runs.find((r) => r.bookable);
       if (!run) return { blocked: false, final: '예매할 열차가 없어요' };
-      ui.step('줄 서지 않고 좌석 API 직행');
+      const seatsUrl = `/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`;
       const codes = [];
-      for (const [what, h] of [['토큰 없이', {}], ['가짜 토큰으로', { 'X-Queue-Token': 'fake-' + k.uuid() }]]) {
-        try {
-          await k.apiGet(`/api/v1/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`, h);
-          ui.log(`${what} 좌석표가 열렸어요`);
-        } catch (e) {
-          codes.push(errCode(e));
-          ui.block(`${what} 좌석표 → ${KO(e)}`, 'defense', errCode(e));
-        }
-        await k.wait(1500);
+      // 1) 줄을 건너뛰고 좌석 화면 주소를 직접 입력 (12-03: API만 불러 화면이 가만히 있었음)
+      ui.step('줄을 건너뛰고 좌석 화면 주소를 직접 입력');
+      await k.typeAddress(seatsUrl);
+      const guard = await k.waitFor(() => k.$$('span').find((x) => /줄 서기를 먼저 해야/.test(x.textContent)), 8000, '좌석 화면 안내').catch(() => null);
+      if (guard) k.mark(guard.closest('div') || guard, '입장 토큰이 없어 좌석표를 못 열어요');
+      await k.wait(1200);
+      ui.step('화면을 우회해 좌석 API를 토큰 없이 직접 부름');
+      try {
+        await k.apiGet(`/api/v1/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`);
+      } catch (e) {
+        codes.push(errCode(e));
+        ui.block(`입장 토큰 없이 좌석표 → ${KO(e)}`, 'defense', errCode(e));
       }
+      await k.wait(2600);
+      // 2) 가짜 입장 토큰을 만들어 다시 들어감 → 화면이 그 토큰으로 좌석표를 부르면 서버가 위조로 거절
+      ui.step('가짜 입장 토큰을 만들어 좌석 화면에 다시 들어감');
+      // 좌석 화면을 떠날 때 화면이 입장 토큰을 지우므로, 떠난 뒤에 가짜 토큰을 넣는다
+      k.navigate('/');
+      await k.wait(500);
+      k.savePass(run.runId, `fake-${k.uuid()}`, new Date(Date.now() + 10 * 60_000).toISOString());
+      await k.typeAddress(seatsUrl);
+      const notice = await k.waitFor(() => k.$$('span').find((x) => /순서가 끝났어요|토큰이 만료/.test(x.textContent)), 8000, '거절 안내').catch(() => null);
+      if (notice) k.mark(notice.closest('div') || notice, '가짜 입장 토큰 → 서버가 거절');
+      try {
+        await k.apiGet(`/api/v1/runs/${run.runId}/seats?from=${k.o.from}&to=${k.o.to}`, { 'X-Queue-Token': `fake-${k.uuid()}` });
+      } catch (e) {
+        codes.push(errCode(e));
+        ui.block(`가짜 입장 토큰으로 좌석표 → ${KO(e)}`, 'defense', errCode(e));
+      }
+      await k.wait(1800);
+      k.clearPass(run.runId);
       return codes.length ? { blocked: true, final: `대기열을 건너뛴 요청은 바로 거절돼요 (${codes.join(' · ')})` } : { blocked: false, final: '줄 서지 않고 좌석표가 열렸어요' };
     },
   },

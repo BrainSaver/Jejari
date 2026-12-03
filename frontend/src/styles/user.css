@@ -815,3 +815,12 @@ body.rl-on .sm-cap{left:calc(50% - 162px)}
 .rl-more li.hit{background:rgba(225,29,46,.25);color:#fff}
 .rl-more li.target{outline:2px solid #f59e0b}
 .rl-rule .rl-name{font-size:13.5px}
+
+/* 12-03 넷째: 줄 안 서기 — 가짜 주소창 (키오스크 촬영엔 진짜 주소창이 없음) */
+#__screen_macro_addr{position:fixed;left:50%;top:14px;transform:translate(-50%,-140%);z-index:2147483646;display:flex;align-items:center;gap:8px;min-width:min(760px,calc(100vw - 360px));
+  background:#fff;color:#1f2937;border:3px solid #e11d2e;border-radius:999px;padding:10px 18px;font:600 17px/1.2 ui-monospace,Consolas,monospace;box-shadow:0 12px 30px rgba(0,0,0,.35);transition:transform .35s ease}
+#__screen_macro_addr.show{transform:translate(-50%,0)}
+#__screen_macro_addr.enter{box-shadow:0 0 0 6px rgba(225,29,46,.3),0 12px 30px rgba(0,0,0,.35)}
+#__screen_macro_addr .caret{width:2px;height:20px;background:#e11d2e;animation:sm-caret 1s steps(1) infinite}
+@keyframes sm-caret{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){#__screen_macro_addr{transition:none}#__screen_macro_addr .caret{animation:none}}
