@@ -199,11 +199,11 @@ export const SCENARIOS = [
     id: 'multi', rule: 'MULTI_ACCOUNT_SYNC', icon: '👥', title: '계정 돌려쓰기',
     what: '한 기기에서 계정 A로 좌석을 잡고, 바로 계정 B로 바꿔 또 잡음', expect: '같은 기기의 두 계정이 60초 안에 선점 → 케이스 → 결제 멈춤',
     async run(k, ui) {
-      await k.newAccount({ name: '계정A' });
+      await k.newAccount({ name: '계정A', show: true });
       const a = await k.buyOnce({ label: '계정 A 좌석 잡기', stopAt: 'pay' });
       if (a.result !== 'held') return { blocked: false, final: `계정 A가 좌석을 못 잡았어요 (${a.result})` };
       ui.step('같은 기기에서 계정 B로 바꾸기');
-      await k.newAccount({ fresh: false, name: '계정B', quick: true });
+      await k.newAccount({ fresh: false, name: '계정B', quick: true, show: true });
       return done(await untilBlocked(k, ui, { label: '계정 B 예매', first: a.id }), caseFinal('같은 기기 여러 계정 동시 선점(MULTI_ACCOUNT_SYNC)'), '계정을 바꿔 잡아도 결제가 됐어요');
     },
   },
@@ -298,7 +298,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'instant', rule: 'INHUMAN_STEP', icon: '🚀', title: '순간 클릭 매크로',
+    id: 'instant', rule: 'INHUMAN_STEP', icon: '🚀', title: '1초 만에 결제하는 매크로',
     what: '좌석표 → 선점, 선점 → 결제를 1초 안에', expect: '1시간 안 두 번째부터 점수를 기다리지 않고 그 자리에서 거절',
     async run(k, ui) {
       k.style.mouse = 'linear-fast';
@@ -374,7 +374,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'captcha', rule: null, defense: 'CAPTCHA', icon: '🐢', title: '느린 마우스 매크로 (캡챠)',
+    id: 'captcha', rule: null, defense: 'CAPTCHA', icon: '🐢', title: '사람 흉내 매크로 (캡챠)',
     what: '사람처럼 천천히·곡선으로 움직여 점수 규칙을 피함 → 결제 직전 캡챠를 못 풀어 가짜 토큰을 보냄', expect: '새 계정은 결제 전 캡챠 → 3번 틀리면 잡은 좌석도 풀림',
     async run(k, ui) {
       // 캡챠는 켜 두면 모든 새 계정(팀원 테스트 포함)이 결제 직전에 풀어야 해서, 이 시나리오 동안만 관리자 권한으로 켜고 끝나면 되돌린다 (12-02 팀 결정)
@@ -405,19 +405,20 @@ export const SCENARIOS = [
         const rid = k.path().split('/')[2];
         // 캡챠 상자가 다 뜰 때까지 보여 준다 (12-03: 로딩 중에 떠나 상자가 안 보였음)
         ui.step('결제 전 캡챠가 떴어요 — 매크로는 이 확인을 풀 수 없어요');
-        try {
-          await k.waitFor(() => {
-            const f = k.$('iframe[src*="challenges.cloudflare.com"]');
-            const r = f && f.getBoundingClientRect();
-            return r && r.width > 100 && r.height > 40;
-          }, 15000, '캡챠 상자');
-          const f = k.$('iframe[src*="challenges.cloudflare.com"]');
-          f.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          k.mark(f, '결제 전 캡챠 (사람만 풀 수 있음)');
-        } catch (e) {
+        // Turnstile은 상자 안에 그림자 DOM으로 그려서 iframe을 바로 찾을 수 없다 → 상자에 무언가 그려졌는지로 (최대 6초, 12-03: 15초 멈춤)
+        const box = await k.waitFor(() => {
+          const b = k.$('[data-captcha-box]');
+          return b && b.childElementCount > 0 && b;
+        }, 6000, '캡챠 상자').catch((e) => {
           if (e instanceof Stopped) throw e;
+          return k.$('[data-captcha-box]');
+        });
+        if (box) {
+          box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          await k.wait(600);
+          k.mark(box, '결제 전 캡챠 (사람만 풀 수 있음)');
         }
-        await k.wait(3500);
+        await k.wait(2500);
         if (k.path().endsWith('/result')) return { blocked: false, final: '캡챠가 저절로 풀려 결제됐어요 (Turnstile이 이 브라우저를 사람으로 봄)' };
         // 매크로는 캡챠를 못 푼다 → 결제 화면을 떠나(화면의 캡챠 상자가 스스로 풀리지 않게) 가짜 토큰으로 결제를 다시 보내 봄
         await k.toSearch(1);
@@ -507,12 +508,12 @@ export const SCENARIOS = [
 
 export const SCENARIO_BY_ID = Object.fromEntries(SCENARIOS.map((s) => [s.id, s]));
 /**
- * "전부 차례로" (발표 영상, 12-03 팀 결정): 방어 층이 서로 다른 5가지를 예매 흐름 순서로 —
- * 입장(줄 안 서기) → 행동 속도(1초 만에) → 계정·기기(계정 돌려쓰기) → 결제 수단(카드 돌려쓰기) → 사람 확인(캡챠).
+ * "전부 차례로" (발표 영상, 12-03 팀 결정): 방어 층이 서로 다른 6가지를 예매 흐름 순서로 —
+ * 입장(줄 안 서기) → 매수(사재기) → 행동 속도(1초 만에) → 계정·기기(계정 돌려쓰기) → 결제 수단(카드 돌려쓰기) → 사람 확인(캡챠).
  * 나머지는 마지막 카드에 글로만 (OTHERS). 가입 공장은 그 PC의 가입이 막혀 뺀다
  */
-export const ALL_ORDER = ['jump', 'instant', 'multi', 'card', 'captcha'];
-export const OTHERS = ['hoard', 'pile', 'flip', 'fastclick', 'sameseat', 'regular', 'linear', 'headless'];
+export const ALL_ORDER = ['jump', 'hoard', 'instant', 'multi', 'card', 'captcha'];
+export const OTHERS = ['pile', 'flip', 'fastclick', 'sameseat', 'regular', 'linear', 'headless'];
 export const RULE_KO = {
   FAST_CLICK: ['0.2초 미만 연속 요청', '연타'],
   SAME_SEAT_RETRY: ['같은 좌석 선점 반복 실패', '같은 좌석'],

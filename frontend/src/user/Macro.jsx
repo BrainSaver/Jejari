@@ -362,7 +362,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
   const canStart = !!f.runId && !!f.from && !!f.to && !startingScreen && !(!!screenHumans && running && cur?.bot !== 'humans');
   const kinds = (onPick, selected) => (
     <div className="mc-kinds" role="group" aria-label="매크로 종류">
-      {[...SCENARIOS, { id: 'all', icon: '▶', title: '전부 차례로', what: '방어 층이 다른 5가지를 예매 흐름 순서로 (줄 안 서기 → 1초 만에 → 계정 돌려쓰기 → 카드 돌려쓰기 → 캡챠), 나머지는 마지막에 글로', expect: '막히는 방식 전부' }].map((s, i) => (
+      {[...SCENARIOS, { id: 'all', icon: '▶', title: '전부 차례로', what: '방어 층이 다른 6가지를 예매 흐름 순서로 (줄 안 서기 → 사재기 → 1초 만에 → 계정 돌려쓰기 → 카드 돌려쓰기 → 캡챠), 나머지는 마지막에 글로', expect: '막히는 방식 전부' }].map((s, i) => (
         <button key={s.id} type="button" className={'mc-kind' + (s.rule || s.scoreOnly ? ' score' : s.id === 'all' ? ' all' : ' instant') + (selected === s.id ? ' on' : '')}
           disabled={onPick !== null && !canStart} aria-pressed={selected === s.id} onClick={() => (onPick ? onPick(s.id) : set('kind', s.id))}>
           <span className="mc-kind-ico" aria-hidden="true">{s.icon}</span>

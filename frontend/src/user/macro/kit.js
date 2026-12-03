@@ -1,4 +1,4 @@
-import { get as apiGet, logout, post as apiPost, restoreDevice, subscribeRequestLog, switchToFreshDevice, tokenClaims } from '../../api/client.js';
+import { get as apiGet, logout, memberLogin, post as apiPost, restoreDevice, subscribeRequestLog, switchToFreshDevice, tokenClaims } from '../../api/client.js';
 import { loadPass } from '../../lib/pass.js';
 import { seoulToday } from '../../lib/time.js';
 
@@ -304,7 +304,7 @@ export function makeKit(o, ctl, ui, navigate) {
       check();
       const v = fn();
       if (v) return v;
-      if (Date.now() > until) throw new Error(`${what}을(를) 기다리다 시간이 지났어요`);
+      if (Date.now() > until) throw new Error(`${what}을(를) 기다리다 시간이 지났어요 (${path()})`);
       await sleep(100);
     }
   };
@@ -345,12 +345,28 @@ export function makeKit(o, ctl, ui, navigate) {
     await post('/api/v1/auth/signup', { verificationToken: v.verificationToken, email, password: MACRO_PASSWORD });
     return email;
   };
-  const newAccount = async ({ fresh = true, name = '화면매크로', quick = false, phone: fixed } = {}) => {
+  /**
+   * @param a.show 로그인 화면에 직접 입력하는 장면을 보여 줄지. 기본은 안 보여 줌 — 뒤에서 바로 로그인하고 검색 화면에서 시작
+   *               (12-03 발표 영상 2분: 시나리오마다 8초씩 걸리던 장면. 계정을 바꾸는 게 핵심인 "계정 돌려쓰기"만 보여 줌)
+   */
+  const newAccount = async ({ fresh = true, name = '화면매크로', quick = false, phone: fixed, show = false } = {}) => {
     if (fresh) switchToFreshDevice();
     const phone = fixed || `010${String(Math.floor(10000000 + Math.random() * 89999999))}`;
     const email = await signup(name, phone);
     ui.log(`새 계정 ${email} / ${MACRO_PASSWORD}${fresh ? ' · 새 기기' : ' · 같은 기기'}`);
+    if (!show && !/^\/($|\?)/.test(path())) {
+      // 로그인이 필요한 화면(결제 결과 등)에서 로그아웃하면 앱이 "로그인하면 이 화면으로"(next)로 로그인 화면에 보내고,
+      // 바로 로그인되면 그 화면으로 되돌아가 버린다 (12-03 카드 돌려쓰기: 두 번째 명의가 결제 결과 화면에 갇힘) → 먼저 검색 화면으로
+      navigate('/');
+      await sleep(400);
+    }
     await logout().catch(() => {});
+    if (!show) {
+      await memberLogin(email, MACRO_PASSWORD);
+      await waitFor(() => tokenClaims()?.role === 'MEMBER', 10000, '로그인');
+      ui.patch(() => ({ memberId: tokenClaims()?.sub || null, account: email }));
+      return { email, name, phone };
+    }
     navigate('/login?next=/');
     const em = await waitFor(() => $('#em'), 10000, '로그인 화면');
     await type(em, email, quick ? 5 : undefined);
