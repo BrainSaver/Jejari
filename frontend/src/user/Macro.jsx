@@ -4,6 +4,7 @@ import { get } from '../api/client.js';
 import { seoulToday } from '../lib/time.js';
 import { hm } from './fmt.js';
 import { SCREEN_MACRO_EVENT } from './ScreenMacro.jsx';
+import MacroIcon from './macro/MacroIcon.jsx';
 import { SCENARIOS } from './macro/scenarios.js';
 
 /**
@@ -105,8 +106,8 @@ async function runner(path, body, token) {
 
 /**
  * 버튼이 보이는 곳: ?demo=1로 연 브라우저, 또는 관리자 운영 설정 demo.macro_button = Y인 동안 모든 방문자 (팀장 요청 12-02:
- * "다른 사람들도 버튼만 누르면 바로"). [▶ 매크로 바로 실행]은 설정 창 없이 기본값(서울→부산 내일 첫 열차, 9명, 빠르게,
- * 실행기가 켜져 있으면 일반 사람 10명 동시)으로 화면 매크로를 바로 시작하고, [⚙]은 지금까지의 설정 창.
+ * "다른 사람들도 버튼만 누르면 바로"). [매크로 바로 실행]은 설정 창 없이 기본값(서울→부산 내일 첫 열차, 9명, 빠르게,
+ * 실행기가 켜져 있으면 일반 사람 10명 동시)으로 화면 매크로를 바로 시작하고, [설정]은 지금까지의 설정 창.
  */
 export default function MacroButton() {
   const [on, setOn] = useState(demoOn);
@@ -136,11 +137,11 @@ export default function MacroButton() {
   return (
     <>
       <button type="button" className="sb-macro go" disabled={probing} onClick={() => openAs('auto')}>
-        <span aria-hidden="true">▶</span>{probing ? '준비 중…' : '매크로 바로 실행'}{info?.running ? ' · 실행 중' : ''}
+        <MacroIcon name="all" />{probing ? '준비 중…' : '매크로 바로 실행'}{info?.running ? ' · 실행 중' : ''}
       </button>
       <button type="button" className="sb-macro" aria-haspopup="dialog" aria-label="매크로 설정" title="매크로 설정"
         disabled={probing} onClick={() => openAs('settings')}>
-        <span aria-hidden="true">⚙</span>
+        <MacroIcon name="gear" />
       </button>
       {open && <MacroDialog runnerOk={!!info} auto={open === 'auto'} onClose={() => setOpen(null)} />}
     </>
@@ -162,7 +163,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
     try { tag = localStorage.getItem(TAG_KEY) || ''; } catch { /* 저장 못 하는 브라우저 */ }
     return { bot: 'botb', style: 'big', from: '', to: '', date: plusDays(seoulToday(), 1), runId: '', accounts: 3, seats: 2, mode: 'all',
       tag: tag || newTag(), fast: true, show: false, relax: true, humans: 10,
-      people: 9, kind: 'all', refund: true, screenHumans: 0 }; // 일반 사람 동시 예매는 ⚙에서 고를 때만 (12-02 리메이크: 목적이 "막히는 방식 보여 주기"로 바뀜)
+      people: 9, kind: 'all', refund: true, screenHumans: 0 }; // 일반 사람 동시 예매는 설정에서 고를 때만 (12-02 리메이크: 목적이 "막히는 방식 보여 주기"로 바뀜)
   });
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const logBox = useRef(null);
@@ -357,17 +358,17 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
     }
   }, [token, pendingKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // [▶ 매크로 바로 실행]: 설정 없이 매크로 종류만 고르면 바로 시작 (12-02 리메이크: 목적 = 막히는 방식을 하나씩 보여 주기)
+  // [매크로 바로 실행]: 설정 없이 매크로 종류만 고르면 바로 시작 (12-02 리메이크: 목적 = 막히는 방식을 하나씩 보여 주기)
   const autoNote = null;
   const canStart = !!f.runId && !!f.from && !!f.to && !startingScreen && !(!!screenHumans && running && cur?.bot !== 'humans');
   const kinds = (onPick, selected) => (
     <div className="mc-kinds" role="group" aria-label="매크로 종류">
-      {[...SCENARIOS, { id: 'all', icon: '▶', title: '전부 차례로', what: '방어 층이 다른 6가지를 예매 흐름 순서로 (줄 안 서기 → 사재기 → 1초 만에 → 계정 돌려쓰기 → 카드 돌려쓰기 → 캡챠), 나머지는 마지막에 글로', expect: '막히는 방식 전부' }].map((s, i) => (
+      {[...SCENARIOS, { id: 'all', icon: 'all', title: '전부 차례로', what: '방어 층이 다른 6가지를 예매 흐름 순서로 (줄 안 서기 → 사재기 → 1초 만에 → 계정 돌려쓰기 → 카드 돌려쓰기 → 캡챠), 나머지는 마지막에 글로', expect: '막히는 방식 전부' }].map((s, i) => (
         <button key={s.id} type="button" className={'mc-kind' + (s.rule || s.scoreOnly ? ' score' : s.id === 'all' ? ' all' : ' instant') + (selected === s.id ? ' on' : '')}
           disabled={onPick !== null && !canStart} aria-pressed={selected === s.id} onClick={() => (onPick ? onPick(s.id) : set('kind', s.id))}>
-          <span className="mc-kind-ico" aria-hidden="true">{s.icon}</span>
+          <span className="mc-kind-ico" aria-hidden="true"><MacroIcon name={s.icon} /></span>
           <span className="mc-kind-txt">
-            <b>{s.rule ? `${i + 1}. ` : ''}{s.title}{s.solo ? ' ⚠' : ''}</b>
+            <b>{s.rule ? `${i + 1}. ` : ''}{s.title}{s.solo && <> <MacroIcon name="alert" /></>}</b>
             <span>{s.what}</span>
             <span className="mc-kind-exp">→ {s.expect}</span>
           </span>
@@ -461,7 +462,7 @@ function MacroDialog({ runnerOk, auto = false, onClose }) {
             <p className="mc-warn">고르면 바로 시작해요. 이 탭 안에서 <b className="mc-red">빨간 커서</b>가 새 시험 계정으로 진짜 버튼을 눌러,
               그 매크로가 <b>우리 방어 어디에 막히는지</b>까지 보여 줘요. 오른쪽에는 케이스를 여는 규칙 8개의 점수가 실시간으로 올라가요.
               지금 로그인한 회원은 로그아웃되고, 끝나면 이 계정 로그인 화면으로 돌아와요.</p>
-            {!f.runId && <p className="mut">{runs === null ? '열차를 찾는 중…' : `${f.date}에 예매할 수 있는 열차가 없어요. [⚙]에서 날짜·열차를 고르세요.`}</p>}
+            {!f.runId && <p className="mut">{runs === null ? '열차를 찾는 중…' : `${f.date}에 예매할 수 있는 열차가 없어요. [매크로 설정]에서 날짜·열차를 고르세요.`}</p>}
             {kinds(startScreen)}
             <p className="mut" style={{ fontSize: 13 }}>1~8은 점수 규칙(하나만 걸려도 케이스 → 결제 멈춤), 나머지는 그 자리에서 바로 거절하는 방어예요.
               느린 마우스(캡챠)·카드 돌려쓰기는 운영 설정이 켜져 있어야 막혀요 (<code>payment.captcha_enabled</code>, <code>payment.max_ci_per_card</code>).</p>

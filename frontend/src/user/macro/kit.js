@@ -1,6 +1,7 @@
 import { get as apiGet, logout, memberLogin, post as apiPost, restoreDevice, subscribeRequestLog, switchToFreshDevice, tokenClaims } from '../../api/client.js';
 import { clearPass, loadPass, savePass } from '../../lib/pass.js';
 import { seoulToday } from '../../lib/time.js';
+import { LOCK_SVG } from './MacroIcon.jsx';
 
 /**
  * 화면 매크로 도구 (12-02 리메이크). 시나리오(scenarios.js)가 이 도구로 "막히는 방식 하나"씩을 보여 준다.
@@ -25,9 +26,9 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${M
  * 막힌 이유 나누기: 우리 방어가 막은 것과, 좌석이 다른 사람에게 넘어가 못 산 것을 섞어 보이지 않게 (Seats.jsx·Pay.jsx 문구)
  */
 export const BLOCK_KIND = {
-  defense: ['🛡', '매크로 방어에 막힘'],
-  taken: ['👥', '다른 사람이 먼저 가져감'],
-  other: ['⚠', '그 밖의 이유'],
+  defense: ['shield', '매크로 방어에 막힘'],
+  taken: ['taken', '다른 사람이 먼저 가져감'],
+  other: ['alert', '그 밖의 이유'],
 };
 export function blockKind(text) {
   const t = text || '';
@@ -64,7 +65,7 @@ let markTimer = null;
 export function hideMark() {
   document.getElementById(MARK_ID)?.classList.remove('show');
 }
-export function markEl(el, label) {
+export function markEl(el, label, holdMs = 2200) {
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return;
   let m = document.getElementById(MARK_ID);
@@ -85,7 +86,7 @@ export function markEl(el, label) {
   void m.offsetWidth; // 다시 나타나는 모션
   m.classList.add('show');
   clearTimeout(markTimer);
-  markTimer = setTimeout(() => m.classList.remove('show'), 2200);
+  markTimer = setTimeout(() => m.classList.remove('show'), holdMs);
 }
 export function cursorLabel(text) {
   const s = cursor().querySelector('span');
@@ -304,7 +305,7 @@ export function makeKit(o, ctl, ui, navigate) {
     if (!bar) {
       bar = document.createElement('div');
       bar.id = '__screen_macro_addr';
-      bar.innerHTML = '<span class="lock">🔒</span><span class="url"></span><span class="caret"></span>';
+      bar.innerHTML = '<span class="lock">' + LOCK_SVG + '</span><span class="url"></span><span class="caret"></span>';
       document.body.appendChild(bar);
     }
     const url = bar.querySelector('.url');
@@ -593,7 +594,7 @@ export function makeKit(o, ctl, ui, navigate) {
       }
       if (decline) {
         // 일부러 거절될 카드(끝자리 0)를 넣은 것 — 카드 대입 매크로. 방어에 막힌 게 아니라 카드사 거절
-        ui.log(`💳 카드 ···· ${String(card || '').slice(-4)} 거절됨 (카드 대입)`);
+        ui.log(`카드 ···· ${String(card || '').slice(-4)} 거절됨 (카드 대입)`);
         return { id, result: 'declined', code };
       }
       ui.block(`결제가 승인되지 않았어요${seen ? ` — ${seen}` : ''}`, undefined, code);
@@ -601,7 +602,7 @@ export function makeKit(o, ctl, ui, navigate) {
     }
     paidIds.push(path().split('/')[2]);
     ui.patch((r) => ({ seats: (r.seats || 0) + need }));
-    ui.log(`✅ ${id}번 운행 ${need}석 결제`);
+    ui.log(`${id}번 운행 ${need}석 결제`);
     return { id, result: 'paid', seats: need, reservationId: path().split('/')[2] };
   };
 
@@ -619,7 +620,7 @@ export function makeKit(o, ctl, ui, navigate) {
     const again = await waitFor(() => button(/한 번 더 누르면 취소돼요/), 5000, '한 번 더 확인');
     await click(again, '한 번 더 눌러 확정');
     await waitFor(() => /취소했어요/.test(document.body.textContent), 15000, '취소 완료');
-    ui.log(`↩ 결제 직후 화면에서 취소${label ? ` (${label})` : ''}`);
+    ui.log(`결제 직후 화면에서 취소${label ? ` (${label})` : ''}`);
     const i = paidIds.indexOf(String(reservationId));
     if (i >= 0) paidIds.splice(i, 1);
     await sleep(900);
@@ -646,7 +647,7 @@ export function makeKit(o, ctl, ui, navigate) {
         ui.log(`예약 ${id} 취소 못 함: ${e.message || e}`);
       }
     }
-    ui.log(`↩ 산 표 ${ok}/${n}건 취소 — 좌석을 돌려줬어요 (계정·케이스·녹화는 그대로)`);
+    ui.log(`산 표 ${ok}/${n}건 취소 — 좌석을 돌려줬어요 (계정·케이스·녹화는 그대로)`);
   };
 
   /** 다음 날 열차로 넘어가기 (그날 살 열차가 없을 때) */

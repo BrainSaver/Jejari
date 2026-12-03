@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { get } from '../../api/client.js';
+import MacroIcon from './MacroIcon.jsx';
 import { ALL_ORDER, OTHERS, SCENARIO_BY_ID } from './scenarios.js';
 
 /**
@@ -102,7 +103,7 @@ export default function RiskLive({ active, target, account, codes = [] }) {
   return (
     <aside className="rl-panel" aria-label="실시간 방어 현황">
       <header className="rl-head">
-        <div className="rl-title">🛡 매크로 방어 현황 <span className="rl-sub">지금 매크로 계정 기준 · 실시간</span></div>
+        <div className="rl-title"><MacroIcon name="shield" /> 매크로 방어 현황 <span className="rl-sub">지금 매크로 계정 기준 · 실시간</span></div>
         <div className="rl-total">
           <b className={score >= caseLine ? 'hot' : ''}>{score.toFixed(0)}</b><span>/100 위험 점수</span>
           {data?.caseLikely && <span className="rl-case">{data.trigger === 'RISK_THRESHOLD' ? `점수 ${caseLine} 넘음` : '규칙 걸림'} · 결제 멈춤</span>}
@@ -122,7 +123,7 @@ export default function RiskLive({ active, target, account, codes = [] }) {
               <li key={sc.id} className={['rl-rule', st.hit && 'hit', target === st.key && 'target', popped && 'pop'].filter(Boolean).join(' ')} ref={(el) => { rows.current[st.key] = el; }}>
                 <div className="rl-top">
                   <span className="rl-no">{i + 1}</span>
-                  <b className="rl-name">{sc.icon} {sc.title}</b>
+                  <b className="rl-name"><MacroIcon name={sc.icon} /> {sc.title}</b>
                   <span className="rl-pts" key={st.value}>{st.value}</span>
                 </div>
                 <div className="rl-bar" aria-hidden="true"><i style={{ width: `${st.pct}%` }} /></div>
@@ -141,7 +142,7 @@ export default function RiskLive({ active, target, account, codes = [] }) {
               const st = stateOf(sc);
               return (
                 <li key={sc.id} className={[st.hit && 'hit', target === st.key && 'target'].filter(Boolean).join(' ')} ref={(el) => { rows.current[st.key] = el; }}>
-                  <span>{sc.icon} {sc.title}</span>
+                  <span><MacroIcon name={sc.icon} /> {sc.title}</span>
                   <b>{st.points > 0 || st.hit ? st.value : ''}</b>
                 </li>
               );

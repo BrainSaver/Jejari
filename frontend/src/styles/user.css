@@ -824,3 +824,16 @@ body.rl-on .sm-cap{left:calc(50% - 162px)}
 #__screen_macro_addr .caret{width:2px;height:20px;background:#e11d2e;animation:sm-caret 1s steps(1) infinite}
 @keyframes sm-caret{50%{opacity:0}}
 @media (prefers-reduced-motion:reduce){#__screen_macro_addr{transition:none}#__screen_macro_addr .caret{animation:none}}
+
+/* 화면 매크로 선 아이콘 (macro/MacroIcon.jsx): 글자 크기만큼, 이모지 대신 */
+.mi{display:inline-block;width:1em;height:1em;flex:none;vertical-align:-.15em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter}
+.sm-stamp-ico{color:#e11d2e}
+.sm-stamp-ico .mi{stroke-width:2.4}
+.sm-intro-ico{color:#ff5a67}
+.sm-intro-ico .mi{stroke-width:1.8}
+.sm-others .mi,.sm-results .mi,.rl-more .mi{margin-right:2px;opacity:.85}
+.rl-title .mi{color:#e11d2e}
+.sm-final .mi{color:#fff;margin-right:6px}
+.mc-kind-ico{color:#e11d2e}
+.mc-kind.all .mc-kind-ico{color:#fff}
+#__screen_macro_addr .lock{display:inline-flex;color:#1f8a4c}

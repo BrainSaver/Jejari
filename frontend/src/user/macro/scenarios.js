@@ -123,7 +123,7 @@ async function queuePass(s, runId, ui) {
 export const SCENARIOS = [
   // ---------------------------------------------------------- 점수 규칙 8개
   {
-    id: 'fastclick', rule: 'FAST_CLICK', icon: '⚡', title: '연타 매크로',
+    id: 'fastclick', rule: 'FAST_CLICK', icon: 'fastclick', title: '연타 매크로',
     what: '[열차 찾기]를 0.07초 간격으로 45번 두드림', expect: '0.2초 미만 연속 요청 20번 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       await k.newAccount();
@@ -144,7 +144,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'sameseat', rule: 'SAME_SEAT_RETRY', icon: '🎯', title: '같은 좌석 노리기',
+    id: 'sameseat', rule: 'SAME_SEAT_RETRY', icon: 'sameseat', title: '같은 좌석 노리기',
     what: '이미 팔린 좌석을 계속 잡으려고 6번 다시 누름', expect: '같은 좌석 선점 실패 5번 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       await k.newAccount();
@@ -180,7 +180,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'flip', rule: 'CANCEL_AFTER_PAY', icon: '🔁', title: '사고 바로 취소',
+    id: 'flip', rule: 'CANCEL_AFTER_PAY', icon: 'flip', title: '사고 바로 취소',
     what: '결제하자마자 취소를 두 번 (되팔기 연습)', expect: '결제 30분 안 취소 2번 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       await k.newAccount();
@@ -196,7 +196,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'multi', rule: 'MULTI_ACCOUNT_SYNC', icon: '👥', title: '계정 돌려쓰기',
+    id: 'multi', rule: 'MULTI_ACCOUNT_SYNC', icon: 'multi', title: '계정 돌려쓰기',
     what: '한 기기에서 계정 A로 좌석을 잡고, 바로 계정 B로 바꿔 또 잡음', expect: '같은 기기의 두 계정이 60초 안에 선점 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       await k.newAccount({ name: '계정A', show: true });
@@ -208,7 +208,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'regular', rule: 'REGULAR_INTERVAL', icon: '⏱', title: '일정 간격 매크로',
+    id: 'regular', rule: 'REGULAR_INTERVAL', icon: 'regular', title: '일정 간격 매크로',
     what: '정확히 1초마다 조회를 40번 (고정 sleep 봇)', expect: '간격이 기계처럼 일정(30번 이상) → 케이스 → 결제 멈춤',
     async run(k, ui) {
       const acc = await k.newAccount();
@@ -227,7 +227,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'linear', rule: 'LINEAR_MOUSE', icon: '📏', title: '순간이동 마우스 매크로',
+    id: 'linear', rule: 'LINEAR_MOUSE', icon: 'linear', title: '순간이동 마우스 매크로',
     what: '마우스가 누를 자리로 순간이동 (자동화 도구의 기본 클릭, 일반 매크로 속도)', expect: '순간이동·직선 마우스 8번 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       // 느린 직선은 녹화 샘플이 흔들려 사람처럼 보였다 (12-02 촬영: 기계 마우스 2/8) → 일반 매크로처럼 클릭 자리로 순간이동
@@ -247,7 +247,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'headless', rule: 'HEADLESS_HOLD', icon: '👻', title: '화면 없는 봇',
+    id: 'headless', rule: 'HEADLESS_HOLD', icon: 'headless', title: '화면 없는 봇',
     what: '브라우저 화면 없이 API만 불러 줄 서기 → 좌석 선점 → 결제', expect: '화면 녹화 없는 선점 → 케이스 → 결제 멈춤',
     async run(k, ui) {
       const acc = await k.newAccount();
@@ -298,7 +298,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'instant', rule: 'INHUMAN_STEP', icon: '🚀', title: '1초 만에 결제하는 매크로',
+    id: 'instant', rule: 'INHUMAN_STEP', icon: 'instant', title: '1초 만에 결제하는 매크로',
     what: '좌석표 → 선점, 선점 → 결제를 1초 안에', expect: '1시간 안 두 번째부터 점수를 기다리지 않고 그 자리에서 거절',
     async run(k, ui) {
       k.style.mouse = 'linear-fast';
@@ -317,7 +317,7 @@ export const SCENARIOS = [
   },
   // ---------------------------------------------------------- 점수로 막힘 (케이스 규칙 없이 점수만 80)
   {
-    id: 'pile', rule: null, defense: 'SCORE', scoreOnly: true, icon: '📈', title: '점수 쌓기 매크로',
+    id: 'pile', rule: null, defense: 'SCORE', scoreOnly: true, icon: 'pile', title: '점수 쌓기 매크로',
     what: '한 명의로 계정 4개 · 검색 없이 대기열 직행 · 남의 카드 3장 대입 (케이스 규칙 8개는 하나도 안 건드림)',
     expect: '점수만 올리는 신호가 쌓여 80점 → 점수 문턱으로 케이스 → 결제 멈춤',
     async run(k, ui) {
@@ -355,7 +355,7 @@ export const SCENARIOS = [
   },
   // ---------------------------------------------------------- 즉시 막힘
   {
-    id: 'hoard', rule: null, defense: 'LIMIT', icon: '🛒', title: '사재기 매크로',
+    id: 'hoard', rule: null, defense: 'LIMIT', icon: 'hoard', title: '사재기 매크로',
     what: '한 번에 9명 → 같은 열차를 계속', expect: '1회·열차당·하루·명절 매수 한도 (본인인증 기준, 바로 거절)',
     async run(k, ui) {
       k.style.steps = 'fast';
@@ -374,7 +374,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'captcha', rule: null, defense: 'CAPTCHA', icon: '🐢', title: '사람 흉내 매크로 (캡챠)',
+    id: 'captcha', rule: null, defense: 'CAPTCHA', icon: 'captcha', title: '사람 흉내 매크로 (캡챠)',
     what: '사람처럼 천천히·곡선으로 움직여 점수 규칙을 피함 → 결제 직전 캡챠를 못 풀어 가짜 토큰을 보냄', expect: '새 계정은 결제 전 캡챠 → 3번 틀리면 잡은 좌석도 풀림',
     async run(k, ui) {
       // 캡챠는 켜 두면 모든 새 계정(팀원 테스트 포함)이 결제 직전에 풀어야 해서, 이 시나리오 동안만 관리자 권한으로 켜고 끝나면 되돌린다 (12-02 팀 결정)
@@ -393,7 +393,7 @@ export const SCENARIOS = [
         return p.value;
       };
       const before = await setCaptcha('Y');
-      if (before !== 'Y') ui.log('🔐 이 시나리오 동안만 결제 전 캡챠를 켰어요 (끝나면 되돌림)');
+      if (before !== 'Y') ui.log('이 시나리오 동안만 결제 전 캡챠를 켰어요 (끝나면 되돌림)');
       try {
         await k.wait(1500); // 서버는 설정을 1초마다 다시 읽는다
         await k.newAccount();
@@ -405,20 +405,33 @@ export const SCENARIOS = [
         const rid = k.path().split('/')[2];
         // 캡챠 상자가 다 뜰 때까지 보여 준다 (12-03: 로딩 중에 떠나 상자가 안 보였음)
         ui.step('결제 전 캡챠가 떴어요 — 매크로는 이 확인을 풀 수 없어요');
-        // Turnstile은 상자 안에 그림자 DOM으로 그려서 iframe을 바로 찾을 수 없다 → 상자에 무언가 그려졌는지로 (최대 6초, 12-03: 15초 멈춤)
+        // Turnstile은 닫힌 그림자 DOM이라 다 떴는지 바깥에서 못 본다 → 상자가 알려 주는 상태(interactive·passed·error)를 기다림 (최대 10초).
+        // 12-03: 상자에 무언가 붙자마자(로딩 시작) 3초 뒤 떠나 영상에 캡챠가 제대로 안 나왔음 → 다 뜬 뒤에도 5초 더 보여 줌
+        const boxNow = () => k.$('[data-captcha-box]');
         const box = await k.waitFor(() => {
-          const b = k.$('[data-captcha-box]');
+          const b = boxNow();
           return b && b.childElementCount > 0 && b;
         }, 6000, '캡챠 상자').catch((e) => {
           if (e instanceof Stopped) throw e;
-          return k.$('[data-captcha-box]');
+          return boxNow();
         });
         if (box) {
           box.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          await k.wait(600);
-          k.mark(box, '결제 전 캡챠 (사람만 풀 수 있음)');
+          await k.wait(700);
+          ui.step('결제 전 캡챠를 불러오는 중…');
+          await k.waitFor(() => ['interactive', 'passed', 'error'].includes(boxNow()?.dataset.captchaState), 10000, '캡챠 로딩').catch((e) => {
+            if (e instanceof Stopped) throw e;
+          });
+          await k.wait(1200); // 상태가 바뀐 뒤 상자 안 그림이 다 그려질 시간
+          const b = boxNow();
+          if (b) {
+            ui.step('결제 전 캡챠 — 사람만 체크할 수 있어요. 매크로는 이 확인을 풀지 못해요');
+            k.mark(b, '결제 전 캡챠 (사람만 풀 수 있음)', 5200);
+            const r = b.getBoundingClientRect();
+            await k.moveTo(r.left + 28, r.top + r.height / 2 + 4); // 커서가 상자에 가 보지만 누르지 못함
+          }
         }
-        await k.wait(2500);
+        await k.wait(4500);
         if (k.path().endsWith('/result')) return { blocked: false, final: '캡챠가 저절로 풀려 결제됐어요 (Turnstile이 이 브라우저를 사람으로 봄)' };
         // 매크로는 캡챠를 못 푼다 → 결제 화면을 떠나(화면의 캡챠 상자가 스스로 풀리지 않게) 가짜 토큰으로 결제를 다시 보내 봄
         await k.toSearch(1);
@@ -441,13 +454,13 @@ export const SCENARIOS = [
         return { blocked: true, final: '결제 전 캡챠에서 멈췄어요' };
       } finally {
         if (before !== 'Y') {
-          await setCaptcha(before || 'N').then(() => ui.log('🔐 결제 전 캡챠를 원래대로 껐어요')).catch((e) => ui.log(`⚠ 캡챠를 다시 끄지 못했어요 — 운영 설정에서 ${KEY}를 N으로: ${e.message}`));
+          await setCaptcha(before || 'N').then(() => ui.log('결제 전 캡챠를 원래대로 껐어요')).catch((e) => ui.log(`캡챠를 다시 끄지 못했어요 — 운영 설정에서 ${KEY}를 N으로: ${e.message}`));
         }
       }
     },
   },
   {
-    id: 'card', rule: null, defense: 'CARD', icon: '💳', title: '카드 돌려쓰기',
+    id: 'card', rule: null, defense: 'CARD', icon: 'card', title: '카드 돌려쓰기',
     what: '명의(계정)를 바꿔 가며 같은 카드 한 장으로 결제', expect: '한 카드에 붙는 명의 수 상한 → 결제 거절',
     async run(k, ui) {
       const card = `4000${String(Date.now()).slice(-11)}1`;
@@ -463,7 +476,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'jump', rule: null, defense: 'QUEUE_TOKEN', icon: '🚧', title: '줄 안 서기',
+    id: 'jump', rule: null, defense: 'QUEUE_TOKEN', icon: 'jump', title: '줄 안 서기',
     what: '대기열을 건너뛰고 좌석 화면 주소로 바로 들어감 → 안 되자 가짜 입장 토큰을 만들어 다시', expect: '입장 토큰 없음·위조 → 바로 거절',
     async run(k, ui) {
       await k.newAccount();
@@ -507,7 +520,7 @@ export const SCENARIOS = [
     },
   },
   {
-    id: 'signup', rule: null, icon: '🏭', title: '가입 공장 (IP)', solo: true,
+    id: 'signup', rule: null, icon: 'signup', title: '가입 공장 (IP)', solo: true,
     what: '한 IP에서 본인인증·가입을 계속', expect: 'IP당 시간당 가입 시도 한도 → 429 (이 PC는 한동안 새 가입이 막혀요)',
     async run(k, ui) {
       for (let i = 1; i <= 40; i++) {
