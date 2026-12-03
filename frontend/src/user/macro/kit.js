@@ -554,6 +554,10 @@ export function makeKit(o, ctl, ui, navigate) {
     const pay = await waitFor(() => button(/결제하기$/), 15000, '결제 화면');
     if (card) {
       const cn = await waitFor(() => $('#cn'), 5000, '카드번호 칸');
+      // 카드번호 칸은 결제 화면 맨 아래라 자막에 가리거나 겨우 보였다 (12-03 두 번 지적) → 결제 수단 칸 전체가 화면 가운데 오게 눈에 띄게 내려 줌
+      ui.step(`${label}: 아래로 내려 카드번호 입력`);
+      (cn.closest('section, .card') || cn).scrollIntoView({ block: 'center', behavior: 'smooth' });
+      await wait(style.steps === 'fast' ? 300 : 1100);
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(cn, '');
       cn.dispatchEvent(new Event('input', { bubbles: true }));
