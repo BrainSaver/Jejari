@@ -95,5 +95,29 @@ const ver = (html.match(/\{v:(\d+),tables:V\d+_TABLES,ops:V\d+_OPS\} \];/) || []
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html);
 // 문서 사이트 https://jejari.pages.dev/erd 에서 이 화면만 단독으로 뜨게 같은 내용을 둔다 (PPT에 띄우는 용도)
-fs.writeFileSync(SITE_OUT, html);
+// 사이트 사본에는 임베드 표시를 붙인다: Canva·노션 등의 임베드는 Iframely를 거치는데, Iframely는 페이지가
+// "나를 이 크기 iframe으로 넣어도 된다"고 알려 줄 때만(oEmbed 발견 링크 · Twitter player 카드) 링크 카드 대신 살아 있는 화면으로 넣는다.
+// oEmbed 응답은 site/public/erd-oembed.json, 미리보기 그림은 site/public/erd-preview.png (docs/발표/png/03-erd-map.png 축소).
+const SITE = 'https://jejari.pages.dev';
+const EMBED_META = `
+<meta name="description" content="제자리(명절 열차 공정 예매) ERD 발표용 화면">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="제자리">
+<meta property="og:title" content="제자리 ERD">
+<meta property="og:description" content="명절 열차 공정 예매 시스템 제자리의 ERD. 확대·이동·검색 가능">
+<meta property="og:url" content="${SITE}/erd">
+<meta property="og:image" content="${SITE}/erd-preview.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta name="twitter:card" content="player">
+<meta name="twitter:title" content="제자리 ERD">
+<meta name="twitter:description" content="명절 열차 공정 예매 시스템 제자리의 ERD">
+<meta name="twitter:image" content="${SITE}/erd-preview.png">
+<meta name="twitter:player" content="${SITE}/erd">
+<meta name="twitter:player:width" content="1600">
+<meta name="twitter:player:height" content="900">
+<link rel="alternate" type="application/json+oembed" href="${SITE}/erd-oembed.json" title="제자리 ERD">`;
+const siteHtml = html.replace('<title>제자리 ERD · 발표</title>', '<title>제자리 ERD · 발표</title>' + EMBED_META);
+if (siteHtml === html) throw new Error('사이트 사본에 임베드 표시를 넣을 <title>을 못 찾음');
+fs.writeFileSync(SITE_OUT, siteHtml);
 console.log(`docs/발표/erd-발표.html, site/public/erd.html — 스키마 v${ver} (원본: docs/erd/jejari-erd.html)`);

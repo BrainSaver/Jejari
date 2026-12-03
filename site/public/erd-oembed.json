@@ -1,0 +1,13 @@
+{
+  "version": "1.0",
+  "type": "rich",
+  "provider_name": "제자리",
+  "provider_url": "https://jejari.pages.dev",
+  "title": "제자리 ERD",
+  "width": 1600,
+  "height": 900,
+  "html": "<iframe src=\"https://jejari.pages.dev/erd\" width=\"1600\" height=\"900\" style=\"border:0\" allowfullscreen></iframe>",
+  "thumbnail_url": "https://jejari.pages.dev/erd-preview.png",
+  "thumbnail_width": 1600,
+  "thumbnail_height": 900
+}
