@@ -64,9 +64,46 @@ async function apiSession(email, password, device) {
   const login = await call('POST', '/api/v1/auth/login', { email, password, remember: false });
   const token = login.accessToken;
   return {
+    token, device,
     get: (p, h) => call('GET', p, null, h, token),
     post: (p, b, h) => call('POST', p, b ?? {}, h, token),
   };
+}
+
+/**
+ * 화면과 따로 도는 작업자(Web Worker)에서 정확한 간격으로 요청. 화면 쪽은 녹화·모션으로 바쁘면 타이머가 밀려
+ * 간격이 흔들린다 (12-03 전체 화면 촬영: 1초 간격이 흔들려 일정 간격 규칙(흔들림 5% 이하)에 안 걸림)
+ */
+const METRONOME = `onmessage = async (e) => {
+  const { url, token, device, n, gap } = e.data;
+  const t0 = performance.now();
+  for (let i = 1; i <= n; i++) {
+    const wait = t0 + i * gap - performance.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    fetch(url, { credentials: 'omit', headers: { Accept: 'application/json', 'X-Device-Id': device, Authorization: 'Bearer ' + token } }).catch(() => {});
+    postMessage(i);
+  }
+  postMessage('done');
+};`;
+function metronome({ url, token, device, n, gap }, onTick, ctl) {
+  return new Promise((resolve) => {
+    const w = new Worker(URL.createObjectURL(new Blob([METRONOME], { type: 'text/javascript' })));
+    const stopWatch = setInterval(() => {
+      if (ctl.stop) {
+        w.terminate();
+        clearInterval(stopWatch);
+        resolve();
+      }
+    }, 300);
+    w.onmessage = (e) => {
+      if (e.data === 'done') {
+        w.terminate();
+        clearInterval(stopWatch);
+        resolve();
+      } else onTick(e.data);
+    };
+    w.postMessage({ url, token, device, n, gap });
+  });
 }
 const searchPath = (o, date = o.date) => `/api/v1/runs?${new URLSearchParams({ from: o.from, to: o.to, date })}`;
 const newDevice = () => 'mc' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 30);
@@ -172,22 +209,19 @@ export const SCENARIOS = [
   },
   {
     id: 'regular', rule: 'REGULAR_INTERVAL', icon: '⏱', title: '일정 간격 매크로',
-    what: '정확히 1초마다 조회를 35번 (고정 sleep 봇)', expect: '간격이 기계처럼 일정(30번 이상) → 케이스 → 결제 멈춤',
+    what: '정확히 1초마다 조회를 40번 (고정 sleep 봇)', expect: '간격이 기계처럼 일정(30번 이상) → 케이스 → 결제 멈춤',
     async run(k, ui) {
       const acc = await k.newAccount();
       await k.toSearch(1);
       const btn = k.button(/^열차 찾기$/);
       // 화면 세션의 다른 요청(검색·줄 서기·좌석…)이 섞이면 간격이 들쭉날쭉해진다 → 매크로 세션을 따로(자기 기기 ID) 열어 그 세션만 1초 간격
       const s = await apiSession(acc.email, MACRO_PASSWORD, newDevice());
-      ui.step('1초마다 조회 (매크로 세션)');
-      const t0 = Date.now();
-      for (let i = 1; i <= 35; i++) {
-        k.check();
-        await sleep(Math.max(0, t0 + i * 1000 - Date.now()));
+      ui.step('정확히 1초마다 조회 (매크로 세션, 0/40)');
+      await metronome({ url: location.origin + searchPath(k.o), token: s.token, device: s.device, n: 40, gap: 1000 }, (i) => {
         if (btn) k.tap(btn);
-        s.get(searchPath(k.o)).catch(() => {});
-        if (i % 5 === 0) ui.log(`일정 간격 조회 ${i}/35`);
-      }
+        if (i % 5 === 0) ui.step(`정확히 1초마다 조회 (매크로 세션, ${i}/40)`);
+      }, k.ctl);
+      k.check();
       await k.wait(3000);
       return done(await untilBlocked(k, ui), caseFinal('기계처럼 일정한 요청 간격(REGULAR_INTERVAL)'), '일정 간격 조회 뒤에도 결제가 됐어요');
     },

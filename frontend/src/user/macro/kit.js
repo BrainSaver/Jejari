@@ -564,7 +564,7 @@ export function makeKit(o, ctl, ui, navigate) {
   const later = (date) => nextDay(date);
 
   return {
-    o, style, check, wait, sleep, moveTo, click, tap, jumpClick, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
+    o, ctl, style, check, wait, sleep, moveTo, click, tap, jumpClick, type, waitFor, $, $$, shown, button, path, alertText, watchCodes,
     newAccount, signup, buyOnce, payHere, cancel, refund, toSearch, later, uuid, apiGet, apiPost, loadPass, SCOPE_KO, paidIds,
     restoreDevice, logout, tokenClaims,
   };
