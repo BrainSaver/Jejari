@@ -108,7 +108,7 @@
 /* html의 scrollbar-gutter:stable 자리가 한지색 띠로 보이지 않게 로그인 화면에서는 바탕을 같은 남색으로 */
 :root:has(.admin .login){background:var(--ink)}
 .admin .login{min-height:100vh;display:grid;place-items:center;padding:16px;background:var(--salt),var(--ink)}
-.admin .login form{width:100%;max-width:380px;background:var(--card);border-radius:16px;padding:28px;border-top:6px solid;border-image:var(--saek) 1}
+.admin .login form{width:100%;max-width:380px;background:var(--card);border-radius:16px;padding:28px}
 .admin .login h1{font-family:var(--serif);font-size:24px;margin:0 0 4px}
 
 @media (max-width:1100px){.admin .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.admin .kpi:nth-child(3n+1){border-left:0}.admin .cols{grid-template-columns:1fr}.admin .cols>.panel.stick{position:static;max-height:none}}
