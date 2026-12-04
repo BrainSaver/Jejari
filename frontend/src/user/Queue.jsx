@@ -136,7 +136,7 @@ export default function Queue() {
         )}
 
         {error ? (
-          <div className="alert stop" role="alert" style={{ flexWrap: 'wrap' }}>
+          <div className="alert stop" role="alert" style={{ flexWrap: 'wrap', alignItems: 'center', fontSize: 17, fontWeight: 800 }}>
             <Icon name="info" />
             <span className="grow">{MESSAGES[error.code] || error.message}</span>
             {error.code === 'QUEUE_DUPLICATED' && (
@@ -185,7 +185,7 @@ export default function Queue() {
             </div>
           </>
         )}
-        <div className="qcard" style={{ fontSize: 14, lineHeight: 1.6, color: '#D3D9E6' }}>
+        <div className="qcard" style={{ fontSize: 17, lineHeight: 1.6, fontWeight: 700, color: 'var(--ink)' }}>
           새로고침하거나 창을 닫았다 열어도 순번은 그대로예요.<br />차례가 오면 자동으로 좌석 선택으로 넘어가고, 그때부터 5분 안에 좌석을 골라야 해요.
         </div>
         <div className="stack qbtns" style={{ marginTop: 'auto' }}>
