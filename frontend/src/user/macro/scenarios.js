@@ -358,8 +358,10 @@ export const SCENARIOS = [
     id: 'hoard', rule: null, defense: 'LIMIT', icon: 'hoard', title: '사재기 매크로',
     what: '한 번에 9명 → 같은 열차를 계속', expect: '1회·열차당·하루·명절 매수 한도 (본인인증 기준, 바로 거절)',
     async run(k, ui) {
-      k.style.steps = 'fast';
-      k.style.mouse = 'linear-fast';
+      // 사람 속도로: fast면 좌석표→선점·선점→결제 1초 미만이 2번 쌓여 2회차가 매수 한도 전에 INHUMAN_STEP으로 막힌다
+      //   (12-03 영상: 사재기 장면이 "1초 만에" 방어에 막힘). 이 장면은 매수 한도만 보여 준다
+      k.style.steps = 'human';
+      k.style.mouse = 'human';
       await k.newAccount();
       const first = await k.buyOnce({ label: '한 번에 많이', runId: k.o.runId, people: k.o.people || 9 });
       for (let i = 0; first.id && first.result === 'paid' && i < 6; i++) {
@@ -399,7 +401,7 @@ export const SCENARIOS = [
         await k.newAccount();
         const cfg = await k.apiGet('/api/v1/captcha/config').catch(() => null);
         if (!cfg?.enabled) return { blocked: false, final: '캡챠를 켰지만 서버에 Turnstile 키가 없어 꺼진 그대로예요 (.env JEJARI_TURNSTILE_SITE_KEY·SECRET_KEY)' };
-        const r = await k.buyOnce({ label: '천천히 예매' });
+        const r = await k.buyOnce({ label: '천천히 예매', quietCaptcha: true });
         if (r.result === 'risk') return { blocked: true, final: `캡챠 전에 위험 점수에 막혔어요 (${r.code || ''})` };
         if (r.result !== 'captcha') return { blocked: false, final: '캡챠가 뜨지 않고 결제됐어요' };
         // 시연 브라우저는 사람이 쓰는 진짜 크롬이라 Turnstile이 저절로 통과시킬 수 있다 → 이 장면 동안은 매크로가 넣은 가짜 토큰만 결제에 쓰게 (Pay.jsx)

@@ -447,6 +447,7 @@ export function makeKit(o, ctl, ui, navigate) {
    * @param a.people   인원
    * @param a.card     결제 카드번호를 직접 넣기 (카드 돌려쓰기)
    * @param a.stopAt   'seats'면 좌석 화면에서 멈춤(시나리오가 이어서), 'pay'면 결제 화면에서 멈춤
+   * @param a.quietCaptcha 결제 전 캡챠가 떠도 "막혔어요" 도장 없이 넘김 (캡챠 매크로가 가짜 토큰 실패에서 한 번만 띄우려고)
    * @param a.onSeats  좌석 화면에 왔을 때 시나리오가 할 일 (같은 좌석 노리기)
    */
   const buyOnce = async (a = {}) => {
@@ -545,11 +546,11 @@ export function makeKit(o, ctl, ui, navigate) {
       return { id, result: /이상 이용|제한/.test(t || '') ? 'risk' : 'blocked', code };
     }
     if (a.stopAt === 'pay') return { id, result: 'held', reservationId: path().split('/')[2] };
-    return payHere({ id, label, card: a.card, need, decline: a.decline });
+    return payHere({ id, label, card: a.card, need, decline: a.decline, quietCaptcha: a.quietCaptcha });
   };
 
   /** 지금 결제 화면에서 결제 (카드를 고르면 그 번호를 직접 입력) */
-  const payHere = async ({ id, label = '예매', card, need = 1, decline = false }) => {
+  const payHere = async ({ id, label = '예매', card, need = 1, decline = false, quietCaptcha = false }) => {
     ui.step(`${label}: 결제`);
     const pay = await waitFor(() => button(/결제하기$/), 15000, '결제 화면');
     if (card) {
@@ -583,7 +584,9 @@ export function makeKit(o, ctl, ui, navigate) {
     if (!path().endsWith('/result')) {
       const t = alertText() || seen;
       if (code?.startsWith('PAYMENT_CAPTCHA') || /사람인지 한 번 확인/.test(t || '')) {
-        ui.block(t || '결제 전 캡챠', 'defense', code || 'PAYMENT_CAPTCHA_REQUIRED');
+        // 캡챠 매크로는 캡챠를 보여 준 뒤 가짜 토큰 실패에서 한 번만 "막혔어요"를 띄운다 (12-04: 캡챠 확인 전에 도장이 한 번 더 나왔음)
+        if (quietCaptcha) ui.log(t || '결제 전 캡챠');
+        else ui.block(t || '결제 전 캡챠', 'defense', code || 'PAYMENT_CAPTCHA_REQUIRED');
         return { id, result: 'captcha', code };
       }
       ui.block(t, undefined, code);
