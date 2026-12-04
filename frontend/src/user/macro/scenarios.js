@@ -358,8 +358,10 @@ export const SCENARIOS = [
     id: 'hoard', rule: null, defense: 'LIMIT', icon: 'hoard', title: '사재기 매크로',
     what: '한 번에 9명 → 같은 열차를 계속', expect: '1회·열차당·하루·명절 매수 한도 (본인인증 기준, 바로 거절)',
     async run(k, ui) {
-      k.style.steps = 'fast';
-      k.style.mouse = 'linear-fast';
+      // 사람 속도로: fast면 좌석표→선점·선점→결제 1초 미만이 2번 쌓여 2회차가 매수 한도 전에 INHUMAN_STEP으로 막힌다
+      //   (12-03 영상: 사재기 장면이 "1초 만에" 방어에 막힘). 이 장면은 매수 한도만 보여 준다
+      k.style.steps = 'human';
+      k.style.mouse = 'human';
       await k.newAccount();
       const first = await k.buyOnce({ label: '한 번에 많이', runId: k.o.runId, people: k.o.people || 9 });
       for (let i = 0; first.id && first.result === 'paid' && i < 6; i++) {
