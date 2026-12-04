@@ -401,7 +401,7 @@ export const SCENARIOS = [
         await k.newAccount();
         const cfg = await k.apiGet('/api/v1/captcha/config').catch(() => null);
         if (!cfg?.enabled) return { blocked: false, final: '캡챠를 켰지만 서버에 Turnstile 키가 없어 꺼진 그대로예요 (.env JEJARI_TURNSTILE_SITE_KEY·SECRET_KEY)' };
-        const r = await k.buyOnce({ label: '천천히 예매' });
+        const r = await k.buyOnce({ label: '천천히 예매', quietCaptcha: true });
         if (r.result === 'risk') return { blocked: true, final: `캡챠 전에 위험 점수에 막혔어요 (${r.code || ''})` };
         if (r.result !== 'captcha') return { blocked: false, final: '캡챠가 뜨지 않고 결제됐어요' };
         // 시연 브라우저는 사람이 쓰는 진짜 크롬이라 Turnstile이 저절로 통과시킬 수 있다 → 이 장면 동안은 매크로가 넣은 가짜 토큰만 결제에 쓰게 (Pay.jsx)
