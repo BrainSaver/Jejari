@@ -94,10 +94,14 @@ public class RiskAdminService {
 	public record CaseRef(long caseId, String status, String triggerType, Instant openedAt) {
 	}
 
-	/** @param grade 위험 점수 등급 NORMAL / WARNING / DANGER ({@link RiskGrade}, 경고 30·위험 80 기본) */
+	/**
+	 * @param grade   위험 점수 등급 NORMAL / WARNING / DANGER ({@link RiskGrade}, 경고 30·위험 80 기본)
+	 * @param markers 케이스를 여는 규칙(마커)
+	 * @param signals 점수에만 더해지는 보조 규칙 (새 계정·연결 계정 많음 등). 이것만으로 점수가 오른 대상도 근거가 보이게
+	 */
 	public record Row(String subjectType, String subjectHash, BigDecimal finalScore, String grade, String reviewStatus,
-			List<String> markers, long linkedAccounts, Holder holder, CaseRef latestCase, Instant calculatedAt,
-			SubjectScore model) {
+			List<String> markers, List<String> signals, long linkedAccounts, Holder holder, CaseRef latestCase,
+			Instant calculatedAt, SubjectScore model) {
 	}
 
 	/** @param model 모델 보조 의견 머리 (사용 중인 버전·문턱, 숨김이면 이유) */
@@ -138,8 +142,9 @@ public class RiskAdminService {
 		List<Row> out = new ArrayList<>();
 		for (Base b : page) {
 			SubjectType type = SubjectType.valueOf(b.type());
+			String reasons = reasonsOrLast(type, b.hash(), b.reasons(), b.score(), b.review());
 			out.add(new Row(b.type(), b.hash(), b.score(), RiskGrade.of(b.score(), policy).name(), b.review(),
-					markers(b.reasons()), b.linked(),
+					rules(reasons, true), rules(reasons, false), b.linked(),
 					holder(type, b.hash()), latestCase(type, b.hash()), b.at() == null ? null : b.at().toInstant(),
 					opinions.scores().get(new SubjectKey(type, b.hash()))));
 		}
@@ -190,8 +195,32 @@ public class RiskAdminService {
 		values.forEach(v -> args.add(v.name()));
 	}
 
+	/**
+	 * 지금 근거가 비어 있으면 이력(risk_score_history)에서 마지막으로 비어 있지 않던 근거. 배치가 감쇠 중에 빈 근거로
+	 * 덮어쓰던 때(12-04 이전)의 행을 위해서다. 점수가 0이거나 관리자가 해제(CLEARED)한 대상은 예전 근거를 꺼내지 않는다
+	 */
+	private String reasonsOrLast(SubjectType type, String hash, String reasons, BigDecimal score, String review) {
+		if (hasRules(reasons) || score == null || score.signum() <= 0 || ReviewStatus.CLEARED.name().equals(review)) {
+			return reasons;
+		}
+		List<String> last = jdbc.queryForList("""
+				SELECT reasons FROM risk_score_history
+				 WHERE subject_type = ? AND subject_hash = ? AND DBMS_LOB.GETLENGTH(reasons) > 2
+				 ORDER BY calculated_at DESC, history_id DESC FETCH FIRST 1 ROWS ONLY""", String.class, type.name(), hash);
+		return last.isEmpty() ? reasons : last.get(0);
+	}
+
+	private static boolean hasRules(String json) {
+		return json != null && !json.isBlank() && !json.strip().equals("[]");
+	}
+
 	/** reasons JSON에서 마커 규칙(케이스를 여는 규칙, RiskRule.marker)만 점수 큰 순서 그대로 */
 	List<String> markers(String reasons) {
+		return rules(reasons, true);
+	}
+
+	/** reasons JSON에서 마커 규칙(marker = true) 또는 보조 규칙(false)만, 점수 큰 순서 그대로 */
+	List<String> rules(String reasons, boolean marker) {
 		Set<String> out = new LinkedHashSet<>();
 		if (reasons == null || reasons.isBlank()) {
 			return List.of();
@@ -200,7 +229,7 @@ public class RiskAdminService {
 			for (JsonNode r : json.readTree(reasons)) {
 				String rule = r.path("rule").asString("");
 				try {
-					if (RiskRule.valueOf(rule).marker()) {
+					if (RiskRule.valueOf(rule).marker() == marker) {
 						out.add(rule);
 					}
 				} catch (IllegalArgumentException ignore) {

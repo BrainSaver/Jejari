@@ -291,8 +291,9 @@ public class RiskScoreBatch {
 		}
 		// 증거 조회(MongoDB)는 트랜잭션 밖에서. 점수 저장과 케이스 생성은 한 트랜잭션 (RISK-04, SuspiciousCaseOpener.open)
 		SuspiciousCaseOpener.Plan plan = cases.plan(engine.policy(), s, r, behaviorFrom, purchaseFrom);
+		String reasons = keptReasons(stored, r);
 		Long caseId = tx.execute(st -> {
-			store.save(r);
+			store.save(r, reasons);
 			return plan == null ? null : cases.open(plan);
 		});
 		if (caseId != null) {
@@ -348,6 +349,24 @@ public class RiskScoreBatch {
 		return prev.finalScore().subtract(r.finalScore()).compareTo(DECAY_STEP) >= 0
 				|| !prev.calculatedAt().plus(refreshAfter).isAfter(r.calculatedAt())
 				|| r.finalScore().signum() == 0 && prev.finalScore().signum() > 0;
+	}
+
+	/**
+	 * 저장할 근거 JSON. 감쇠한 이전 점수가 이번 규칙 점수보다 높으면(점수가 예전 증거에서 온 것) 예전 근거를 그대로 둔다.
+	 * 행동 로그는 최근 1일만 보므로 하루가 지나면 새 근거는 비게 되는데, 그대로 저장하면 점수는 높게 남고 근거만 사라진다
+	 * (12-04 대회 계정 91점·근거 빈칸). 규칙 점수가 지배하면 이번 근거를 쓴다.
+	 */
+	static String keptReasons(StoredScore stored, RiskResult r) {
+		boolean decayDominates = r.ruleScore().compareTo(r.finalScore()) < 0;
+		if (decayDominates && stored != null && hasReasons(stored.reasons())) {
+			return stored.reasons();
+		}
+		return r.reasonsJson();
+	}
+
+	/** 근거 JSON에 규칙이 하나라도 있나 ("[]"·빈 값이 아님) */
+	static boolean hasReasons(String json) {
+		return json != null && !json.isBlank() && !json.strip().equals("[]");
 	}
 
 	private static Instant max(Instant a, Instant b) {

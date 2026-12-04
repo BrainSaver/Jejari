@@ -29,7 +29,16 @@ else
 fi
 # 운영 모드는 부하 시험 계정(@loadtest.example.com, loadtest/lib/auth.js)을 뺀다. 서버에서 용량 시험을 돌리면 그 계정의 행동이
 # "실제 사람"으로 섞여 사람 기준(recalibrate.py)과 재학습이 오염된다 (docs/강동균/features/용량-시험-안내.md)
-if [[ -n "$RECENT" ]]; then MEMBER_WHERE="m.email NOT LIKE '%@loadtest.example.com'"; else MEMBER_WHERE="m.email LIKE 'lt${TAG}.%'"; fi
+# 단, EXPORT_RISKY_TEST=1(점수 매기기 전용, deploy/model-refresh.sh)이면 위험 점수가 경고(30) 이상인 대상에 묶인 시험 계정은 넣는다.
+# 봇 대회 계정이 위험 사용자 목록에 뜨는데 모델 의견이 "—"로 비던 것 (12-04). 재학습(model-retrain.sh)은 이 값을 켜지 않는다
+RISKY_TEST="EXISTS (SELECT 1 FROM risk_score r WHERE r.final_score >= 30 AND (
+    (r.subject_type = 'CI' AND r.subject_hash = m.ci_hash)
+ OR (r.subject_type = 'PAYMENT' AND r.subject_hash IN (SELECT p.method_hash FROM payment_method p WHERE p.member_id = m.member_id))
+ OR (r.subject_type = 'DEVICE' AND r.subject_hash IN (SELECT d.device_hash FROM member_device d WHERE d.member_id = m.member_id))))"
+if [[ -n "$RECENT" ]]; then
+  MEMBER_WHERE="m.email NOT LIKE '%@loadtest.example.com'"
+  [[ "${EXPORT_RISKY_TEST:-0}" == "1" ]] && MEMBER_WHERE="(${MEMBER_WHERE} OR ${RISKY_TEST})"
+else MEMBER_WHERE="m.email LIKE 'lt${TAG}.%'"; fi
 mkdir -p "$OUT"
 
 sql() {

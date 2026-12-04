@@ -17,7 +17,7 @@ import { CASE_STATUS, RULE, ko } from './labels.js';
  * 백엔드가 보이게:
  *  - 점수는 1분 배치(RISK-04)가 risk_score에 쓴 값. 언제 계산했는지(calculatedAt)를 같이 보여 준다
  *  - 묶음 키(대상)는 CI·결제수단·기기의 HMAC 해시. 대표 계정의 이름·이메일·전화번호는 가리지 않고 보여 준다 (관리자 화면, 2026-12-01)
- *  - 근거 마커는 탐지 규칙을 한국어로 (labels.js RULE, 마우스를 올리면 규칙 코드)
+ *  - 근거 마커는 탐지 규칙을 한국어로 (labels.js RULE, 마우스를 올리면 규칙 코드). 빨강 = 케이스를 여는 규칙, 회색 = 점수에만 더하는 보조 규칙
  *  - 모델 의견(RISK-05): 대상에 묶인 계정 중 가장 높은 모델 점수. 보조 의견이라 필터·정렬은 규칙 점수로만.
  *    숨김 설정(jejari.model.show=false)·사용 중인 모델 없음이면 칸을 빼고 이유만 한 줄
  */
@@ -152,7 +152,12 @@ export default function Risk() {
                     {r.grade && r.grade !== 'NORMAL' && <span className={'st plain ' + GRADE[r.grade][0]} style={{ marginLeft: 4 }}>{GRADE[r.grade][1]}</span>}
                     <span className="meter"><i style={{ width: `${Math.min(100, s)}%`, background: r.grade === 'DANGER' ? 'var(--stop)' : 'var(--amber)' }} /></span>
                   </td>
-                  <td><div className="marks">{(r.markers || []).map((m) => <span key={m} className="st plain stop" title={m}>{ko(RULE, m)}</span>)}</div></td>
+                  <td>
+                    <div className="marks">
+                      {(r.markers || []).map((m) => <span key={m} className="st plain stop" title={m}>{ko(RULE, m)}</span>)}
+                      {(r.signals || []).map((m) => <span key={m} className="st plain" title={`${m} · 보조 규칙 (점수만, 케이스는 안 엶)`}>{ko(RULE, m)}</span>)}
+                    </div>
+                  </td>
                   {model?.shown && <td><ModelCell m={r.model} linked={r.linkedAccounts} /></td>}
                   <td className="n">{r.linkedAccounts}</td>
                   <td><span className={'st ' + rc}>{rl}</span></td>

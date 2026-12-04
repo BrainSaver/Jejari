@@ -122,6 +122,33 @@ class RiskBatchUnitTest {
 		assertThat(RiskScoreBatch.shouldWrite(s, r, DAY)).isTrue();
 	}
 
+	@Test
+	void 감쇠가_점수를_지배하면_예전_근거를_그대로_둔다() {
+		String old = "[{\"rule\":\"FAST_CLICK\",\"observed\":23,\"threshold\":20,\"points\":35,\"severity\":\"HIGH\"}]";
+		PreviousScore p = new PreviousScore(new BigDecimal("91.00"), NOW, PreviousScore.ReviewStatus.PENDING, null);
+		StoredScore s = new StoredScore(p, new BigDecimal("91.00"), old);
+		RiskResult dayLater = score(0, p, NOW.plus(DAY)); // 행동 로그가 집계 기간 밖 → 새 근거 없음, 점수는 감쇠로 남음
+		assertThat(dayLater.reasons()).isEmpty();
+		assertThat(RiskScoreBatch.keptReasons(s, dayLater)).isEqualTo(old);
+	}
+
+	@Test
+	void 새_증거가_점수를_지배하면_새_근거를_쓴다() {
+		PreviousScore p = new PreviousScore(new BigDecimal("30.00"), NOW, PreviousScore.ReviewStatus.NONE, null);
+		StoredScore s = new StoredScore(p, new BigDecimal("30.00"), "[{\"rule\":\"NEW_ACCOUNT\"}]");
+		RiskResult r = score(70, p, NOW.plusSeconds(60));
+		assertThat(RiskScoreBatch.keptReasons(s, r)).isEqualTo(r.reasonsJson());
+		assertThat(RiskScoreBatch.keptReasons(null, r)).isEqualTo(r.reasonsJson());
+	}
+
+	@Test
+	void 예전_근거도_비어_있으면_새_근거를_쓴다() {
+		PreviousScore p = new PreviousScore(new BigDecimal("80.00"), NOW, PreviousScore.ReviewStatus.NONE, null);
+		RiskResult r = score(0, p, NOW.plus(DAY));
+		assertThat(RiskScoreBatch.keptReasons(new StoredScore(p, BigDecimal.ZERO, "[]"), r)).isEqualTo("[]");
+		assertThat(RiskScoreBatch.keptReasons(new StoredScore(p, BigDecimal.ZERO, null), r)).isEqualTo("[]");
+	}
+
 	// ---- 행동 로그 문서 → 신호
 
 	Document doc(String type, long memberId, Instant ts, Integer interval, int status, List<Long> seats) {

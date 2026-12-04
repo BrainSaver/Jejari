@@ -67,12 +67,20 @@ public class RiskScoreStore {
 
 	/** 엔진 계산 결과를 저장하고, 커밋된 뒤 캐시를 갱신한다. */
 	public void save(RiskResult r) {
+		save(r, r.reasonsJson());
+	}
+
+	/**
+	 * @param reasonsJson risk_score·이력에 넣을 근거 JSON. 감쇠가 점수를 지배할 때 배치가 예전 근거를 넘긴다
+	 *                    ({@code RiskScoreBatch.keptReasons})
+	 */
+	public void save(RiskResult r, String reasonsJson) {
 		RiskSignals s = r.signals();
 		Object[] values = {
 				s.totalPurchaseSeats(), s.maxSinglePurchase(), r.cancelRatioForDb(), s.avgMinutesToCancel(),
 				s.lastMinuteCancelCount(), s.linkedAccountCount(),
 				s.intervalCount() == 0 ? null : Math.round(s.intervalMeanMs()), s.accountAgeDays(),
-				r.ruleScore(), r.finalScore(), r.reasonsJson(), Timestamp.from(r.calculatedAt())};
+				r.ruleScore(), r.finalScore(), reasonsJson, Timestamp.from(r.calculatedAt())};
 		Object[] args = new Object[2 + values.length * 2];
 		args[0] = s.subjectType().name();
 		args[1] = s.subjectHash();
@@ -81,7 +89,7 @@ public class RiskScoreStore {
 
 		tx.executeWithoutResult(st -> {
 			jdbc.update(MERGE, args);
-			jdbc.update(HISTORY, s.subjectType().name(), s.subjectHash(), r.finalScore(), r.reasonsJson(),
+			jdbc.update(HISTORY, s.subjectType().name(), s.subjectHash(), r.finalScore(), reasonsJson,
 					Timestamp.from(r.calculatedAt()));
 		});
 		afterCommit(() -> cache.put(s.subjectType(), s.subjectHash(), r.finalScore()));

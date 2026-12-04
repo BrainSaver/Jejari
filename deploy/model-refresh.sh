@@ -3,6 +3,7 @@
 # jejari-model.timer가 매시간 실행 (수동: sudo systemctl start jejari-model)
 #
 #   1) tools/ml/export_live.sh --recent N  → build/ml/recent (최근 N일 행동 로그가 있는 회원 전부, 라벨 없음)
+#      시험 계정은 빼되 위험 점수가 붙은 것은 넣는다. 지난 활동을 한 번에 채우려면: sudo MODEL_DAYS=7 bash deploy/model-refresh.sh
 #   2) 컨테이너(jejari-ml, deploy/ml/Dockerfile)에서 features.py(단계 특징까지) → 버전마다 score.py (GRU 포함)
 #   3) tools/ml/load_scores.sh → model_score (버전·계정마다 1건, 같은 버전은 덮어씀)
 #
@@ -36,7 +37,8 @@ docker build -q -t jejari-ml deploy/ml >/dev/null || fail "jejari-ml 이미지 �
 
 # 1) 꺼내기
 rm -rf "$OUT"
-out=$(bash tools/ml/export_live.sh --recent "$DAYS" "$OUT" 2>&1) || { [[ "$out" == *"계정이 없습니다"* ]] && { echo "최근 ${DAYS}일 회원 없음"; push 1 0; exit 0; }; fail "꺼내기 실패: $out"; }
+# EXPORT_RISKY_TEST=1: 위험 점수가 붙은 시험 계정(봇 대회 등)도 점수를 매겨 위험 사용자 목록의 모델 의견이 비지 않게 (12-04)
+out=$(EXPORT_RISKY_TEST=1 bash tools/ml/export_live.sh --recent "$DAYS" "$OUT" 2>&1) || { [[ "$out" == *"계정이 없습니다"* ]] && { echo "최근 ${DAYS}일 회원 없음"; push 1 0; exit 0; }; fail "꺼내기 실패: $out"; }
 echo "$out" | head -1
 [[ -s "$OUT/events.jsonl" ]] || { echo "최근 ${DAYS}일 행동 로그 없음"; push 1 0; exit 0; }
 
