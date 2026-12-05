@@ -99,7 +99,7 @@ groups:
         execErrState: Error
         for: 0m
         annotations:
-          summary: 공용 서버의 실제 KTX 시간표(앞뒤 7일)를 갱신하지 못했습니다 — 며칠 뒤 검색 결과가 비게 됨
+          summary: 공용 서버의 실제 KTX 시간표(오늘 ~ 2개월)를 갱신하지 못했습니다 — 실패한 날짜는 다음 실행이 다시 받음. 계속 실패하면 새로 열리는 날짜가 비게 됨
           description: journalctl -u jejari-tago -n 50 확인. 서비스 키(DATA_GO_KR_KEY_DEC) 만료·공공데이터포털 장애가 흔함. 다시 하기 sudo systemctl start jejari-tago
         labels: { severity: warning }
 
