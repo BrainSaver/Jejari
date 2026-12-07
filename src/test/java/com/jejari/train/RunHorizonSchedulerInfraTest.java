@@ -199,4 +199,39 @@ class RunHorizonSchedulerInfraTest {
 		assertThat(filled.runs()).isEqualTo(before);
 		assertThat(generatedOn(gap)).isEqualTo(before);
 	}
+
+	/**
+	 * 실제 시간표가 들어온 DB에서는 실제 운행이 있는 날에만 시연 편성을 둔다 (2026-12-07, 설 연휴처럼 TAGO가 0편인 날에
+	 * 시연 열차 00103이 "판매 중"으로 떠 예매까지 됐다). 실제 시간표 운행 하나를 10일 뒤에만 넣으면,
+	 * 그날의 시연 운행은 남고 20일 뒤 것은 지워지며 다시 채워지지도 않아야 한다.
+	 */
+	@Test
+	void 실제_시간표가_있으면_실제_운행이_없는_날에는_시연_운행을_두지_않는다() {
+		LocalDate real = LocalDate.now().plusDays(10);
+		LocalDate empty = LocalDate.now().plusDays(20);
+		horizon().extendOnce();
+		assertThat(generatedOn(empty)).isEqualTo(2);
+		jdbc.update("""
+				INSERT INTO train (train_id, train_no, train_kind, route_id, direction)
+				SELECT 99001, '99001', train_kind, route_id, direction FROM train WHERE train_id = 1""");
+		try {
+			jdbc.update("""
+					INSERT INTO train_run (run_id, train_id, run_date, sale_open_at, sale_close_at, status)
+					VALUES (799990, 99001, ?, SYSTIMESTAMP - 1, SYSTIMESTAMP + 30, 'ON_SALE')""",
+					java.sql.Date.valueOf(real));
+
+			Extended once = horizon().extendOnce();
+
+			assertThat(once.pruned()).isPositive();
+			assertThat(generatedOn(real)).isEqualTo(2);      // 실제 운행이 있는 날은 그대로
+			assertThat(generatedOn(empty)).isZero();          // 없는 날은 지운다
+			assertThat(horizon().extendOnce().runs()).isZero(); // 다시 채우지도 않는다
+		} finally {
+			jdbc.update("DELETE FROM train_run WHERE run_id = 799990");
+			jdbc.update("DELETE FROM train WHERE train_id = 99001");
+		}
+		// 실제 시간표가 없는 DB로 돌아가면 예전처럼 모든 날을 채운다 (@AfterEach가 한 번 더 부름)
+		horizon().extendOnce();
+		assertThat(generatedOn(empty)).isEqualTo(2);
+	}
 }

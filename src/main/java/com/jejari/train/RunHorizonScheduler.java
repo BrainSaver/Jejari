@@ -84,7 +84,43 @@ public class RunHorizonScheduler {
 			            CONNECT BY TRUNC(SYSDATE) + LEVEL - 1 <= ADD_MONTHS(TRUNC(SYSDATE), 2) + 1) d
 			 WHERE t.train_id IN (%s)
 			   AND NOT EXISTS (SELECT 1 FROM train_run x
-			                    WHERE x.train_id = t.train_id AND x.run_date = d.run_date)""";
+			                    WHERE x.train_id = t.train_id AND x.run_date = d.run_date)
+			   AND %s""";
+
+	/**
+	 * <b>실제 시간표가 있는 날에만 넣는다</b> (2026-12-07, 길동현). 이 스케줄러는 실제 시간표(TAGO)를 붙이기 전에
+	 * "날짜가 비지 않게" 만든 것이라, 실제 데이터를 확인하지 않고 모든 날짜에 시연 편성을 넣었다. 그래서 코레일이
+	 * 설 연휴(2027-02-05~09) 열차를 평소 판매에서 빼 TAGO에 0편인 날에도 00103이 "판매 중"으로 떠 예매까지 됐다.
+	 *
+	 * <p>실제 시간표 운행은 번호가 {@code 400000 + 연중일 * 1000 + 열차번호}라 400000~766999에 들어간다
+	 * ({@code tools/load-tago-schedule.js}). 이 스케줄러(100000~399999), 관리자 화면(1000000~),
+	 * 합성 데이터(880000~, {@code SyntheticDataService})와 겹치지 않게 400000~799999로 본다.
+	 * 열차 번호(train_id)로 보지 않는 이유: 관리자가 만든 열차도 10000번대 뒤로 붙는다.
+	 * 그런 운행이 DB에 하나도 없으면(로컬·테스트처럼 실제 시간표를 안 넣은 곳) 예전처럼 모든 날짜를 채우고,
+	 * 하나라도 있으면 그날 실제 운행이 있는 날만 채운다. 시연 편성 00103·열차 2는 실제 KTX 번호라
+	 * 적재 스크립트가 그 번호를 빼고 넣으므로, 실제 운행이 있는 날에 시연 편성이 서는 것은 실제와 같다.
+	 * 실제 시간표가 들어오면(코레일 공개 → 새벽 갱신) 다음 주기에 그날도 채워진다.
+	 * {@code %1$s}는 날짜 식 (채우기는 {@code d.run_date}, 정리는 {@code r.run_date}).
+	 */
+	private static final String REAL_DAY = """
+			(NOT EXISTS (SELECT 1 FROM train_run g WHERE g.run_id BETWEEN 400000 AND 799999)
+			  OR EXISTS (SELECT 1 FROM train_run g WHERE g.run_id BETWEEN 400000 AND 799999 AND g.run_date = %1$s))""";
+
+	/**
+	 * 이미 넣어 둔 시연 운행 중 실제 시간표가 없는 날의 것을 지운다 (위 규칙 전에 들어간 것, 실제 운행이 빠진 날).
+	 * 오늘 이후 날짜만, 이 스케줄러가 만든 번호(train_run_seq 대역 100000~399999)만, 예약·좌석 재고·취소표 대기·단체 신청이
+	 * 하나도 가리키지 않는 운행만 지운다. 시드의 고정 시연 운행(9001~9003 등)은 되살릴 수 없어 건드리지 않는다.
+	 * 정차 시각을 먼저 지우고 운행을 지운다 ({@code RunAdminService.deleteRun}과 같은 순서).
+	 */
+	private static final String PRUNE_WHERE = """
+			 WHERE r.train_id IN (%s)
+			   AND r.run_date >= TRUNC(SYSDATE)
+			   AND r.run_id BETWEEN 100000 AND 399999
+			   AND NOT %s
+			   AND NOT EXISTS (SELECT 1 FROM reservation v WHERE v.run_id = r.run_id)
+			   AND NOT EXISTS (SELECT 1 FROM seat_inventory v WHERE v.run_id = r.run_id)
+			   AND NOT EXISTS (SELECT 1 FROM waitlist v WHERE v.run_id = r.run_id)
+			   AND NOT EXISTS (SELECT 1 FROM group_booking v WHERE v.run_id = r.run_id)""";
 
 	/**
 	 * 정차 시각이 없는 운행에 시각표를 붙인다. 같은 열차의 가장 늦은 운행을 본뜬다.
@@ -122,14 +158,19 @@ public class RunHorizonScheduler {
 	private final JdbcTemplate jdbc;
 	private final String fillRuns;
 	private final String fillStops;
+	private final String pruneStops;
+	private final String pruneRuns;
 
 	public RunHorizonScheduler(JdbcTemplate jdbc,
 			@Value("${jejari.train.horizon-trains:1,2}") List<Long> trains) {
 		this.jdbc = jdbc;
 		// 열차 번호는 설정값(숫자)이라 그대로 넣는다. Long으로 받았으니 문자열이 섞일 수 없다
 		String in = trains.isEmpty() ? "NULL" : trains.stream().map(String::valueOf).reduce((a, b) -> a + ", " + b).orElse("NULL");
-		this.fillRuns = FILL_RUNS.formatted(in);
+		this.fillRuns = FILL_RUNS.formatted(in, REAL_DAY.formatted("d.run_date"));
 		this.fillStops = FILL_STOPS.formatted(in);
+		String prune = PRUNE_WHERE.formatted(in, REAL_DAY.formatted("r.run_date"));
+		this.pruneStops = "DELETE FROM train_stop WHERE run_id IN (SELECT r.run_id FROM train_run r " + prune + ")";
+		this.pruneRuns = "DELETE FROM train_run r " + prune;
 	}
 
 	/**
@@ -154,15 +195,17 @@ public class RunHorizonScheduler {
 	 * @return 넣은 운행 수와 정차 수
 	 */
 	public Extended extendOnce() {
+		jdbc.update(pruneStops);
+		int pruned = jdbc.update(pruneRuns);
 		int runs = jdbc.update(fillRuns);
 		int stops = jdbc.update(fillStops);
-		if (runs > 0 || stops > 0) {
-			log.info("운행 지평 연장: 운행 {}건, 정차 {}건", runs, stops);
+		if (runs > 0 || stops > 0 || pruned > 0) {
+			log.info("운행 지평 연장: 운행 {}건, 정차 {}건 넣음, 실제 시간표 없는 날 시연 운행 {}건 지움", runs, stops, pruned);
 		}
-		return new Extended(runs, stops);
+		return new Extended(runs, stops, pruned);
 	}
 
-	/** 한 번 채운 결과 */
-	public record Extended(int runs, int stops) {
+	/** 한 번 채운 결과 (pruned = 실제 시간표가 없는 날이라 지운 시연 운행 수) */
+	public record Extended(int runs, int stops, int pruned) {
 	}
 }
