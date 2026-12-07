@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, get } from '../api/client.js';
 import Icon, { Seal } from '../admin/Icon.jsx';
+import { holidaySaleOf } from '../lib/holidaySale.js';
 import { lastOpenDate, saleOpenAt, seoulHm, seoulNowLocal, seoulToday } from '../lib/time.js';
 import { MiniTrain } from './RouteLine.jsx';
 import { StationButton, StationPanel } from './StationPicker.jsx';
@@ -232,7 +233,8 @@ export default function Search() {
             <div className="stagger" key={sort} style={{ display: 'flex', flexDirection: 'column', gap: 'inherit' }}>
               {sorted.map((r, i) => <RunCard key={r.runId} r={r} i={i} from={q.from} to={q.to} name={name} party={qParty} grade={qGrade} />)}
             </div>
-            {!sorted.length && (
+            {!sorted.length && !state.runs.length && holidaySaleOf(q.date) && <HolidayNotice h={holidaySaleOf(q.date)} />}
+            {!sorted.length && !(state.runs.length === 0 && holidaySaleOf(q.date)) && (
               <div className="card" style={{ textAlign: 'center' }}>
                 <b>조건에 맞는 열차가 없어요.</b>
                 <p className="mut" style={{ margin: '6px 0 0' }}>시각을 앞당기거나 인원·좌석 종류, 날짜·역을 바꿔 다시 찾아보세요.</p>
@@ -243,6 +245,19 @@ export default function Search() {
         )}
       </main>
     </>
+  );
+}
+
+/** 명절 별도 예매 기간인데 열차가 아직 없을 때. 코레일이 따로 예매를 열면 열차가 들어와 이 안내 대신 목록이 나온다 */
+function HolidayNotice({ h }) {
+  return (
+    <div className="card holiday-note" role="status">
+      <span className="st amber">{h.name}</span>
+      <b>{h.label} 운행 열차는 따로 예매해요.</b>
+      <p className="mut" style={{ margin: 0 }}>
+        코레일이 명절 연휴 열차를 평소 예매에서 빼고 <b>{h.opens}</b> 따로 열어요. 시간표가 나오면 이 날짜도 바로 검색·예매할 수 있어요.
+      </p>
+    </div>
   );
 }
 
@@ -372,6 +387,7 @@ function DateDialog({ value, onClose, onApply }) {
   };
   const canPrev = ym > today.slice(0, 7);
   const canNext = ym < last.slice(0, 7);
+  const monthHol = Array.from({ length: days }, (_, i) => holidaySaleOf(iso(i + 1))).find(Boolean); // 이 달에 걸친 명절 별도 예매
   return (
     <Dialog id="dt-title" title="운행일 선택" onClose={onClose} onApply={() => onApply(pick)}
       note={`표는 출발 2개월 전 오전 7시에 열려요. 지금은 ${shortDate(last)}까지 고를 수 있어요.`}>
@@ -389,16 +405,19 @@ function DateDialog({ value, onClose, onApply }) {
             const v = iso(d);
             const notYet = v > last; // 아직 판매 전 (이 날짜 표는 나중에 열림)
             const open = saleOpenAt(v);
+            const hol = holidaySaleOf(v); // 명절 별도 예매 날짜 (고를 수는 있고, 열차가 없으면 검색 결과에 안내)
+            const holText = hol && `${hol.name} 열차는 ${hol.opens} 따로 예매해요`;
             return (
-              <button key={v} type="button" className={'d' + (v === pick ? ' on' : '') + (v === today ? ' today' : '') + (notYet ? ' soon' : '')}
+              <button key={v} type="button" className={'d' + (v === pick ? ' on' : '') + (v === today ? ' today' : '') + (notYet ? ' soon' : '') + (hol ? ' hol' : '')}
                 disabled={v < today || notYet} aria-pressed={v === pick}
-                aria-label={notYet ? `${m}월 ${d}일, 아직 판매 전` : `${m}월 ${d}일`}
-                title={notYet ? `${+open.slice(5, 7)}월 ${+open.slice(8, 10)}일 오전 7시에 열려요` : undefined}
+                aria-label={`${m}월 ${d}일` + (notYet ? ', 아직 판매 전' : '') + (hol ? `, ${holText}` : '')}
+                title={[notYet && `${+open.slice(5, 7)}월 ${+open.slice(8, 10)}일 오전 7시에 열려요`, holText].filter(Boolean).join(' · ') || undefined}
                 onClick={() => setPick(v)}>{d}</button>
             );
           })}
         </div>
         <p className="cal-key"><i aria-hidden="true" />아직 판매 전인 날짜</p>
+        {monthHol && <p className="cal-key hol"><i aria-hidden="true" />{monthHol.name}: {monthHol.opens} 따로 예매해요</p>}
       </div>
     </Dialog>
   );

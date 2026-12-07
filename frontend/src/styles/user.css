@@ -628,6 +628,12 @@
 .dlg .cal-grid .d.soon:disabled{background:var(--line2);color:var(--faint);opacity:.75}
 .dlg .cal-key{display:flex;align-items:center;gap:6px;margin:10px 0 0;font-size:12.5px;color:var(--mut)}
 .dlg .cal-key i{width:14px;height:14px;border-radius:4px;background:var(--line2);border:1px solid var(--line)}
+/* 명절 별도 예매 날짜(lib/holidaySale.js): 아래에 주황 점. 고를 수는 있고, 열차가 없으면 검색 결과에 안내가 뜬다 */
+.dlg .cal-grid .d.hol{position:relative}
+.dlg .cal-grid .d.hol::after{content:'';position:absolute;left:50%;bottom:3px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--amber)}
+.dlg .cal-key.hol{margin-top:4px}
+.dlg .cal-key.hol i{width:8px;height:8px;margin:0 3px;border:0;border-radius:50%;background:var(--amber)}
+.user .holiday-note{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center}
 .user .sb-macro.go{background:#c81e2e}
 .user .sb-macro:disabled{opacity:.6;cursor:progress}
 
