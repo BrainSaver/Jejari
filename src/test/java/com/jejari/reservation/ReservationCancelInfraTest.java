@@ -559,11 +559,13 @@ class ReservationCancelInfraTest {
 		long method = jdbc.queryForObject("SELECT payment_method_seq.NEXTVAL FROM dual", Long.class);
 		jdbc.update("INSERT INTO payment_method (method_id, member_id, method_hash, method_type, card_last4) VALUES (?, ?, ?, 'CARD', '4242')",
 				method, m, "cnl-m-" + method);
+		// 결제 번호 = 예약 번호 (앱 PaymentStartTx와 같은 규칙). payment_seq를 쓰면 앞선 테스트가 앱으로 결제한 DB에서
+		// 예약 번호로 들어간 결제와 겹쳐 PK_PAYMENT 충돌 (테스트 순서에 따라 실패, 12-02 로컬 전체 테스트)
 		jdbc.update("""
 				INSERT INTO payment (payment_id, reservation_id, method_id, amount, status, pg_tx_id, idempotency_key,
 				  requested_at, approved_at)
-				VALUES (payment_seq.NEXTVAL, ?, ?, ?, 'APPROVED', ?, ?, SYSTIMESTAMP, SYSTIMESTAMP)""",
-				r, method, amount, withPgTx ? "mock-" + UUID.randomUUID() : null, UUID.randomUUID().toString());
+				VALUES (?, ?, ?, ?, 'APPROVED', ?, ?, SYSTIMESTAMP, SYSTIMESTAMP)""",
+				r, r, method, amount, withPgTx ? "mock-" + UUID.randomUUID() : null, UUID.randomUUID().toString());
 		return r;
 	}
 

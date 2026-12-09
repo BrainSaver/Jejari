@@ -103,6 +103,10 @@ cmd_summary() {
     const pass = ok.passes ?? 0, total = (ok.passes ?? 0) + (ok.fails ?? 0);
     const rows = [
       ["예매 성공", total ? `${pass}/${total} (${(100 * pass / total).toFixed(1)}%)` : "-"],
+      ...[["human_success", "  사람 역할 성공"], ["bot_success", "  봇 성공"]].filter(([k]) => m.human_success && m[k]).map(([k, l]) => {
+        const r = m[k], t = (r.passes ?? 0) + (r.fails ?? 0);
+        return [l, t ? `${r.passes ?? 0}/${t} (${(100 * (r.passes ?? 0) / t).toFixed(1)}%)` : "-"];
+      }),
       ["예매 전체 p95", s(p95("journey_ms"))],
       ["로그인 p95", s(p95("http_req_duration{name:login}"))],
       ["대기열 진입 p95", s(p95("http_req_duration{name:queue_enter}"))],

@@ -116,7 +116,7 @@ export function summary(m) {
 }
 
 /** 전체를 약 1분에 보는 배속을 고른다 (보기에서 가장 가까운 큰 값) */
-export const SPEEDS = [0.5, 1, 2, 5, 10, 30, 60, 120];
+export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60, 120];
 export function defaultSpeed(spanMs) {
   const want = spanMs / 60_000;
   return SPEEDS.find((s) => s >= want) ?? SPEEDS[SPEEDS.length - 1];

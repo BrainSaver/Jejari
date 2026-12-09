@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { band, build, countLe, defaultSpeed, fmtClock, series, stateAt, summary } from './queueReplay.js';
+import { SPEEDS, band, build, countLe, defaultSpeed, fmtClock, series, stateAt, summary } from './queueReplay.js';
 
 // [entered, penaltyMs, riskScore, initialRank, adjustedRank, admitted, left, reason, memberId, ticketNo]
 const TL = {
@@ -70,5 +70,7 @@ describe('queueReplay', () => {
     assert.equal(fmtClock(3_723_000), '1:02:03');
     assert.equal(defaultSpeed(30_000), 0.5);
     assert.equal(defaultSpeed(10 * 60_000), 10);
+    assert.equal(defaultSpeed(3_000), 0.1); // 아주 짧은 구간은 가장 느린 배속
+    assert.equal(SPEEDS[0], 0.1);
   });
 });

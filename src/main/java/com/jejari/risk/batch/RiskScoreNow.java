@@ -140,6 +140,37 @@ public class RiskScoreNow implements DisposableBean {
 		}
 	}
 
+	/**
+	 * 저장하지 않고 이 회원의 대상(명의·기기·결제 수단)마다 지금 점수를 계산한다 (시연 화면의 실시간 규칙 점수, 12-02).
+	 * 결제 직전 계산과 같은 대상 목록. 대상이 없거나 배치를 못 쓰면 빈 목록
+	 */
+	public List<Preview> preview(long memberId) {
+		RiskScoreBatch b = batch.getIfAvailable();
+		MemberIdentityPort port = members.getIfAvailable();
+		if (b == null || port == null) {
+			return List.of();
+		}
+		MemberIdentity me = port.find(memberId).orElse(null);
+		if (me == null) {
+			return List.of();
+		}
+		List<Preview> out = new ArrayList<>();
+		for (RiskSubject s : subjectsOf(me)) {
+			out.add(new Preview(s.type(), b.preview(s)));
+		}
+		return out;
+	}
+
+	/** 지금 정책 (문턱·배점). 배치를 못 쓰면 null */
+	public com.jejari.risk.RiskPolicy policy() {
+		RiskScoreBatch b = batch.getIfAvailable();
+		return b == null ? null : b.policy();
+	}
+
+	/** 대상 하나의 미리 계산한 결과 */
+	public record Preview(SubjectType type, com.jejari.risk.RiskResult result) {
+	}
+
 	/** 같은 회원은 cooldown 안에 한 번만. 동시에 두 요청이 와도 하나만 true (compute는 키마다 원자적) */
 	private boolean claim(long memberId) {
 		long t = System.nanoTime();
