@@ -4,6 +4,7 @@ import { get, memberLogin } from '../api/client.js';
 import Icon, { Seal } from '../admin/Icon.jsx';
 import { useMember } from './useMember.js';
 import { BUSY_MESSAGE, isBusy } from '../lib/busy.js';
+import { safeNext } from '../lib/safeNext.js';
 
 /**
  * U-01 로그인 (AUTH-03). POST /api/v1/auth/login → 액세스 토큰(메모리) + 리프레시 토큰(httpOnly 쿠키)
@@ -126,5 +127,3 @@ export default function Login() {
   );
 }
 
-/** 다른 사이트로 보내는 주소(//evil.com 등)는 받지 않는다 */
-export const safeNext = (n) => (n && n.startsWith('/') && !n.startsWith('//') ? n : '/');

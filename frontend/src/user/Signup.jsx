@@ -3,7 +3,7 @@ import { formatPhone } from '../lib/format.js';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { post } from '../api/client.js';
 import Icon from '../admin/Icon.jsx';
-import { safeNext } from './Login.jsx';
+import { safeNext } from '../lib/safeNext.js';
 import { BUSY_MESSAGE, isBusy } from '../lib/busy.js';
 
 /**
