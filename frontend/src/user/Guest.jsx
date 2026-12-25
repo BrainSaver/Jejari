@@ -4,7 +4,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { get, guestEnter, post } from '../api/client.js';
 import Icon from '../admin/Icon.jsx';
 import { BUSY_MESSAGE, isBusy } from '../lib/busy.js';
-import { safeNext } from './Login.jsx';
+import { safeNext } from '../lib/safeNext.js';
 import { useMember } from './useMember.js';
 
 /**
